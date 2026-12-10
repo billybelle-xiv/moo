@@ -76,7 +76,8 @@ jobs:
     - name: Zip BillyBrio
       shell: pwsh
       run: |
-        $out = "Brio/bin/x64/Release"
+        $out = (Get-ChildItem Brio/bin -Recurse -Filter BillyBrio.dll | Select-Object -First 1).DirectoryName
+        if (-not $out) { throw "BillyBrio.dll wasn't found after the build." }
         Get-ChildItem $out -Exclude "BillyBrio", "*.pdb" | Compress-Archive -DestinationPath BillyBrio.zip -Force
         Get-Item BillyBrio.zip
 
