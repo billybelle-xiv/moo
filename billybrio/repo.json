@@ -1,1 +1,29 @@
-[]
+[
+  {
+    "Author": "Minmoose, Asgard and Contributors (BillyBrio edition)",
+    "Name": "BillyBrio",
+    "Punchline": "Brio with extras: flat backgrounds, expression sliders, free cam and more.",
+    "Description": "BillyBrio is regular Brio plus extras: a one-click flat color background, expression sliders, free cam switching, Face Camera, nearby player spawning, vanilla GPose settings saved with scenes, and more.\n\nBrio is a suite of tools that gives you advanced control to edit and pose actors during GPose.\n- Advanced actor posing \n\t- While animating\n\t- Overlay and graphical posing modes\n- Creation of up to 239 G-Pose actors\n- Creation of custom lights\n- Spawn and edit any visual object, Furniture or VFX in the game\n- Supports integration with Penumbra & Glamourer\n- Offline import and export of MCDF files onto G-Pose actors\n- Make and paly animations with Vivacity. The animation Timeline\n- Play XAT .xcp camera files\n- Play/Blend animations of GPose actors\n- Control Time/Weather in both the Overworld and GPose\n- Change the active festivals and apply up to 8 at once\n- Add/Remove Status Effects of GPose actors",
+    "InternalName": "BillyBrio",
+    "AssemblyVersion": "1.0.0.0",
+    "TestingAssemblyVersion": "1.0.0.0",
+    "RepoUrl": "https://github.com/billybelle-xiv/moo",
+    "ApplicableVersion": "any",
+    "DalamudApiLevel": 15,
+    "TestingDalamudApiLevel": 15,
+    "DownloadCount": 0,
+    "LastUpdate": 1796930679,
+    "DownloadLinkInstall": "https://github.com/billybelle-xiv/moo/releases/download/v1.0.0/BillyBrio.zip",
+    "DownloadLinkTesting": "https://github.com/billybelle-xiv/moo/releases/download/v1.0.0/BillyBrio.zip",
+    "DownloadLinkUpdate": "https://github.com/billybelle-xiv/moo/releases/download/v1.0.0/BillyBrio.zip",
+    "IconUrl": "https://raw.githubusercontent.com/billybelle-xiv/moo/main/Brio/images/icon.png",
+    "Changelog": "- BillyBrio is here! Everything in the guide is new compared to regular Brio.\n- BillyDrop: a one-click solid color backdrop with an exact, pixel-perfect color, at the top of the list and as a color square next to Spawn.\n- Hair renders exactly like the game draws it: the color is painted inside the game's own drawing, so no cut strands, outlines or color fringes.\n- Each actor's area fits its own skeleton, so long hair and any body size are kept whole.\n- Pastel and light colors blend cleanly with hair (no red rims or light scratches).\n- Screenshot button next to Spawn: transparent background for Photoshop (12 background colors, many frames averaged) or a super clean normal screenshot.\n- Screenshots at 1080p, 1440p or 4K (optionally rendered at double size and shrunk), with the free Custom Resolution plugin switched automatically and back.\n- Screenshots hide the HUD, wait for ReShade to catch up, freeze motion and physics for you, and show a progress bar at the top of the screen.\n- Leftover scenery, birds, fog patterns and see-through world bits are covered automatically.\n- Simple BillyDrop settings: the fiddly distance and fog sliders are gone, it just works.\n- Hide people and things in GPose with per-kind checkboxes, with or without the BillyDrop.\n- Hide the game's own windows in GPose (they can't be clicked while hidden).\n- The game's GPose menu stays visible and clean on top of the background.\n- Spawn nearby players looking exactly as you see them (mods, effects, Glamourer, Customize+).\n- Camera Target Entity: point the camera straight at any actor.\n- Mouse wheel changes free cam speed (adjustable step).\n- Every scene load option is on by default (override current scene, all categories, exact and relative positions).\n- Expression sliders, free cam switching, and vanilla GPose settings saved with scenes.\n- Resizable main window.\r\n",
+    "Tags": [
+      "gpose",
+      "brio",
+      "billybrio",
+      "posing",
+      "animation"
+    ]
+  }
+]
