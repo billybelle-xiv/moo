@@ -1,13 +1,21 @@
-﻿using Brio.Game.GPose;
+using Brio.Config;
+using Brio.Game.Camera;
+using Brio.Game.GPose;
 using Brio.Services;
 using Brio.Services.Models;
+using Brio.UI;
+using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Textures;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
+using TerritoryType = Lumina.Excel.Sheets.TerritoryType;
 using MessagePack;
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Numerics;
+using System.Threading.Tasks;
 
 namespace Brio.Game.Core;
 
@@ -30,6 +38,9 @@ public record class Project
 
     [Key(5)] public DateTime? Created { get; set; }
     [Key(6)] public DateTime? LastModified { get; set; }
+
+    // Where the project was saved, e.g. "Kugane, Hingashi". Empty if unknown.
+    [Key(7)] public string? Location { get; set; }
 }
 
 public class ProjectSystem : IDisposable
@@ -38,6 +49,20 @@ public class ProjectSystem : IDisposable
     private readonly IFramework _framework;
     private readonly GPoseService _gPoseService;
     private readonly SceneService _sceneService;
+    private readonly IClientState _clientState;
+    private readonly IDataManager _dataManager;
+    private readonly ITextureProvider _textureProvider;
+    private readonly ITextureReadbackProvider _textureReadback;
+    private readonly VirtualCameraManager _cameraManager;
+    private readonly ConfigurationService _configurationService;
+
+    // Longest side of a project preview picture, in pixels.
+    private const int PreviewMaxSize = 640;
+    private const int DXGI_FORMAT_B8G8R8A8_UNORM = 87;
+    private static readonly Guid PngContainerGuid = new("1b7cfaf4-713f-473c-bbcd-6137425faeaf");
+
+    private bool _isCapturingPreview;
+    public bool IsCapturingPreview => _isCapturingPreview;
 
     public bool IsLoading => _sceneService.IsLoading;
 
@@ -45,21 +70,31 @@ public class ProjectSystem : IDisposable
 
     private string ProjectSaveFolder => Path.Combine(_pluginInterface.GetPluginConfigDirectory(), "Data", "Projects");
     private string BrioDataPath => Path.Combine(ProjectSaveFolder, "brio.data");
+    private string PreviewFolder => Path.Combine(ProjectSaveFolder, "Previews");
 
     public BrioProjects BrioProjects { get; set; } = new BrioProjects();
 
     public Project? CurrentProject { get; private set; }
 
-    public ProjectSystem(IDalamudPluginInterface pluginInterface, IFramework framework, SceneService sceneService, GPoseService gPoseService)
+    public ProjectSystem(IDalamudPluginInterface pluginInterface, IFramework framework, SceneService sceneService, GPoseService gPoseService,
+        IClientState clientState, IDataManager dataManager, ITextureProvider textureProvider, ITextureReadbackProvider textureReadback,
+        VirtualCameraManager cameraManager, ConfigurationService configurationService)
     {
         _pluginInterface = pluginInterface;
         _framework = framework;
         _gPoseService = gPoseService;
         _sceneService = sceneService;
+        _clientState = clientState;
+        _dataManager = dataManager;
+        _textureProvider = textureProvider;
+        _textureReadback = textureReadback;
+        _cameraManager = cameraManager;
+        _configurationService = configurationService;
 
         Directory.CreateDirectory(ProjectSaveFolder);
 
         LoadProjectData();
+        FillInMissingLocations();
 
         gPoseService.OnGPoseStateChange += OnGPoseStateChange;
     }
@@ -78,12 +113,14 @@ public class ProjectSystem : IDisposable
             byte[] bytes = _sceneService.Serialize(scene);
             File.WriteAllBytes(path, bytes);
 
-            var project = new Project { Name = projectName, Path = path, Description = Description, Created = DateTime.UtcNow };
+            var project = new Project { Name = projectName, Path = path, Description = Description, Created = DateTime.UtcNow, Location = GetLocationName(scene.Manifest.MetaData?.Territory ?? 0) };
             BrioProjects.Projects.Add(project);
 
             SaveProjectData();
 
             CurrentProject = project;
+
+            TakePreviewPicture(project);
         }
         catch(Exception ex)
         {
@@ -101,8 +138,11 @@ public class ProjectSystem : IDisposable
             File.WriteAllBytes(project.Path, bytes);
 
             project.LastModified = DateTime.UtcNow;
+            project.Location = GetLocationName(scene.Manifest.MetaData?.Territory ?? 0);
 
             SaveProjectData();
+
+            TakePreviewPicture(project);
         }
         catch(Exception ex)
         {
@@ -110,7 +150,9 @@ public class ProjectSystem : IDisposable
         }
     }
 
-    public void LoadProject(Project project, bool destroyAll, bool useRelativeLightPositions = true, bool useRelativeWorldObjectPositions = true, SceneImportOptions importOptions = SceneImportOptions.Default)
+    public void ClearScene() => _sceneService.ClearScene();
+
+    public void LoadProject(Project project, bool destroyAll, bool useRelativeLightPositions = true, bool useRelativeWorldObjectPositions = true, SceneImportOptions importOptions = SceneImportOptions.All)
     {
         var result = _sceneService.Deserialize(File.ReadAllBytes(project.Path));
         _sceneService.ImportScene(result, destroyAll, useRelativeLightPositions, useRelativeWorldObjectPositions, importOptions);
@@ -125,11 +167,268 @@ public class ProjectSystem : IDisposable
             File.Delete(project.Path);
 
             BrioProjects.Projects.Remove(project);
+            DeletePreviewFile(project.ImagePath);
 
             if(CurrentProject is not null && CurrentProject.Equals(project))
                 CurrentProject = null;
 
             SaveProjectData();
+        }
+    }
+
+    // ---------- Location ----------
+
+    /// <summary>"Kugane, Hingashi" style name for a zone, or "" if unknown.</summary>
+    public string GetLocationName(uint territory)
+    {
+        if(territory == 0)
+            return string.Empty;
+
+        try
+        {
+            if(!_dataManager.GetExcelSheet<TerritoryType>().TryGetRow(territory, out var tt))
+                return string.Empty;
+
+            var place = tt.PlaceName.ValueNullable?.Name.ExtractText() ?? string.Empty;
+            var region = tt.PlaceNameZone.ValueNullable?.Name.ExtractText() ?? string.Empty;
+
+            if(string.IsNullOrWhiteSpace(place))
+                return region;
+
+            if(string.IsNullOrWhiteSpace(region) || region == place)
+                return place;
+
+            return $"{place}, {region}";
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Warning(ex, $"Couldn't look up the name of zone {territory}.");
+            return string.Empty;
+        }
+    }
+
+    // Projects saved before locations were added: read the zone out of the save file once.
+    private void FillInMissingLocations()
+    {
+        bool changed = false;
+
+        foreach(var project in BrioProjects.Projects)
+        {
+            if(project.Location is not null)
+                continue;
+
+            try
+            {
+                if(File.Exists(project.Path))
+                {
+                    var scene = _sceneService.Deserialize(File.ReadAllBytes(project.Path));
+                    project.Location = GetLocationName(scene.Manifest.MetaData?.Territory ?? 0);
+                }
+                else
+                {
+                    project.Location = string.Empty;
+                }
+            }
+            catch(Exception ex)
+            {
+                Brio.Log.Warning(ex, $"Couldn't read the location of project {project.Name}.");
+                project.Location = string.Empty;
+            }
+
+            changed = true;
+        }
+
+        if(changed)
+            SaveProjectData();
+    }
+
+    // ---------- Preview picture ----------
+
+    /// <summary>
+    /// Takes a picture through the preview camera (or the camera you're looking
+    /// through, if none is picked) and saves it as the project's preview.
+    /// Brio's windows aren't in the picture.
+    /// </summary>
+    private void TakePreviewPicture(Project project)
+    {
+        if(_isCapturingPreview || !_gPoseService.IsGPosing)
+            return;
+
+        uint viewportId;
+        try
+        {
+            viewportId = ImGui.GetMainViewport().ID;
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Warning(ex, "Couldn't find the game screen for the project preview.");
+            return;
+        }
+
+        _isCapturingPreview = true;
+        _ = _framework.RunOnTick(() => CapturePreviewAsync(project, viewportId));
+    }
+
+    private async Task CapturePreviewAsync(Project project, uint viewportId)
+    {
+        var originalCamera = _cameraManager.CurrentCamera;
+        var previewCamera = _cameraManager.GetPreviewCamera();
+        bool switched = false;
+
+        try
+        {
+            if(previewCamera is not null && previewCamera != originalCamera)
+            {
+                _cameraManager.SelectCamera(previewCamera);
+                switched = true;
+
+                // Let the game draw a few frames through the new camera.
+                await _framework.DelayTicks(5);
+            }
+
+            var shotCamera = previewCamera ?? originalCamera;
+            var posing = _configurationService.Configuration.Posing;
+            bool portrait = posing.VerticalPreviewCompat && shotCamera?.IsPortraitMode == true;
+
+            using var screen = await _textureProvider.CreateFromImGuiViewportAsync(new ImGuiViewportTextureArgs
+            {
+                ViewportId = viewportId,
+                TakeBeforeImGuiRender = true,
+            }, "Brio project preview");
+
+            if(switched)
+            {
+                RestoreCamera(originalCamera);
+                switched = false;
+            }
+
+            var uv0 = Vector2.Zero;
+            var uv1 = Vector2.One;
+            float rotation = 0;
+
+            if(portrait)
+            {
+                switch(posing.VerticalPreviewThumbnailMode)
+                {
+                    case 0:
+                        rotation = VerticalPreviewMapping.AngleRadiansFor(posing);
+                        break;
+                    case 1:
+                        (uv0, uv1) = VerticalPreviewMapping.PreviewAreaUv(new Vector2(screen.Width, screen.Height), posing);
+                        break;
+                }
+            }
+
+            float cropW = screen.Width * (uv1.X - uv0.X);
+            float cropH = screen.Height * (uv1.Y - uv0.Y);
+            float scale = MathF.Min(1f, PreviewMaxSize / MathF.Max(1f, MathF.Max(cropW, cropH)));
+            int width = Math.Max(1, (int)(cropW * scale));
+            int height = Math.Max(1, (int)(cropH * scale));
+
+            var (spec, data) = await _textureReadback.GetRawImageAsync(screen, new TextureModificationArgs
+            {
+                Uv0 = uv0,
+                Uv1 = uv1,
+                NewWidth = width,
+                NewHeight = height,
+                MakeOpaque = true,
+                DxgiFormat = DXGI_FORMAT_B8G8R8A8_UNORM,
+            }, leaveWrapOpen: true);
+
+            var pixels = RotatePixels(data, spec.Width, spec.Height, spec.Pitch, rotation, out int outW, out int outH);
+
+            Directory.CreateDirectory(PreviewFolder);
+            var path = Path.Combine(PreviewFolder, $"{Guid.NewGuid():N}.png");
+
+            using(var picture = _textureProvider.CreateFromRaw(RawImageSpecification.Bgra32(outW, outH), pixels, "Brio project preview (final)"))
+            {
+                await _textureReadback.SaveToFileAsync(picture, PngContainerGuid, path, leaveWrapOpen: true);
+            }
+
+            await _framework.RunOnFrameworkThread(() =>
+            {
+                var old = project.ImagePath;
+                project.ImagePath = path;
+                SaveProjectData();
+
+                if(old != path)
+                    DeletePreviewFile(old);
+            });
+
+            Brio.Log.Info($"[Preview] Saved preview picture for project '{project.Name}' ({outW}x{outH}).");
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Warning(ex, $"[Preview] Couldn't take the preview picture for project '{project.Name}'.");
+        }
+        finally
+        {
+            if(switched)
+                await _framework.RunOnFrameworkThread(() => RestoreCamera(originalCamera));
+
+            _isCapturingPreview = false;
+        }
+    }
+
+    private void RestoreCamera(VirtualCamera? camera)
+    {
+        var target = camera ?? _cameraManager.GetDefaultCamera()?.VirtualCamera;
+        if(target is not null && _cameraManager.CurrentCamera != target)
+            _cameraManager.SelectCamera(target);
+    }
+
+    /// <summary>
+    /// Copies the picture into a tightly packed BGRA buffer, turning it by
+    /// <paramref name="angle"/> the same way the Vertical Previewer shader does.
+    /// </summary>
+    private static byte[] RotatePixels(byte[] src, int width, int height, int pitch, float angle, out int outWidth, out int outHeight)
+    {
+        if(pitch <= 0)
+            pitch = width * 4;
+
+        float c = MathF.Round(MathF.Cos(angle));
+        float s = MathF.Round(MathF.Sin(angle));
+        bool swap = MathF.Abs(s) > 0.5f;
+
+        outWidth = swap ? height : width;
+        outHeight = swap ? width : height;
+
+        var dst = new byte[outWidth * outHeight * 4];
+        float halfW = width / 2f, halfH = height / 2f;
+        float halfOutW = outWidth / 2f, halfOutH = outHeight / 2f;
+
+        for(int oy = 0; oy < outHeight; oy++)
+        {
+            float v = oy + 0.5f - halfOutH;
+            for(int ox = 0; ox < outWidth; ox++)
+            {
+                float u = ox + 0.5f - halfOutW;
+
+                // Same rotation as the shader: game = center + R(display - center)
+                int sx = Math.Clamp((int)MathF.Floor(halfW + u * c + v * s), 0, width - 1);
+                int sy = Math.Clamp((int)MathF.Floor(halfH - u * s + v * c), 0, height - 1);
+
+                Buffer.BlockCopy(src, sy * pitch + sx * 4, dst, (oy * outWidth + ox) * 4, 4);
+            }
+        }
+
+        return dst;
+    }
+
+    private void DeletePreviewFile(string? path)
+    {
+        if(string.IsNullOrEmpty(path))
+            return;
+
+        try
+        {
+            // Only ever delete our own preview pictures.
+            if(File.Exists(path) && Path.GetFullPath(path).StartsWith(Path.GetFullPath(PreviewFolder), StringComparison.OrdinalIgnoreCase))
+                File.Delete(path);
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Warning(ex, $"Couldn't delete old preview picture {path}.");
         }
     }
 

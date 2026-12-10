@@ -84,7 +84,10 @@ public class MCDFService : IDisposable
         _customizePlusService = customizePlusService;
 
         _gPoseService.OnGPoseStateChange += OnGPoseStateChange;
+        Instance = this;
     }
+
+    public static MCDFService? Instance { get; private set; }
 
     private void OnGPoseStateChange(bool newState)
     {
@@ -353,6 +356,70 @@ public class MCDFService : IDisposable
         }
     }
 
+    /// <summary>
+    /// BillyBrio: copies exactly how a player looks right now (their mods as Penumbra shows
+    /// them, including what Lightless / sync plugins applied, their effects, Glamourer state
+    /// and Customize+ scaling) onto a GPose actor. Like them sending you an MCDF, without the file.
+    /// Never uses your own mods: if they have none, the copy is plain vanilla.
+    /// </summary>
+    public async Task CopyLiveLookAsync(IGameObject source, IGameObject target)
+    {
+        if(!IsIPCAvailable)
+        {
+            Brio.Log.Warning("[Nearby] Penumbra/Glamourer aren't available, so the copy can't get their mods.");
+            return;
+        }
+
+        _currentApplicationCount++;
+        try
+        {
+            DataApplicationProgress = "Reading their look";
+            var data = await CreatePlayerData(source, keepAllEffects: true).ConfigureAwait(false);
+            if(data == null)
+            {
+                Brio.Log.Warning("[Nearby] Couldn't read their look (are they on screen?).");
+                return;
+            }
+
+            // Game path -> the actual file on disk (their mod files, from Penumbra / the sync cache).
+            var modPaths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if(data.FileReplacements.TryGetValue(API.Data.Enum.ObjectKind.Player, out var replacements))
+            {
+                foreach(var replacement in replacements)
+                {
+                    string? realPath = null;
+                    if(!string.IsNullOrEmpty(replacement.FileSwapPath))
+                        realPath = replacement.FileSwapPath;
+                    else if(_fileCacheService.GetFileCacheByHash(replacement.Hash) is { } cached)
+                        realPath = cached.ResolvedFilepath;
+
+                    if(realPath == null)
+                        continue;
+                    foreach(var gamePath in replacement.GamePaths)
+                        modPaths[gamePath] = realPath;
+                }
+            }
+
+            data.GlamourerData.TryGetValue(API.Data.Enum.ObjectKind.Player, out var glamourer);
+            data.CustomizePlusData.TryGetValue(API.Data.Enum.ObjectKind.Player, out var customize);
+
+            var name = await _framework.RunOnFrameworkThread(() => target.Name.TextValue).ConfigureAwait(false);
+            Brio.Log.Info($"[Nearby] Copying their look onto {name}: {modPaths.Count} modded files.");
+
+            await ApplyDataAsync(Guid.NewGuid(), (name, target), false, string.Empty, modPaths,
+                data.ManipulationData, glamourer, customize, CancellationToken.None, logger).ConfigureAwait(false);
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Error(ex, "[Nearby] Couldn't copy their look.");
+        }
+        finally
+        {
+            _currentApplicationCount--;
+            DataApplicationProgress = string.Empty;
+        }
+    }
+
     // Save
 
     public async Task ExportSelfAsMCDFAsync(string description, string filePath)
@@ -433,7 +500,7 @@ public class MCDFService : IDisposable
         }
     }
 
-    public async Task<API.Data.CharacterData?> CreatePlayerData(IGameObject gameObject)
+    public async Task<API.Data.CharacterData?> CreatePlayerData(IGameObject gameObject, bool keepAllEffects = false)
     {
         CharacterDataEX newCdata = new();
         var fragment = await BuildCharacterData(gameObject, CancellationToken.None).ConfigureAwait(false);
@@ -447,10 +514,10 @@ public class MCDFService : IDisposable
                 data.RemoveWhere(g => g.EndsWith(".pap", StringComparison.OrdinalIgnoreCase)
                     || g.EndsWith(".tmb", StringComparison.OrdinalIgnoreCase)
                     || g.EndsWith(".scd", StringComparison.OrdinalIgnoreCase)
-                    || (g.EndsWith(".avfx", StringComparison.OrdinalIgnoreCase)
+                    || (!keepAllEffects && g.EndsWith(".avfx", StringComparison.OrdinalIgnoreCase)
                         && !g.Contains("/weapon/", StringComparison.OrdinalIgnoreCase)
                         && !g.Contains("/equipment/", StringComparison.OrdinalIgnoreCase))
-                    || (g.EndsWith(".atex", StringComparison.OrdinalIgnoreCase)
+                    || (!keepAllEffects && g.EndsWith(".atex", StringComparison.OrdinalIgnoreCase)
                         && !g.Contains("/weapon/", StringComparison.OrdinalIgnoreCase)
                         && !g.Contains("/equipment/", StringComparison.OrdinalIgnoreCase)));
             }

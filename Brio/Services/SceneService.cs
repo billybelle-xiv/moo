@@ -14,6 +14,7 @@ using Brio.Game.Actor.Appearance;
 using Brio.Game.Actor.Extensions;
 using Brio.Game.Camera;
 using Brio.Game.Core;
+using Brio.Game.Posing;
 using Brio.Game.Types;
 using Brio.Game.World;
 using Brio.Game.WorldObjects;
@@ -26,6 +27,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Numerics;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Brio.Services;
@@ -52,7 +54,7 @@ public class BrioScene
     public List<FolderDTO> Folders { get; set; } = [];
 }
 
-public class SceneService(EntityManager _entityManager, GlamourerService _glamourerService, PenumbraService _penumbraService, CustomizePlusService _customizePlusService, VirtualCameraManager _virtualCameraManager, IFramework _framework, LightingService _lightingService, WorldObjectService _worldObjectService, IObjectTable _objectTable, ActorRedrawService _redrawService)
+public class SceneService(EntityManager _entityManager, GlamourerService _glamourerService, PenumbraService _penumbraService, CustomizePlusService _customizePlusService, VirtualCameraManager _virtualCameraManager, IFramework _framework, LightingService _lightingService, WorldObjectService _worldObjectService, IObjectTable _objectTable, ActorRedrawService _redrawService, IClientState _clientState, OverworldHideService _overworldHideService, ActorSpawnService _actorSpawnService, PhysicsService _physicsService)
 {
     private const int FormatVersion = 1;
     private static readonly byte[] Magic = "BRIOSCN"u8.ToArray();
@@ -249,6 +251,25 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
     {
         BrioScene scene = new();
 
+        // Remember which zone this was saved in, so loading it in the same zone
+        // can put everything back at its exact world position.
+        var defaultCamera = _virtualCameraManager.GetDefaultCamera();
+
+        scene.Manifest.MetaData = new SceneMetaDataDTO
+        {
+            Territory = (ushort)_clientState.TerritoryType,
+            Map = _clientState.MapId,
+            DefaultCameraLocked = defaultCamera?.IsLocked ?? false,
+            DefaultCameraWasActive = _virtualCameraManager.CurrentCamera is null || _virtualCameraManager.CurrentCamera.CameraID == 0,
+            DefaultCameraIsPreviewCamera = defaultCamera is not null && _virtualCameraManager.IsPreviewCamera(defaultCamera.VirtualCamera),
+            DefaultCameraState = defaultCamera?.VirtualCamera,
+            PhysicsFrozen = _physicsService.IsFreezeEnabled,
+            FlatBackground = global::Brio.Game.World.FlatBackgroundService.Instance?.Settings.Clone(),
+            VanillaGPose = ConfigurationService.Instance.Configuration.Interface.SaveVanillaGPoseSettings
+                ? global::Brio.Game.GPose.VanillaGPoseSettings.Capture()
+                : null,
+        };
+
         Vector3 anchor = _objectTable.LocalPlayer?.Position ?? Vector3.Zero;
 
         static string? FolderOf(Entity e)
@@ -262,6 +283,33 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
 
                     ActorDTO actorDto = actorEntity;
                     actorDto.ParentFolderId = FolderOf(actorEntity);
+                    if(actorEntity.TryGetCapability<PosingCapability>(out var actorPosing))
+                        actorDto.IsTransformFrozen = actorPosing.ModelPosing.IsTransformFrozen;
+                    if(actorEntity.TryGetCapability<SkeletonPosingCapability>(out var actorSkeletonPosing))
+                        actorDto.ExpressionWeights = global::Brio.Game.Posing.ExpressionSliders.GetAllWeights(actorSkeletonPosing);
+
+                    // Also remember a Customize+ profile applied outside Brio.
+                    if(!actorDto.HasCustomizePlus && _customizePlusService.IsAvailable
+                        && actorEntity.TryGetCapability<ActorAppearanceCapability>(out var actorAppearance))
+                    {
+                        try
+                        {
+                            var activeProfile = actorAppearance.GetActiveProfile();
+                            if(activeProfile is Guid activeId && activeId != Guid.Empty)
+                            {
+                                actorDto.HasCustomizePlus = true;
+                                actorDto.CustomizePlusProfile = activeId;
+                            }
+                        }
+                        catch(Exception ex)
+                        {
+                            Brio.Log.Warning(ex, "Couldn't read Customize+ profile for actor: " + actorEntity.FriendlyName);
+                        }
+                    }
+
+                    Brio.Log.Info(actorDto.HasCustomizePlus
+                        ? $"[C+] Saving Customize+ profile {actorDto.CustomizePlusProfile} for actor: {actorEntity.FriendlyName}"
+                        : $"[C+] No Customize+ profile found to save for actor: {actorEntity.FriendlyName}");
                     scene.Actors.Add(actorDto);
 
                     break;
@@ -274,6 +322,8 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
                     if(lightDto is not null)
                     {
                         lightDto.ParentFolderId = FolderOf(lightEntity);
+                        if(lightEntity.TryGetCapability<LightTransformCapability>(out var lightTransform))
+                            lightDto.IsTransformFrozen = lightTransform.IsTransformFrozen;
                         scene.Lights.Add(lightDto);
                     }
 
@@ -282,6 +332,8 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
 
                     var worldObjectDto = WorldObjectDTO.ToDTO(worldObjectEntity, anchor);
                     worldObjectDto.ParentFolderId = FolderOf(worldObjectEntity);
+                    if(worldObjectEntity.TryGetCapability<global::Brio.Capabilities.WorldObjects.WorldObjectTransformCapability>(out var objectTransform))
+                        worldObjectDto.IsTransformFrozen = objectTransform.IsTransformFrozen;
                     scene.WorldObjects.Add(worldObjectDto);
 
                     break;
@@ -305,7 +357,10 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
                     {
                         Camera = cameraEntity.VirtualCamera,
                         CameraType = cameraEntity.CameraType,
-                        ParentFolderId = FolderOf(cameraEntity)
+                        ParentFolderId = FolderOf(cameraEntity),
+                        IsLocked = cameraEntity.IsLocked,
+                        WasActive = _virtualCameraManager.CurrentCamera == cameraEntity.VirtualCamera,
+                        IsPreviewCamera = _virtualCameraManager.IsPreviewCamera(cameraEntity.VirtualCamera),
                     });
 
                     break;
@@ -348,6 +403,32 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
     {
         IsLoading = true;
 
+        // "Only load what's in the scene": replace the whole current scene and
+        // hide leftover open-world characters. Skipped for partial imports
+        // (e.g. lights only) so those still add on top of what you have.
+        bool onlySceneEntities = ConfigurationService.Instance.Configuration.Import.OnlyLoadSceneEntities
+            && importOptions.HasFlag(SceneImportOptions.Actors);
+        if(onlySceneEntities)
+            destroyAll = true;
+
+        bool exactPositions = ShouldUseExactWorldPositions(scene);
+
+        // Put Freeze Physics back the way it was when saved. Only flip it when it
+        // differs: enabling twice would lose the game's original physics code.
+        if(scene.Manifest.MetaData?.PhysicsFrozen is bool savedFrozen && savedFrozen != _physicsService.IsFreezeEnabled)
+        {
+            if(savedFrozen)
+                _physicsService.FreezeEnable();
+            else
+                _physicsService.FreezeRevert();
+        }
+        if(exactPositions)
+        {
+            // Absolute positions for everything; ignore where the player is standing.
+            useRelativeLightPositions = false;
+            useRelativeWorldObjectPositions = false;
+        }
+
         Vector3? lightAnchor = useRelativeLightPositions ? _objectTable.LocalPlayer?.Position ?? Vector3.Zero : null;
         Vector3? worldObjectAnchor = useRelativeWorldObjectPositions ? _objectTable.LocalPlayer?.Position ?? Vector3.Zero : null;
 
@@ -362,6 +443,19 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
             _worldObjectService.DestroyAll();
 
             _entityManager.DestroyAllFolders(); //Do this last to everything is already gone by the time we get here
+        }
+
+        // Hide leftover open-world characters only once every scene actor has
+        // finished loading and posing. Hiding them earlier breaks the pose import.
+        int pendingActors = importOptions.HasFlag(SceneImportOptions.Actors) ? scene.Actors.Count : 0;
+        bool overworldHidden = false;
+
+        if(onlySceneEntities)
+        {
+            if(pendingActors == 0)
+                _framework.RunOnTick(HideOverworldOnce, delayTicks: 5);
+            else
+                _framework.RunOnTick(HideOverworldOnce, delayTicks: 3600); // safety net (~1 min) if an actor never finishes
         }
 
         var folderMap = new Dictionary<string, FolderEntity>();
@@ -422,7 +516,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
 
                                     Reparent(entity, actorFile.ParentFolderId);
 
-                                    _ = ApplyDataToActor(entity, actorFile);
+                                    _ = ApplyDataToActor(entity, actorFile, exactPositions, ActorFinished);
                                 }
                             });
                         },
@@ -435,11 +529,69 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
 
         if(importOptions.HasFlag(SceneImportOptions.Cameras))
         {
+            CameraEntity? cameraToActivate = null;
+
             foreach(CameraDTO item in scene.Cameras)
             {
                 var (_, cameraId) = _virtualCameraManager.CreateCamera(item.CameraType, false, false, item.Camera);
-                Reparent(_entityManager.GetEntity<CameraEntity>(new CameraId(cameraId)), item.ParentFolderId);
+                var cameraEntity = _entityManager.GetEntity<CameraEntity>(new CameraId(cameraId));
+                Reparent(cameraEntity, item.ParentFolderId);
+
+                if(cameraEntity is not null)
+                {
+                    cameraEntity.IsLocked = item.IsLocked;
+                    if(item.WasActive)
+                        cameraToActivate = cameraEntity;
+                    if(item.IsPreviewCamera)
+                        _virtualCameraManager.PreviewCamera = cameraEntity.VirtualCamera;
+                }
             }
+
+            // Put the cameras back the way they were when the scene was saved:
+            // the same camera active, with the same lock state.
+            var savedMeta = scene.Manifest.MetaData;
+            var defaultCamera = _virtualCameraManager.GetDefaultCamera();
+
+            // Default camera settings (FoV, pivot, zoom, free cam spot...).
+            if(defaultCamera is not null && savedMeta?.DefaultCameraState is not null)
+            {
+                try
+                {
+                    _virtualCameraManager.LoadCameraFromDTO(new CameraDTO { Camera = savedMeta.DefaultCameraState, CameraType = defaultCamera.CameraType }, defaultCamera);
+                }
+                catch(Exception ex)
+                {
+                    Brio.Log.Warning(ex, "Couldn't restore the default camera's settings.");
+                }
+            }
+
+            if(defaultCamera is not null && savedMeta?.DefaultCameraLocked is bool defaultLocked)
+                defaultCamera.IsLocked = defaultLocked;
+
+            if(defaultCamera is not null && savedMeta?.DefaultCameraIsPreviewCamera == true)
+                _virtualCameraManager.PreviewCamera = defaultCamera.VirtualCamera;
+
+            // Flat color background (only scenes saved with this build have it).
+            if(savedMeta?.FlatBackground is not null && global::Brio.Game.World.FlatBackgroundService.Instance is { } flatBackground)
+                flatBackground.Settings = savedMeta.FlatBackground.Clone();
+
+            // The game's own GPose settings.
+            if(savedMeta?.VanillaGPose is not null && ConfigurationService.Instance.Configuration.Interface.SaveVanillaGPoseSettings)
+            {
+                try
+                {
+                    global::Brio.Game.GPose.VanillaGPoseSettings.Restore(savedMeta.VanillaGPose);
+                }
+                catch(Exception ex)
+                {
+                    Brio.Log.Warning(ex, "[GPose] Couldn't restore the vanilla GPose settings.");
+                }
+            }
+
+            if(cameraToActivate is not null)
+                _virtualCameraManager.SelectCamera(cameraToActivate.VirtualCamera);
+            else if(defaultCamera is not null && savedMeta?.DefaultCameraWasActive == true)
+                _virtualCameraManager.SelectCamera(defaultCamera.VirtualCamera);
         }
 
         // I really hate this Folder shit. But I don't know anyother way to do it atm
@@ -492,9 +644,163 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
 
         FolderEntity? FolderFor(string? parentFolderId)
             => parentFolderId is not null && folderMap.TryGetValue(parentFolderId, out var folder) ? folder : null;
+
+        void HideOverworldOnce()
+        {
+            if(!onlySceneEntities || overworldHidden)
+                return;
+
+            overworldHidden = true;
+            _overworldHideService.HideAllOverworldCharacters();
+        }
+
+        void ActorFinished()
+        {
+            if(Interlocked.Decrement(ref pendingActors) <= 0)
+                _framework.RunOnTick(HideOverworldOnce, delayTicks: 30);
+        }
     }
 
-    private async Task ApplyDataToActor(ActorEntity actorEntity, ActorDTO actorFile)
+    private void ApplySavedCustomizePlusProfile(ActorEntity actorEntity, ActorAppearanceCapability appearance, ActorDTO actorFile, bool quiet = false)
+    {
+        if(!actorFile.HasCustomizePlus || actorFile.CustomizePlusProfile is not Guid profileId || profileId == Guid.Empty)
+        {
+            if(!quiet)
+                Brio.Log.Info($"[C+] No Customize+ profile was saved for actor: {actorFile.Name}");
+            return;
+        }
+
+        if(!_customizePlusService.IsAvailable)
+        {
+            if(!quiet)
+                Brio.Log.Info($"[C+] Customize+ isn't available; skipping profile for {actorFile.Name}.");
+            return;
+        }
+
+        try
+        {
+            var (_, data) = _customizePlusService.GetProfile(profileId);
+            if(string.IsNullOrEmpty(data))
+            {
+                if(quiet)
+                    return;
+
+                Brio.Log.Warning($"[C+] Saved Customize+ profile {profileId} for {actorFile.Name} wasn't found.");
+                Brio.PopToast($"The Customize+ profile saved for {actorFile.Name} couldn't be found (was it deleted or renamed?).", "Brio Scene Import", NotificationType.Warning);
+                return;
+            }
+
+            string profileName = "Profile";
+            foreach(var profile in _customizePlusService.GetProfiles())
+            {
+                if(profile.UniqueId == profileId)
+                {
+                    profileName = profile.Name;
+                    break;
+                }
+            }
+
+            if(!actorEntity.GameObject.IsValid())
+                return;
+
+            Brio.Log.Info($"[C+] Applying Customize+ profile '{profileName}' to actor: {actorEntity.FriendlyName}");
+            appearance.SelectedDesign = (profileName, profileId);
+            appearance.SetProfile(data);
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Warning(ex, "[C+] Couldn't apply Customize+ profile for actor: " + actorFile.Name);
+        }
+    }
+
+    /// <summary>
+    /// Clears the scene for a fresh start: removes every actor Brio spawned plus all
+    /// Brio cameras, lights, props and folders. Your own GPose character stays.
+    /// </summary>
+    public void ClearScene()
+    {
+        if(IsLoading)
+        {
+            Brio.Log.Info("[Clear] Skipped: a scene is still loading.");
+            Brio.PopToast("Wait for the scene to finish loading before clearing it.", "Brio", NotificationType.Warning);
+            return;
+        }
+
+        Brio.Log.Info("[Clear] Clearing the scene...");
+
+        try
+        {
+            // Brio's own list of spawned actors isn't reliable (it can end up empty),
+            // so go by what's actually in GPose: remove every GPose actor except
+            // your own character, like "Override Current Scene" does minus you.
+            var playerName = _objectTable.LocalPlayer?.Name.TextValue;
+            int removed = 0, kept = 0;
+
+            for(int i = ActorTableHelpers.GPoseStart; i <= ActorTableHelpers.GPoseEnd; i++)
+            {
+                var obj = _objectTable[i];
+                if(obj is null)
+                    continue;
+
+                bool isYou = playerName is not null
+                    && obj.ObjectKind == Dalamud.Game.ClientState.Objects.Enums.ObjectKind.Pc
+                    && obj.Name.TextValue == playerName;
+
+                if(isYou)
+                {
+                    kept++;
+                    continue;
+                }
+
+                if(_actorSpawnService.DestroyObject(obj))
+                    removed++;
+            }
+
+            Brio.Log.Info($"[Clear] Removed {removed} actors, kept {kept} (your character).");
+            _virtualCameraManager.DestroyAll();
+            _lightingService.DestroyAll();
+            _worldObjectService.DestroyAll();
+            _entityManager.DestroyAllFolders(); // last, so everything inside is already gone
+
+            _virtualCameraManager.ApplyDefaultCameraStartMode();
+
+            Brio.Log.Info("[Clear] Cleared the scene for a new project.");
+            Brio.PopToast("Scene cleared. Ready for a new project!", "Brio", NotificationType.Success);
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Error(ex, "[Clear] Failed to clear the scene.");
+            Brio.PopToast("Something went wrong while clearing the scene. Check /xllog.", "Brio", NotificationType.Error);
+        }
+    }
+
+    private bool ShouldUseExactWorldPositions(BrioScene scene)
+    {
+        if(!ConfigurationService.Instance.Configuration.Import.UseExactWorldPositions)
+            return false;
+
+        uint savedTerritory = scene.Manifest.MetaData?.Territory ?? 0;
+        uint currentTerritory = _clientState.TerritoryType;
+
+        if(savedTerritory == 0)
+        {
+            Brio.Log.Info("Scene has no saved zone (saved with an older Brio), loading relative to the player.");
+            Brio.PopToast("This scene was saved without zone info, so it was placed around your character. Re-save it to get exact positions next time.", "Brio Scene Import", NotificationType.Info);
+            return false;
+        }
+
+        if(savedTerritory != currentTerritory)
+        {
+            Brio.Log.Info($"Scene was saved in territory {savedTerritory}, current is {currentTerritory}; loading relative to the player.");
+            Brio.PopToast("This scene was saved in a different zone, so it was placed around your character instead.", "Brio Scene Import", NotificationType.Info);
+            return false;
+        }
+
+        Brio.Log.Info($"Loading scene at exact saved world positions (territory {savedTerritory}).");
+        return true;
+    }
+
+    private async Task ApplyDataToActor(ActorEntity actorEntity, ActorDTO actorFile, bool exactPositions = false, Action? onFinished = null)
     {
         var posingCapability = actorEntity.GetCapability<PosingCapability>();
         var appearanceCapability = actorEntity.GetCapability<ActorAppearanceCapability>();
@@ -506,6 +812,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
 
         await _framework.RunOnTick(async () =>
         {
+            bool finishScheduled = false;
             try
             {
                 Brio.Log.Verbose("Applying data to actor: " + actorEntity.Id);
@@ -555,12 +862,14 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
                         _penumbraService.SetCollectionForObject(actorEntity.GameObject, actorFile.PenumbraCollection.Value);
                     }
 
-                    if(actorFile.HasCustomizePlus && _customizePlusService.IsAvailable)
-                    {
-                        Brio.Log.Verbose($"Applying customize plus profile for actor: {actorEntity.FriendlyName} - C:{actorFile.CustomizePlusProfile}");
-                    }
-
                     await _redrawService.WaitForDrawing(actorEntity.GameObject);
+
+                    // Brio used to only log the saved Customize+ profile here.
+                    // Apply it for real. The draw wait above often times out before
+                    // the actor is fully drawn, so apply again once it has settled.
+                    ApplySavedCustomizePlusProfile(actorEntity, appearanceCapability, actorFile);
+                    _ = _framework.RunOnTick(() => ApplySavedCustomizePlusProfile(actorEntity, appearanceCapability, actorFile, quiet: true), delayTicks: 60);
+                    _ = _framework.RunOnTick(() => ApplySavedCustomizePlusProfile(actorEntity, appearanceCapability, actorFile, quiet: true), delayTicks: 180);
                 }
 
                 Brio.Log.Verbose("Importing pose for actor: " + actorFile.Name);
@@ -570,7 +879,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
                     mountPose = true;
 
                 if(mountPose == false)
-                    posingCapability.ImportPose(actorFile.PoseFile, asScene: true);
+                    posingCapability.ImportPose(actorFile.PoseFile, asScene: true, forceAbsolutePosition: exactPositions);
 
                 if(actorEntity.HasCapability<CompanionCapability>() == true && actorFile.HasChild && actorFile.Child is not null)
                 {
@@ -590,17 +899,31 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
 
                                 if(companionEntity is not null && companionEntity.TryGetCapability<PosingCapability>(out var companionPosing))
                                 {
-                                    companionPosing.ImportPose(actorFile.Child.PoseFile, asScene: true, freezeOnLoad: true);
+                                    companionPosing.ImportPose(actorFile.Child.PoseFile, asScene: true, freezeOnLoad: true, forceAbsolutePosition: exactPositions);
                                 }
                             }
 
                             if(mountPose == true)
-                                posingCapability.ImportPose(actorFile.PoseFile, asScene: true);
+                                posingCapability.ImportPose(actorFile.PoseFile, asScene: true, forceAbsolutePosition: exactPositions);
                         },
                         100,
                         dontStartFor: 3
                     );
                 }
+
+                // Once the pose has landed: restore the transform lock, then report
+                // done (the open-world hide waits for every actor to report done).
+                _ = _framework.RunOnTick(() =>
+                {
+                    if(actorFile.IsTransformFrozen && actorEntity.TryGetCapability<PosingCapability>(out var frozenPosing))
+                        frozenPosing.ModelPosing.IsTransformFrozen = true;
+
+                    if(actorEntity.TryGetCapability<SkeletonPosingCapability>(out var sliderPosing))
+                        global::Brio.Game.Posing.ExpressionSliders.SetAllWeights(sliderPosing, actorFile.ExpressionWeights);
+
+                    onFinished?.Invoke();
+                }, delayTicks: 20);
+                finishScheduled = true;
 
                 Brio.Log.Debug("Finished applying data to actor: " + actorFile.Name);
             }
@@ -611,6 +934,8 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
             finally
             {
                 actorEntity.IsLoading = false;
+                if(!finishScheduled)
+                    onFinished?.Invoke();
             }
 
         }, delayTicks: 10);

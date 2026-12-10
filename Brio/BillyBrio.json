@@ -1,0 +1,26 @@
+﻿{
+  "Author": "Minmoose, Asgard and Contributors (BillyBrio edition)",
+  "Name": "BillyBrio",
+  "InternalName": "BillyBrio",
+  "AssemblyVersion": "0.0.0.1",
+  "Description": "BillyBrio is regular Brio plus extras: a one-click flat color background, expression sliders, free cam switching, Face Camera, nearby player spawning, vanilla GPose settings saved with scenes, and more.\n\nBrio is a suite of tools that gives you advanced control to edit and pose actors during GPose.\n- Advanced actor posing \n\t- While animating\n\t- Overlay and graphical posing modes\n- Creation of up to 239 G-Pose actors\n- Creation of custom lights\n- Spawn and edit any visual object, Furniture or VFX in the game\n- Supports integration with Penumbra & Glamourer\n- Offline import and export of MCDF files onto G-Pose actors\n- Make and paly animations with Vivacity. The animation Timeline\n- Play XAT .xcp camera files\n- Play/Blend animations of GPose actors\n- Control Time/Weather in both the Overworld and GPose\n- Change the active festivals and apply up to 8 at once\n- Add/Remove Status Effects of GPose actors",
+  "ApplicableVersion": "any",
+  "RepoUrl": "https://github.com/billybelle-xiv/moo",
+  "Tags": [
+    "gpose",
+    "brio",
+    "billybrio",
+    "posing",
+    "animation"
+  ],
+  "DownloadCount": 1936717,
+  "DalamudApiLevel": 15,
+  "LoadRequiredState": 0,
+  "LoadSync": false,
+  "CanUnloadAsync": false,
+  "LoadPriority": 0,
+  "IconUrl": "https://raw.githubusercontent.com/billybelle-xiv/moo/main/Brio/images/icon.png",
+  "Punchline": "Brio with extras: flat backgrounds, expression sliders, free cam and more.",
+  "Changelog": "See the What's new popup in BillyBrio.",
+  "AcceptsFeedback": true
+}

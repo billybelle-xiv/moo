@@ -216,7 +216,9 @@ public class ActorSpawnService : MediatorSubscriberBase
     {
         Brio.Log.Debug("Destroying all created gameobjects.");
 
-        var indexes = _createdIndexes.Keys;
+        // Copy the keys first: deleting an object fires OnCharacterDestroyed, which
+        // removes it from _createdIndexes while we'd still be looping over it.
+        ushort[] indexes = [.. _createdIndexes.Keys];
         var com = ClientObjectManager.Instance();
         foreach(var idx in indexes)
         {

@@ -1,4 +1,4 @@
-﻿using Brio.Capabilities.Camera;
+using Brio.Capabilities.Camera;
 using Brio.Config;
 using Brio.Core;
 using Brio.Entities.Actor;
@@ -23,6 +23,124 @@ namespace Brio.UI.Controls.Editors;
 
 public static class CameraEditor
 {
+    // "Face this camera": like the game's Face Camera button. Click and the ticked
+    // actors turn their head and eyes to where this camera is right now.
+    // Right-click (or the little arrow) to pick which actors.
+    private static void DrawFaceCameraButton(global::Brio.Game.Camera.VirtualCamera camera)
+    {
+        var service = global::Brio.Game.Actor.FaceCameraService.Instance;
+        if(service is null)
+            return;
+
+        if(ImBrio.FontIconButton("faceCamera", FontAwesomeIcon.Eye, "Face this camera\n(right-click to choose who)"))
+            service.FaceCamera(camera);
+
+        if(ImGui.IsItemClicked(ImGuiMouseButton.Right))
+            ImGui.OpenPopup("face_camera_popup");
+
+        ImGui.SameLine(0, 2);
+
+        if(ImBrio.FontIconButton("faceCameraWho", FontAwesomeIcon.CaretDown, "Choose who faces the camera"))
+            ImGui.OpenPopup("face_camera_popup");
+
+        using var popup = ImRaii.Popup("face_camera_popup");
+        if(!popup.Success)
+            return;
+
+        ImGui.TextDisabled("Who faces the camera?");
+        ImGui.Separator();
+
+        bool any = false;
+        foreach(var (actor, _) in service.GetActors())
+        {
+            any = true;
+            bool included = service.IsIncluded(actor);
+            if(ImGui.Checkbox($"{actor.FriendlyName}###face_{actor.GameObject.GameObjectId}", ref included))
+                service.SetIncluded(actor, included);
+        }
+
+        if(!any)
+            ImGui.TextDisabled("No characters yet.");
+
+        ImGui.Separator();
+
+        if(ImGui.SmallButton("All"))
+            service.SetAllIncluded(true);
+        ImGui.SameLine();
+        if(ImGui.SmallButton("None"))
+            service.SetAllIncluded(false);
+
+        ImGui.Spacing();
+        ImGui.TextDisabled("What turns to the camera?");
+        ImGui.Separator();
+
+        DrawPartCheckbox(service, "Eyes", global::Brio.Game.Posing.FaceCameraParts.Eyes);
+        ImGui.SameLine();
+        DrawPartCheckbox(service, "Head", global::Brio.Game.Posing.FaceCameraParts.Head);
+        DrawPartCheckbox(service, "Chest", global::Brio.Game.Posing.FaceCameraParts.Chest);
+        if(ImGui.IsItemHovered())
+            ImGui.SetTooltip("Turns the upper body (spine), chest included");
+        ImGui.SameLine();
+        DrawPartCheckbox(service, "Waist", global::Brio.Game.Posing.FaceCameraParts.Waist);
+        if(ImGui.IsItemHovered())
+            ImGui.SetTooltip("Turns the hips/waist for more range");
+
+        ImGui.Separator();
+        ImGui.Spacing();
+
+        if(ImGui.Button("Face this camera"))
+        {
+            service.FaceCamera(camera);
+            ImGui.CloseCurrentPopup();
+        }
+        ImGui.SameLine();
+        if(ImGui.Button("Stop facing"))
+        {
+            service.StopFacing();
+            ImGui.CloseCurrentPopup();
+        }
+    }
+
+    private static void DrawPartCheckbox(global::Brio.Game.Actor.FaceCameraService service, string label, global::Brio.Game.Posing.FaceCameraParts part)
+    {
+        bool on = service.IsPartIncluded(part);
+        if(ImGui.Checkbox($"{label}###face_part_{label}", ref on))
+            service.SetPartIncluded(part, on);
+    }
+
+    // Switch this camera between a Brio (orbit) camera and a free camera.
+    private static void DrawCameraModeSwitch(BrioCameraCapability capability)
+    {
+        var manager = global::Brio.Game.Camera.VirtualCameraManager.Instance;
+        var entity = capability.CameraEntity;
+        if(manager is null || entity.VirtualCamera.IsCutsceneCamera)
+            return;
+
+        bool isFree = entity.VirtualCamera.IsFreeCamera;
+        if(ImBrio.FontIconButton("cameraModeSwitch", isFree ? FontAwesomeIcon.CameraRetro : FontAwesomeIcon.Video,
+            isFree ? "Switch to a Brio Camera (orbits around a point)" : "Switch to a Free Camera (fly anywhere)"))
+        {
+            manager.SetFreeCamera(entity, !isFree);
+        }
+    }
+
+    // "Preview camera": the camera a project's preview picture is taken through.
+    private static void DrawPreviewCameraToggle(global::Brio.Game.Camera.VirtualCamera camera)
+    {
+        var manager = global::Brio.Game.Camera.VirtualCameraManager.Instance;
+        if(manager is null)
+            return;
+
+        bool isPreviewCamera = manager.IsPreviewCamera(camera);
+        if(ImBrio.ToggelFontIconButton("previewCamera", FontAwesomeIcon.Image, new Vector2(0, 0), isPreviewCamera,
+            tooltip: isPreviewCamera
+                ? "Project preview pictures are taken through this camera (click to go back to the camera you're looking through)"
+                : "Use this camera for the project's preview picture"))
+        {
+            manager.TogglePreviewCamera(camera);
+        }
+    }
+
     public unsafe static void DrawFreeCam(string id, BrioCameraCapability capability)
     {
         var camera = capability.VirtualCamera;
@@ -39,6 +157,13 @@ public static class CameraEditor
                     camera.TogglePortraitMode();
                     capability.Snapshot();
                 }
+
+                ImGui.SameLine();
+                DrawFaceCameraButton(camera);
+                ImGui.SameLine();
+                DrawPreviewCameraToggle(camera);
+                ImGui.SameLine();
+                DrawCameraModeSwitch(capability);
 
                 ImBrio.VerticalSeparator(24);
 
@@ -246,6 +371,13 @@ public static class CameraEditor
                         camera.TogglePortraitMode();
                         capability.Snapshot();
                     }
+
+                    ImGui.SameLine();
+                    DrawFaceCameraButton(camera);
+                    ImGui.SameLine();
+                    DrawPreviewCameraToggle(camera);
+                    ImGui.SameLine();
+                    DrawCameraModeSwitch(capability);
 
                     ImBrio.VerticalSeparator(24);
 
@@ -468,13 +600,49 @@ public static class CameraEditor
             foreach(var value in capability._entityManager.TryGetAllTransformableActors())
             {
                 if(ImGui.Selectable($"[ {value.FriendlyName} ]"))
-                {
-                    camera.TargetOffset = GetEntityDrawOffset(value);
-                    capability.Snapshot();
-                }
+                    FocusCameraOn(capability, value);
             }
             ImGui.EndCombo();
         }
+        if(ImGui.IsItemHovered())
+            ImGui.SetTooltip("Pick an actor (or prop, or light) to point this camera straight at it.\nHandy if you lose someone after moving the camera around.");
+    }
+
+    /// <summary>Points the camera straight at an actor, prop or light (centered, a few metres away).</summary>
+    private static unsafe void FocusCameraOn(BrioCameraCapability capability, TransformableEntity entity)
+    {
+        var manager = global::Brio.Game.Camera.VirtualCameraManager.Instance;
+        if(manager is null)
+            return;
+
+        var point = GetEntityWorldPosition(entity);
+        if(entity is ActorEntity)
+            point += new Vector3(0, 1.1f, 0); // look at the chest, not the feet
+
+        manager.FocusOn(capability.CameraEntity, point, entity.FriendlyName);
+        capability.Snapshot();
+    }
+
+    /// <summary>Where an entity actually is in the world (Brio moves things by their model).</summary>
+    private static unsafe Vector3 GetEntityWorldPosition(TransformableEntity entity)
+    {
+        if(entity is ActorEntity actorEntity)
+        {
+            var draw = actorEntity.GameObject.GetDrawObject<DrawObject>();
+            return draw != null ? draw->Object.Position : actorEntity.GameObject.Position;
+        }
+
+        if(entity is WorldObjectEntity worldObjectEntity && worldObjectEntity.GameBgObject.ObjectType == WorldObjectType.BgObject)
+        {
+            var bgo = (BgObject*)worldObjectEntity.GameBgObject.Address;
+            if(bgo != null)
+                return bgo->DrawObject.Object.Position;
+        }
+
+        if(entity is LightEntity lightEntity && lightEntity.GameLight != null)
+            return lightEntity.GameLight.GameLight->DrawObject.Object.Position;
+
+        return entity.Transform.Position;
     }
 
     // TODO FIX (ken) this does not yet work

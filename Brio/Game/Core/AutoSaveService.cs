@@ -217,7 +217,7 @@ public class AutoSaveService : MediatorSubscriberBase, IDisposable
             })];
     }
 
-    public void LoadAutoSave(AutoSaveEntry entry, bool destroyAll = false, bool useRelativeLightPositions = true, bool useRelativeWorldObjectPositions = true, SceneImportOptions importOptions = SceneImportOptions.Default)
+    public void LoadAutoSave(AutoSaveEntry entry, bool destroyAll = true, bool useRelativeLightPositions = true, bool useRelativeWorldObjectPositions = true, SceneImportOptions importOptions = SceneImportOptions.All)
     {
         try
         {

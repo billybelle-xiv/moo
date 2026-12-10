@@ -53,6 +53,11 @@ public class ActorDTO
 
     public string? ParentFolderId { get; set; }
 
+    public bool IsTransformFrozen { get; set; }
+
+    // Expression slider values (Face Control); null in older scene files.
+    public System.Collections.Generic.Dictionary<string, float>? ExpressionWeights { get; set; }
+
     public string? GlamourerDesignBase64 { get; set; }
 
 

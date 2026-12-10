@@ -1,0 +1,582 @@
+using Dalamud.Hooking;
+using Dalamud.Plugin;
+using Dalamud.Plugin.Services;
+using FFXIVClientStructs.FFXIV.Client.Graphics.Render;
+using System;
+using System.Numerics;
+using System.Runtime.InteropServices;
+using System.Text;
+using TerraFX.Interop.DirectX;
+using KernelTexture = FFXIVClientStructs.FFXIV.Client.Graphics.Kernel.Texture;
+
+namespace Brio.Game.World;
+
+/// <summary>
+/// BillyBrio: paints the flat background color *inside* the game's drawing, at the moment
+/// the solid parts of the scene are finished and before anything see-through (fine hair
+/// strands, lace, effects) is drawn. The game then blends hair against your color itself
+/// and runs all its effects on top, exactly like its normal rendering.
+///
+/// From a frame recording: the game draws the lit scene into its main picture
+/// (RenderTargetManager +0x68), and the first blended draw into that picture starts the
+/// see-through part. Right before that draw, the background pixels (the ones the game
+/// didn't mark as a character in the stencil) are painted with a full-screen triangle,
+/// using the game's own depth/stencil buffer, so nothing has to be guessed.
+/// </summary>
+public unsafe class BackgroundInjector : IDisposable
+{
+    [UnmanagedFunctionPointer(CallingConvention.ThisCall)] private delegate void OMSetRenderTargetsDelegate(nint ctx, uint num, nint ppRtv, nint dsv);
+    [UnmanagedFunctionPointer(CallingConvention.ThisCall)] private delegate void OMSetBlendStateDelegate(nint ctx, nint blend, nint factor, uint mask);
+    [UnmanagedFunctionPointer(CallingConvention.ThisCall)] private delegate void OMSetDepthStencilStateDelegate(nint ctx, nint dss, uint stencilRef);
+    [UnmanagedFunctionPointer(CallingConvention.ThisCall)] private delegate void DrawIndexedDelegate(nint ctx, uint count, uint start, int baseVertex);
+    [UnmanagedFunctionPointer(CallingConvention.ThisCall)] private delegate void DrawDelegate(nint ctx, uint count, uint start);
+    [UnmanagedFunctionPointer(CallingConvention.ThisCall)] private delegate void DrawIndexedInstancedDelegate(nint ctx, uint indexCount, uint instances, uint startIndex, int baseVertex, uint startInstance);
+    [UnmanagedFunctionPointer(CallingConvention.ThisCall)] private delegate void DrawInstancedDelegate(nint ctx, uint vertexCount, uint instances, uint startVertex, uint startInstance);
+
+    private const int MainPictureOffset = 0x68;
+
+    private const string ShaderSource = @"
+cbuffer InjectParams : register(b0)
+{
+    float4 Color;   // linear, before the game's color grading
+    float  Depth;   // where the triangle sits (distance mode)
+    float3 Pad;
+};
+
+float4 VSMain(uint id : SV_VertexID) : SV_Position
+{
+    float2 uv = float2((id << 1) & 2, id & 2);
+    return float4(uv * float2(2, -2) + float2(-1, 1), Depth, 1);
+}
+
+float4 PSMain(float4 pos : SV_Position) : SV_Target
+{
+    return float4(Color.rgb, 1);
+}";
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct InjectParams
+    {
+        public Vector4 Color;
+        public float Depth;
+        public Vector3 Pad;
+    }
+
+    private readonly IDalamudPluginInterface _pluginInterface;
+    private readonly IGameInteropProvider _interop;
+
+    private Hook<OMSetRenderTargetsDelegate>? _omSetRenderTargets;
+    private Hook<OMSetBlendStateDelegate>? _omSetBlendState;
+    private Hook<OMSetDepthStencilStateDelegate>? _omSetDepthStencilState;
+    private nint _currentDss;
+    private readonly System.Collections.Generic.Dictionary<nint, bool> _dssDepthTest = [];
+    private Hook<DrawIndexedDelegate>? _drawIndexed;
+    private Hook<DrawDelegate>? _draw;
+    private Hook<DrawIndexedInstancedDelegate>? _drawIndexedInstanced;
+    private Hook<DrawInstancedDelegate>? _drawInstanced;
+
+    private ID3D11Device* _device;
+    private ID3D11VertexShader* _vs;
+    private ID3D11PixelShader* _ps;
+    private ID3D11Buffer* _cb;
+    private ID3D11RasterizerState* _rasterizer;
+    private ID3D11DepthStencilState* _stencilMode;   // paint where the character bit isn't set
+    private ID3D11DepthStencilState* _depthMode;     // paint what's farther than the triangle
+    private ID3D11DepthStencilState* _charFarMode;   // character-marked pixels with nothing solid there (see-through strand leftovers)
+    private bool _failed;
+
+    // What the game has bound right now (tracked through the hooks).
+    private nint _boundTarget;
+    private nint _currentBlend;
+    private readonly System.Collections.Generic.Dictionary<nint, bool> _blendIsAlpha = [];
+
+    [ThreadStatic] private static bool t_busy;
+
+    // Set by the flat background each frame.
+    public volatile bool Enabled;
+    public nint MainPicture;            // the game's main picture (resource) to paint into
+    public Vector3 LinearColor;         // what to paint (before the game's color grading)
+    public bool StencilMode = true;     // true: paint non-characters; false: paint beyond DepthValue
+    public float DepthValue;            // depth of "farther than your characters" (distance mode)
+    public byte CharacterBit = 8;
+
+    /// <summary>True if the background was painted inside the game's drawing this frame.</summary>
+    public volatile bool InjectedThisFrame;
+    // The low-resolution character layer was blended into the main picture this frame
+    // (it comes right before the see-through drawing).
+    public volatile bool SawCharacterLayer;
+
+    public string Status { get; private set; } = "Not started.";
+    public static BackgroundInjector? Instance { get; private set; }
+
+    public BackgroundInjector(IDalamudPluginInterface pluginInterface, IGameInteropProvider interop)
+    {
+        Instance = this;
+        _pluginInterface = pluginInterface;
+        _interop = interop;
+    }
+
+    // ---------- Setup ----------
+
+    /// <summary>Hooks the game's drawing (once). Safe to call every frame.</summary>
+    public bool EnsureReady()
+    {
+        if(_failed)
+            return false;
+        if(_omSetRenderTargets != null)
+            return true;
+
+        try
+        {
+            var kernel = FFXIVClientStructs.FFXIV.Client.Graphics.Kernel.Device.Instance();
+            if(kernel == null || kernel->D3D11Forwarder == null || kernel->D3D11DeviceContext == null)
+                return false;
+
+            _device = (ID3D11Device*)kernel->D3D11Forwarder;
+            _device->AddRef();
+
+            if(!CreateObjects())
+                return Fail("Couldn't create the drawing objects.");
+
+            var vtable = *(nint**)kernel->D3D11DeviceContext;
+            _drawIndexed = _interop.HookFromAddress<DrawIndexedDelegate>(vtable[12], DrawIndexedDetour);
+            _draw = _interop.HookFromAddress<DrawDelegate>(vtable[13], DrawDetour);
+            _drawIndexedInstanced = _interop.HookFromAddress<DrawIndexedInstancedDelegate>(vtable[20], DrawIndexedInstancedDetour);
+            _drawInstanced = _interop.HookFromAddress<DrawInstancedDelegate>(vtable[21], DrawInstancedDetour);
+            _omSetBlendState = _interop.HookFromAddress<OMSetBlendStateDelegate>(vtable[35], OMSetBlendStateDetour);
+            _omSetRenderTargets = _interop.HookFromAddress<OMSetRenderTargetsDelegate>(vtable[33], OMSetRenderTargetsDetour);
+            _omSetDepthStencilState = _interop.HookFromAddress<OMSetDepthStencilStateDelegate>(vtable[36], OMSetDepthStencilStateDetour);
+            _omSetDepthStencilState.Enable();
+
+            _drawIndexed.Enable(); _draw.Enable(); _drawIndexedInstanced.Enable(); _drawInstanced.Enable();
+            _omSetBlendState.Enable(); _omSetRenderTargets.Enable();
+
+            Status = "Ready.";
+            Brio.Log.Info("[FlatBG] In-game background painting is ready.");
+            return true;
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Error(ex, "[FlatBG] Couldn't set up in-game background painting.");
+            return Fail(ex.Message);
+        }
+    }
+
+    private bool Fail(string message)
+    {
+        _failed = true;
+        Status = message;
+        RemoveHooks();
+        return false;
+    }
+
+    private bool CreateObjects()
+    {
+        var vsCode = Compile("VSMain", "vs_5_0");
+        var psCode = Compile("PSMain", "ps_5_0");
+        if(vsCode == null || psCode == null)
+            return false;
+
+        ID3D11VertexShader* vs;
+        ID3D11PixelShader* ps;
+        bool ok = _device->CreateVertexShader(vsCode->GetBufferPointer(), vsCode->GetBufferSize(), null, &vs).SUCCEEDED
+               & _device->CreatePixelShader(psCode->GetBufferPointer(), psCode->GetBufferSize(), null, &ps).SUCCEEDED;
+        vsCode->Release();
+        psCode->Release();
+        if(!ok)
+            return false;
+        _vs = vs;
+        _ps = ps;
+
+        var cbDesc = new D3D11_BUFFER_DESC
+        {
+            ByteWidth = (uint)((sizeof(InjectParams) + 15) & ~15),
+            Usage = D3D11_USAGE.D3D11_USAGE_DYNAMIC,
+            BindFlags = (uint)D3D11_BIND_FLAG.D3D11_BIND_CONSTANT_BUFFER,
+            CPUAccessFlags = (uint)D3D11_CPU_ACCESS_FLAG.D3D11_CPU_ACCESS_WRITE,
+        };
+        ID3D11Buffer* cb;
+        if(_device->CreateBuffer(&cbDesc, null, &cb).FAILED)
+            return false;
+        _cb = cb;
+
+        var rasterDesc = new D3D11_RASTERIZER_DESC
+        {
+            FillMode = D3D11_FILL_MODE.D3D11_FILL_SOLID,
+            CullMode = D3D11_CULL_MODE.D3D11_CULL_NONE,
+            DepthClipEnable = false,
+        };
+        ID3D11RasterizerState* rs;
+        if(_device->CreateRasterizerState(&rasterDesc, &rs).FAILED)
+            return false;
+        _rasterizer = rs;
+
+        // Stencil mode: paint only where (stencil & character bit) == 0. It also writes a
+        // depth just behind your characters there, so see-through world things drawn later
+        // (glass, water, decals...) are hidden behind the color, while hair (in front) isn't.
+        var stencilDesc = new D3D11_DEPTH_STENCIL_DESC
+        {
+            DepthEnable = true,
+            DepthWriteMask = D3D11_DEPTH_WRITE_MASK.D3D11_DEPTH_WRITE_MASK_ALL,
+            DepthFunc = D3D11_COMPARISON_FUNC.D3D11_COMPARISON_ALWAYS,
+            StencilEnable = true,
+            StencilReadMask = CharacterBit,
+            StencilWriteMask = 0,
+        };
+        var face = new D3D11_DEPTH_STENCILOP_DESC
+        {
+            StencilFailOp = D3D11_STENCIL_OP.D3D11_STENCIL_OP_KEEP,
+            StencilDepthFailOp = D3D11_STENCIL_OP.D3D11_STENCIL_OP_KEEP,
+            StencilPassOp = D3D11_STENCIL_OP.D3D11_STENCIL_OP_KEEP,
+            StencilFunc = D3D11_COMPARISON_FUNC.D3D11_COMPARISON_EQUAL,
+        };
+        stencilDesc.FrontFace = face;
+        stencilDesc.BackFace = face;
+        ID3D11DepthStencilState* sm;
+        if(_device->CreateDepthStencilState(&stencilDesc, &sm).FAILED)
+            return false;
+        _stencilMode = sm;
+
+        // Distance mode (props spawned): paint what's farther than the triangle.
+        // The game's depth is reversed (cleared to 0 = infinitely far), so "farther" = smaller.
+        var depthDesc = new D3D11_DEPTH_STENCIL_DESC
+        {
+            DepthEnable = true,
+            DepthWriteMask = D3D11_DEPTH_WRITE_MASK.D3D11_DEPTH_WRITE_MASK_ALL,
+            DepthFunc = D3D11_COMPARISON_FUNC.D3D11_COMPARISON_GREATER,
+            StencilEnable = false,
+        };
+        ID3D11DepthStencilState* dm;
+        if(_device->CreateDepthStencilState(&depthDesc, &dm).FAILED)
+            return false;
+        _depthMode = dm;
+
+        // Pixels marked as character but with nothing solid in them (only faint see-through
+        // strands over the original sky/city): paint those too, behind your characters.
+        var charFarDesc = stencilDesc;
+        charFarDesc.DepthFunc = D3D11_COMPARISON_FUNC.D3D11_COMPARISON_GREATER;
+        ID3D11DepthStencilState* cf;
+        if(_device->CreateDepthStencilState(&charFarDesc, &cf).SUCCEEDED)
+            _charFarMode = cf;
+
+        return true;
+    }
+
+    private static ID3DBlob* Compile(string entry, string target)
+    {
+        var source = Encoding.ASCII.GetBytes(ShaderSource);
+        var entryBytes = Encoding.ASCII.GetBytes(entry + "\0");
+        var targetBytes = Encoding.ASCII.GetBytes(target + "\0");
+        var nameBytes = Encoding.ASCII.GetBytes("BillyBrioInject\0");
+        ID3DBlob* code = null;
+        ID3DBlob* errors = null;
+        fixed(byte* src = source)
+        fixed(byte* e = entryBytes)
+        fixed(byte* t = targetBytes)
+        fixed(byte* n = nameBytes)
+        {
+            var hr = DirectX.D3DCompile(src, (nuint)source.Length, (sbyte*)n, null, null, (sbyte*)e, (sbyte*)t, 0, 0, &code, &errors);
+            if(hr.FAILED)
+            {
+                var message = errors != null ? Marshal.PtrToStringAnsi((nint)errors->GetBufferPointer(), (int)errors->GetBufferSize()) : $"0x{hr.Value:X8}";
+                Brio.Log.Error($"[FlatBG] Inject shader error ({entry}): {message}");
+                if(errors != null) errors->Release();
+                if(code != null) code->Release();
+                return null;
+            }
+        }
+        if(errors != null) errors->Release();
+        return code;
+    }
+
+    /// <summary>The game's main picture (as a D3D resource), looked up fresh each frame.</summary>
+    public static nint FindMainPicture()
+    {
+        var rtm = RenderTargetManager.Instance();
+        if(rtm == null)
+            return 0;
+        var tex = *(KernelTexture**)((byte*)rtm + MainPictureOffset);
+        if(tex == null || tex->D3D11ShaderResourceView == null)
+            return 0;
+        ID3D11Resource* res = null;
+        ((ID3D11ShaderResourceView*)tex->D3D11ShaderResourceView)->GetResource(&res);
+        if(res == null)
+            return 0;
+        var ptr = (nint)res;
+        res->Release();
+        return ptr;
+    }
+
+    // ---------- Hooks (run on the game's drawing thread) ----------
+
+    private void OMSetRenderTargetsDetour(nint ctx, uint num, nint ppRtv, nint dsv)
+    {
+        // Safety net: some camera angles have no see-through drawing at all after the
+        // character layer, so the usual moment never comes. Paint as the game leaves the
+        // main picture instead (it's still bound right now).
+        if(!t_busy && Enabled && !InjectedThisFrame && SawCharacterLayer && MainPicture != 0 && _boundTarget == MainPicture)
+        {
+            t_busy = true;
+            try
+            {
+                Paint((ID3D11DeviceContext*)ctx);
+                InjectedThisFrame = true;
+            }
+            catch(Exception ex)
+            {
+                Brio.Log.Error(ex, "[FlatBG] In-game background painting failed; turning it off.");
+                Enabled = false;
+                _failed = true;
+                Status = $"Stopped after an error: {ex.Message}";
+            }
+            finally
+            {
+                t_busy = false;
+            }
+        }
+
+        _omSetRenderTargets!.Original(ctx, num, ppRtv, dsv);
+        if(t_busy)
+            return;
+        try
+        {
+            _boundTarget = 0;
+            if(num > 0 && ppRtv != 0)
+            {
+                var rtv = ((nint*)ppRtv)[0];
+                if(rtv != 0)
+                {
+                    ID3D11Resource* res = null;
+                    ((ID3D11View*)rtv)->GetResource(&res);
+                    if(res != null)
+                    {
+                        _boundTarget = (nint)res;
+                        res->Release();
+                    }
+                }
+            }
+        }
+        catch { _boundTarget = 0; }
+    }
+
+    private void OMSetDepthStencilStateDetour(nint ctx, nint dss, uint stencilRef)
+    {
+        _omSetDepthStencilState!.Original(ctx, dss, stencilRef);
+        if(!t_busy)
+            _currentDss = dss;
+    }
+
+    // Real see-through geometry (hair strands, lace, effects) is drawn with depth testing;
+    // the game's screen-wide layers before it (a low-resolution character layer, fog) aren't.
+    private bool HasDepthTest(nint dss)
+    {
+        if(dss == 0)
+            return true; // the default state tests depth
+        if(_dssDepthTest.TryGetValue(dss, out var t))
+            return t;
+        D3D11_DEPTH_STENCIL_DESC d;
+        ((ID3D11DepthStencilState*)dss)->GetDesc(&d);
+        t = d.DepthEnable;
+        _dssDepthTest[dss] = t;
+        return t;
+    }
+
+    private void OMSetBlendStateDetour(nint ctx, nint blend, nint factor, uint mask)
+    {
+        _omSetBlendState!.Original(ctx, blend, factor, mask);
+        if(!t_busy)
+            _currentBlend = blend;
+    }
+
+    // Normal see-through blending (source alpha / inverse source alpha). The game's fog and
+    // light-shaft pass uses a different blend (one / inverse source alpha) and comes first:
+    // painting after it means fog can't tint or pattern the color.
+    private bool IsAlphaBlend(nint blend)
+    {
+        if(blend == 0)
+            return false;
+        if(_blendIsAlpha.TryGetValue(blend, out var b))
+            return b;
+        D3D11_BLEND_DESC d;
+        ((ID3D11BlendState*)blend)->GetDesc(&d);
+        var rt = d.RenderTarget[0];
+        b = rt.BlendEnable && rt.SrcBlend == D3D11_BLEND.D3D11_BLEND_SRC_ALPHA && rt.DestBlend == D3D11_BLEND.D3D11_BLEND_INV_SRC_ALPHA;
+        _blendIsAlpha[blend] = b;
+        return b;
+    }
+
+    // The first see-through draw into the main picture: paint the background first.
+    private void BeforeDraw(nint ctx)
+    {
+        if(t_busy || !Enabled || InjectedThisFrame || MainPicture == 0 || _boundTarget != MainPicture)
+            return;
+        if(!IsAlphaBlend(_currentBlend))
+            return;
+        if(!HasDepthTest(_currentDss))
+        {
+            SawCharacterLayer = true;
+            return;
+        }
+
+        t_busy = true;
+        try
+        {
+            Paint((ID3D11DeviceContext*)ctx);
+            InjectedThisFrame = true;
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Error(ex, "[FlatBG] In-game background painting failed; turning it off.");
+            Enabled = false;
+            _failed = true;
+            Status = $"Stopped after an error: {ex.Message}";
+        }
+        finally
+        {
+            t_busy = false;
+        }
+    }
+
+    private void DrawIndexedDetour(nint ctx, uint count, uint start, int baseVertex) { BeforeDraw(ctx); _drawIndexed!.Original(ctx, count, start, baseVertex); }
+    private void DrawDetour(nint ctx, uint count, uint start) { BeforeDraw(ctx); _draw!.Original(ctx, count, start); }
+    private void DrawIndexedInstancedDetour(nint ctx, uint a, uint b, uint c, int d, uint e) { BeforeDraw(ctx); _drawIndexedInstanced!.Original(ctx, a, b, c, d, e); }
+    private void DrawInstancedDetour(nint ctx, uint a, uint b, uint c, uint d) { BeforeDraw(ctx); _drawInstanced!.Original(ctx, a, b, c, d); }
+
+    // ---------- Painting ----------
+
+    private void Paint(ID3D11DeviceContext* c)
+    {
+        // Save everything we touch.
+        ID3D11BlendState* oldBlend; var oldFactor = stackalloc float[4]; uint oldMask;
+        c->OMGetBlendState(&oldBlend, oldFactor, &oldMask);
+        ID3D11DepthStencilState* oldDss; uint oldRef;
+        c->OMGetDepthStencilState(&oldDss, &oldRef);
+        ID3D11RasterizerState* oldRs;
+        c->RSGetState(&oldRs);
+        uint vpCount = 16;
+        var oldViewports = stackalloc D3D11_VIEWPORT[16];
+        c->RSGetViewports(&vpCount, oldViewports);
+        D3D_PRIMITIVE_TOPOLOGY oldTopology;
+        c->IAGetPrimitiveTopology(&oldTopology);
+        ID3D11InputLayout* oldLayout;
+        c->IAGetInputLayout(&oldLayout);
+        ID3D11VertexShader* oldVs; c->VSGetShader(&oldVs, null, null);
+        ID3D11PixelShader* oldPs; c->PSGetShader(&oldPs, null, null);
+        ID3D11GeometryShader* oldGs; c->GSGetShader(&oldGs, null, null);
+        ID3D11HullShader* oldHs; c->HSGetShader(&oldHs, null, null);
+        ID3D11DomainShader* oldDs; c->DSGetShader(&oldDs, null, null);
+        ID3D11Buffer* oldVsCb; c->VSGetConstantBuffers(0, 1, &oldVsCb);
+        ID3D11Buffer* oldPsCb; c->PSGetConstantBuffers(0, 1, &oldPsCb);
+
+        // The picture we're painting into, for its size.
+        ID3D11RenderTargetView* rtv = null; ID3D11DepthStencilView* dsv = null;
+        c->OMGetRenderTargets(1, &rtv, &dsv);
+
+        try
+        {
+            if(rtv == null || dsv == null)
+                return;
+
+            ID3D11Resource* res = null;
+            rtv->GetResource(&res);
+            D3D11_TEXTURE2D_DESC desc;
+            ((ID3D11Texture2D*)res)->GetDesc(&desc);
+            res->Release();
+
+            // Constants
+            D3D11_MAPPED_SUBRESOURCE mapped;
+            if(c->Map((ID3D11Resource*)_cb, 0, D3D11_MAP.D3D11_MAP_WRITE_DISCARD, 0, &mapped).FAILED)
+                return;
+            *(InjectParams*)mapped.pData = new InjectParams
+            {
+                Color = new Vector4(LinearColor, 1f),
+                Depth = DepthValue,
+            };
+            c->Unmap((ID3D11Resource*)_cb, 0);
+
+            var viewport = new D3D11_VIEWPORT(0, 0, desc.Width, desc.Height, 0, 1);
+            c->RSSetViewports(1, &viewport);
+            c->RSSetState(_rasterizer);
+            c->OMSetBlendState(null, null, 0xffffffff);
+            c->OMSetDepthStencilState(StencilMode ? _stencilMode : _depthMode, 0);
+            c->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY.D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            c->IASetInputLayout(null);
+            c->VSSetShader(_vs, null, 0);
+            c->PSSetShader(_ps, null, 0);
+            c->GSSetShader(null, null, 0);
+            c->HSSetShader(null, null, 0);
+            c->DSSetShader(null, null, 0);
+            var cb = _cb;
+            c->VSSetConstantBuffers(0, 1, &cb);
+            c->PSSetConstantBuffers(0, 1, &cb);
+
+            c->Draw(3, 0);
+
+            if(StencilMode && _charFarMode != null)
+            {
+                c->OMSetDepthStencilState(_charFarMode, CharacterBit);
+                c->Draw(3, 0);
+            }
+        }
+        finally
+        {
+            // Put everything back exactly as it was.
+            c->OMSetBlendState(oldBlend, oldFactor, oldMask);
+            c->OMSetDepthStencilState(oldDss, oldRef);
+            c->RSSetState(oldRs);
+            if(vpCount > 0) c->RSSetViewports(vpCount, oldViewports);
+            c->IASetPrimitiveTopology(oldTopology);
+            c->IASetInputLayout(oldLayout);
+            c->VSSetShader(oldVs, null, 0);
+            c->PSSetShader(oldPs, null, 0);
+            c->GSSetShader(oldGs, null, 0);
+            c->HSSetShader(oldHs, null, 0);
+            c->DSSetShader(oldDs, null, 0);
+            c->VSSetConstantBuffers(0, 1, &oldVsCb);
+            c->PSSetConstantBuffers(0, 1, &oldPsCb);
+
+            if(oldBlend != null) oldBlend->Release();
+            if(oldDss != null) oldDss->Release();
+            if(oldRs != null) oldRs->Release();
+            if(oldLayout != null) oldLayout->Release();
+            if(oldVs != null) oldVs->Release();
+            if(oldPs != null) oldPs->Release();
+            if(oldGs != null) oldGs->Release();
+            if(oldHs != null) oldHs->Release();
+            if(oldDs != null) oldDs->Release();
+            if(oldVsCb != null) oldVsCb->Release();
+            if(oldPsCb != null) oldPsCb->Release();
+            if(rtv != null) rtv->Release();
+            if(dsv != null) dsv->Release();
+        }
+    }
+
+    // ---------- Cleanup ----------
+
+    private void RemoveHooks()
+    {
+        _drawIndexed?.Dispose(); _draw?.Dispose(); _drawIndexedInstanced?.Dispose(); _drawInstanced?.Dispose();
+        _omSetBlendState?.Dispose(); _omSetRenderTargets?.Dispose(); _omSetDepthStencilState?.Dispose();
+        _omSetDepthStencilState = null;
+        _drawIndexed = null; _draw = null; _drawIndexedInstanced = null; _drawInstanced = null;
+        _omSetBlendState = null; _omSetRenderTargets = null;
+    }
+
+    public void Dispose()
+    {
+        Enabled = false;
+        RemoveHooks();
+        if(_depthMode != null) _depthMode->Release();
+        if(_charFarMode != null) _charFarMode->Release();
+        _charFarMode = null;
+        if(_stencilMode != null) _stencilMode->Release();
+        if(_rasterizer != null) _rasterizer->Release();
+        if(_cb != null) _cb->Release();
+        if(_ps != null) _ps->Release();
+        if(_vs != null) _vs->Release();
+        if(_device != null) _device->Release();
+        _depthMode = null; _stencilMode = null; _rasterizer = null; _cb = null; _ps = null; _vs = null; _device = null;
+        if(Instance == this)
+            Instance = null;
+    }
+}

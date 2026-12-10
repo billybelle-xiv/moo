@@ -1,0 +1,174 @@
+using Brio.Capabilities.Actor;
+using Brio.Capabilities.Posing;
+using Brio.Game.Posing;
+using Brio.Entities;
+using Brio.Entities.Actor;
+using Brio.Game.Camera;
+using Brio.Game.GPose;
+using Dalamud.Game.ClientState.Objects.Enums;
+using Dalamud.Plugin.Services;
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+using System.Threading.Tasks;
+
+namespace Brio.Game.Actor;
+
+/// <summary>
+/// The camera's "Face this camera" button: like the game's own Face Camera,
+/// the chosen actors turn their head and eyes to where the camera is when you click.
+/// </summary>
+public class FaceCameraService : IDisposable
+{
+    private readonly EntityManager _entityManager;
+    private readonly VirtualCameraManager _cameraManager;
+    private readonly GPoseService _gPoseService;
+    private readonly IFramework _framework;
+
+    // Actors unticked in the checklist (everyone else faces the camera).
+    private readonly HashSet<ulong> _excluded = [];
+    private bool _busy;
+
+    /// <summary>Which body parts turn to the camera (eyes and head by default).</summary>
+    public FaceCameraParts Parts { get; set; } = FaceCameraParts.Default;
+
+    public bool IsPartIncluded(FaceCameraParts part) => Parts.HasFlag(part);
+
+    public void SetPartIncluded(FaceCameraParts part, bool included)
+        => Parts = included ? Parts | part : Parts & ~part;
+
+    public static FaceCameraService? Instance { get; private set; }
+
+    public FaceCameraService(EntityManager entityManager, VirtualCameraManager cameraManager, GPoseService gPoseService, IFramework framework)
+    {
+        Instance = this;
+        _entityManager = entityManager;
+        _cameraManager = cameraManager;
+        _gPoseService = gPoseService;
+        _framework = framework;
+
+        _gPoseService.OnGPoseStateChange += OnGPoseStateChange;
+    }
+
+    /// <summary>Actors that can use Face Control (player-type characters).</summary>
+    public IEnumerable<(ActorEntity Actor, ActorDynamicPoseCapability Face)> GetActors()
+    {
+        foreach(var actor in _entityManager.TryGetAllActors())
+        {
+            if(actor.GameObject.ObjectKind != ObjectKind.Pc)
+                continue;
+
+            if(actor.TryGetCapability<ActorDynamicPoseCapability>(out var face))
+                yield return (actor, face);
+        }
+    }
+
+    public bool IsIncluded(ActorEntity actor) => !_excluded.Contains(actor.GameObject.GameObjectId);
+
+    public void SetIncluded(ActorEntity actor, bool included)
+    {
+        if(included)
+            _excluded.Remove(actor.GameObject.GameObjectId);
+        else
+            _excluded.Add(actor.GameObject.GameObjectId);
+    }
+
+    public void SetAllIncluded(bool included)
+    {
+        foreach(var (actor, _) in GetActors())
+            SetIncluded(actor, included);
+    }
+
+    /// <summary>Ticked actors look at where <paramref name="camera"/> is right now.</summary>
+    public void FaceCamera(VirtualCamera camera)
+    {
+        if(_busy || !_gPoseService.IsGPosing || Parts == FaceCameraParts.None)
+            return;
+
+        if(_cameraManager.TryGetCameraPosition(camera) is Vector3 position)
+        {
+            FaceAt(position);
+            return;
+        }
+
+        // A normal (orbit) camera you're not looking through has no position of
+        // its own, so look through it for a moment to find out where it is.
+        _busy = true;
+        _ = _framework.RunOnTick(() => FaceInactiveCameraAsync(camera));
+    }
+
+    private async Task FaceInactiveCameraAsync(VirtualCamera camera)
+    {
+        var original = _cameraManager.CurrentCamera;
+        try
+        {
+            _cameraManager.SelectCamera(camera);
+            await _framework.DelayTicks(2);
+
+            var position = camera.RealPosition;
+
+            if(original is not null && original != camera)
+                _cameraManager.SelectCamera(original);
+
+            FaceAt(position);
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Warning(ex, "[Face] Couldn't find where that camera is.");
+
+            if(original is not null && _cameraManager.CurrentCamera != original)
+                _cameraManager.SelectCamera(original);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void FaceAt(Vector3 position)
+    {
+        int count = 0;
+        foreach(var (actor, face) in GetActors())
+        {
+            if(!IsIncluded(actor))
+                continue;
+
+            if(!actor.TryGetCapability<SkeletonPosingCapability>(out var posing) || posing.CharacterSkeleton is null)
+                continue;
+
+            // Brio's own Face Control look-at would fight this, so switch it off.
+            face.StopFacingCamera();
+
+            FaceCameraAim.Set(posing.CharacterSkeleton, position, Parts);
+            count++;
+        }
+
+        Brio.Log.Info($"[Face] {count} actor(s) now face the camera at {position} ({Parts}).");
+    }
+
+    /// <summary>Ticked actors stop facing the camera (Dynamic Face Control off).</summary>
+    public void StopFacing()
+    {
+        foreach(var (actor, _) in GetActors())
+        {
+            if(IsIncluded(actor) && actor.TryGetCapability<SkeletonPosingCapability>(out var posing) && posing.CharacterSkeleton is not null)
+                FaceCameraAim.Clear(posing.CharacterSkeleton);
+        }
+    }
+
+    private void OnGPoseStateChange(bool newState)
+    {
+        if(!newState)
+        {
+            _excluded.Clear();
+            FaceCameraAim.ClearAll();
+        }
+    }
+
+    public void Dispose()
+    {
+        _gPoseService.OnGPoseStateChange -= OnGPoseStateChange;
+        if(Instance == this)
+            Instance = null;
+    }
+}

@@ -1,4 +1,4 @@
-﻿
+
 using Brio.Config;
 using Brio.Game.GPose;
 using Brio.Game.Types;
@@ -215,6 +215,7 @@ public class EnvironmentService : MediatorSubscriberBase
                 a1->Particles = state.Value.Particles;
                 a1->Wind = state.Value.Wind;
 
+                FlatBackgroundService.Instance?.Apply(a1); // one-click flat background
                 return original;
             }
 
@@ -240,6 +241,7 @@ public class EnvironmentService : MediatorSubscriberBase
             }
         }
 
+        FlatBackgroundService.Instance?.Apply(a1); // one-click flat background
         return original;
     }
 

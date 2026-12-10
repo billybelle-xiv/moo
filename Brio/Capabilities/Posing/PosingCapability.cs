@@ -145,7 +145,7 @@ public class PosingCapability : ActorCharacterCapability, IHistoryCompatible
     }
 
     public void ImportPose(OneOf<PoseFile, CMToolPoseFile, PoseData> rawPoseFile, PoseImporterOptions? options = null, bool asExpression = false, bool asScene = false, bool asIPCpose = false, bool asBody = false,
-        bool freezeOnLoad = false, TransformComponents? transformComponents = null, bool? applyModelTransformOverride = null)
+        bool freezeOnLoad = false, TransformComponents? transformComponents = null, bool? applyModelTransformOverride = null, bool forceAbsolutePosition = false)
     {
         if(Actor.TryGetCapability<ActionTimelineCapability>(out var actionTimeline))
         {
@@ -154,7 +154,8 @@ public class PosingCapability : ActorCharacterCapability, IHistoryCompatible
             actionTimeline.StopSpeedAndResetTimeline(() =>
             {
                 ImportPose_Internal(rawPoseFile, options, reset: false, reconcile: false, asExpression: asExpression, asScene: asScene,
-                    asIPCpose: asIPCpose, asBody: asBody, asProp: false, transformComponents: transformComponents, applyModelTransformOverride: applyModelTransformOverride);
+                    asIPCpose: asIPCpose, asBody: asBody, asProp: false, transformComponents: transformComponents, applyModelTransformOverride: applyModelTransformOverride,
+                    forceAbsolutePosition: forceAbsolutePosition);
 
             }, !(ConfigurationService.Instance.Configuration.Posing.FreezeActorOnPoseImport || freezeOnLoad));
         }
@@ -168,7 +169,7 @@ public class PosingCapability : ActorCharacterCapability, IHistoryCompatible
     PoseData? tempPose;
     internal void ImportPose_Internal(OneOf<PoseFile, CMToolPoseFile, PoseData> rawPoseFile, PoseImporterOptions? options = null, bool generateSnapshot = true, bool reset = true, bool reconcile = true,
         bool asExpression = false, bool expressionPhase2 = false, bool asScene = false, bool asIPCpose = false, bool asBody = false, bool asProp = false,
-        TransformComponents? transformComponents = null, bool? applyModelTransformOverride = null)
+        TransformComponents? transformComponents = null, bool? applyModelTransformOverride = null, bool forceAbsolutePosition = false)
     {
         var poseFile = rawPoseFile.Match(
                 poseFile => poseFile,
@@ -233,7 +234,8 @@ public class PosingCapability : ActorCharacterCapability, IHistoryCompatible
         SkeletonPosing.ImportSkeletonPose(poseFile, options, expressionPhase2);
 
         if(asExpression == false)
-            ModelPosing.ImportModelPose(poseFile, options, asScene, applyModelTransform);
+            ModelPosing.ImportModelPose(poseFile, options, asScene, applyModelTransform,
+                forceAbsolutePosition: forceAbsolutePosition && poseFile.ModelAbsoluteValues.Position != Vector3.Zero);
 
         if(expressionPhase2)
         {

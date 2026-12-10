@@ -86,8 +86,8 @@ public class AutoSaveWindow : Window, IDisposable
     }
 
     private bool _destroyAll = true;
-    private bool _useRelativeLightPositions = false;
-    private bool _useRelativeWorldObjectPositions = false;
+    private bool _useRelativeLightPositions = true;
+    private bool _useRelativeWorldObjectPositions = true;
     private SceneImportOptions _importOptions = SceneImportOptions.All;
     public override void Draw()
     {

@@ -27,6 +27,59 @@ namespace Brio.UI.Windows;
 
 public class SettingsWindow : Window
 {
+    private static readonly string[] VerticalPreviewAngleNames = ["-90 Degree", "0 Degree", "90 Degree (shader default)", "180 Degree"];
+    private string _gposeRecLabel = string.Empty;
+
+    // Read-only recorder that finds where the game keeps its own GPose settings.
+    private void DrawGPoseSettingsRecorder()
+    {
+        var recorder = global::Brio.Game.GPose.GPoseSettingsRecorder.Instance;
+        if(recorder is null)
+            return;
+
+        ImGui.TextWrapped("Finds where the game keeps its own GPose settings, so they can be saved with scenes. Read-only: it never changes anything in the game.");
+        ImGui.TextWrapped("In GPose: press Start and don't touch anything for 3 seconds. Then change every setting in the game's GPose menus once, any order (pause about a second between settings). Don't move the camera while recording. Press Stop and send the saved file.");
+
+        switch(recorder.State)
+        {
+            case global::Brio.Game.GPose.GPoseSettingsRecorder.RecorderState.Idle:
+                if(ImGui.Button("Start recording###gposerec_start"))
+                    recorder.Start();
+                if(recorder.LastSavedFile is not null)
+                {
+                    ImGui.TextWrapped($"Saved {recorder.Groups.Count} changes to:");
+                    ImGui.TextWrapped(recorder.LastSavedFile);
+                    if(ImGui.SmallButton("Copy path###gposerec_copy"))
+                        ImGui.SetClipboardText(recorder.LastSavedFile);
+                }
+                break;
+
+            case global::Brio.Game.GPose.GPoseSettingsRecorder.RecorderState.Calibrating:
+                ImGui.TextColored(new System.Numerics.Vector4(1f, 0.85f, 0.3f, 1f), $"Calibrating... don't touch anything ({System.Math.Max(0, 3 - recorder.Elapsed):0.0}s)");
+                break;
+
+            case global::Brio.Game.GPose.GPoseSettingsRecorder.RecorderState.Recording:
+                ImGui.TextColored(new System.Numerics.Vector4(0.4f, 1f, 0.5f, 1f), $"Recording: {recorder.Groups.Count} changes so far. Change the GPose settings now.");
+
+                ImGui.SetNextItemWidth(240);
+                if(ImGui.InputTextWithHint("###gposerec_label", "Optional: what you're changing now", ref _gposeRecLabel, 80))
+                    recorder.Label = _gposeRecLabel;
+
+                ImGui.TextDisabled($"Watching {recorder.AreaCount} areas, ignoring {recorder.IgnoredCount} noisy values.");
+                foreach(var group in System.Linq.Enumerable.TakeLast(recorder.Groups, 4))
+                    ImGui.TextDisabled($"#{group.Number} at {group.Time:0.0}s: {group.Lines.Count} value(s) - {(group.UiEvents.Count > 0 ? group.UiEvents[0] : "")}");
+
+                if(ImGui.Button("Stop and save###gposerec_stop"))
+                {
+                    recorder.Stop();
+                    _gposeRecLabel = string.Empty;
+                }
+                break;
+        }
+    }
+
+    private static readonly string[] VerticalPreviewThumbnailModeNames = ["Rotate upright", "Crop to the preview area", "Leave as is"];
+
     private readonly ConfigurationService _configurationService;
     private readonly PenumbraService _penumbraService;
     private readonly GlamourerService _glamourerService;
@@ -146,6 +199,10 @@ public class SettingsWindow : Window
 
         DrawBrioIPC();
         DrawThirdPartyIPC();
+
+        ImBrio.SeparatorText("GPose & Camera");
+
+        DrawGPoseExtrasSection();
 
         ImBrio.SeparatorText("Other");
 
@@ -563,6 +620,76 @@ public class SettingsWindow : Window
                 _configurationService.ApplyChange();
             }
 
+            ImBrio.SeparatorText("Vanilla GPose Settings Recorder (helper)");
+            DrawGPoseSettingsRecorder();
+
+            ImBrio.SeparatorText("ReShade Vertical Previewer");
+
+            var posingConfig = _configurationService.Configuration.Posing;
+
+            bool verticalPreviewCompat = posingConfig.VerticalPreviewCompat;
+            if(ImGui.Checkbox("Fix Gizmo for Vertical Previewer (Portrait Mode)", ref verticalPreviewCompat))
+            {
+                posingConfig.VerticalPreviewCompat = verticalPreviewCompat;
+                _configurationService.ApplyChange();
+            }
+
+            if(ImGui.IsItemHovered())
+                ImGui.SetTooltip("While Portrait Mode is on, lines the skeleton and gizmo up with\nthe 'Vertical Previewer and Composition' ReShade shader.\nSet the values below to match the shader's own settings.");
+
+            if(verticalPreviewCompat)
+            {
+                using(ImRaii.PushIndent())
+                {
+                    int angle = posingConfig.VerticalPreviewAngle;
+                    if(ImGui.Combo("Vertical Preview (shader angle)", ref angle, VerticalPreviewAngleNames))
+                    {
+                        posingConfig.VerticalPreviewAngle = angle;
+                        _configurationService.ApplyChange();
+                    }
+
+                    float scale = posingConfig.VerticalPreviewScale;
+                    if(ImGui.SliderFloat("Scale (shader)", ref scale, 0.5f, 1.0f, "%.3f"))
+                    {
+                        posingConfig.VerticalPreviewScale = scale;
+                        _configurationService.ApplyChange();
+                    }
+
+                    float posX = posingConfig.VerticalPreviewPosX;
+                    if(ImGui.SliderFloat("Position X (shader)", ref posX, 0.0f, 1.0f, "%.3f"))
+                    {
+                        posingConfig.VerticalPreviewPosX = posX;
+                        _configurationService.ApplyChange();
+                    }
+
+                    float posY = posingConfig.VerticalPreviewPosY;
+                    if(ImGui.SliderFloat("Position Y (shader)", ref posY, 0.0f, 1.0f, "%.3f"))
+                    {
+                        posingConfig.VerticalPreviewPosY = posY;
+                        _configurationService.ApplyChange();
+                    }
+
+                    int thumbMode = posingConfig.VerticalPreviewThumbnailMode;
+                    if(ImGui.Combo("Project preview pictures", ref thumbMode, VerticalPreviewThumbnailModeNames))
+                    {
+                        posingConfig.VerticalPreviewThumbnailMode = thumbMode;
+                        _configurationService.ApplyChange();
+                    }
+
+                    if(ImGui.IsItemHovered())
+                        ImGui.SetTooltip("How a project's preview picture is made upright when it's taken in Portrait Mode.\nIf it comes out sideways, try 'Crop to the preview area'.");
+
+                    if(ImGui.Button("Reset to shader defaults"))
+                    {
+                        posingConfig.VerticalPreviewAngle = 2;
+                        posingConfig.VerticalPreviewScale = 0.75f;
+                        posingConfig.VerticalPreviewPosX = 0.5f;
+                        posingConfig.VerticalPreviewPosY = 0.5f;
+                        _configurationService.ApplyChange();
+                    }
+                }
+            }
+
             ImBrio.SeparatorText("Skeleton");
 
             bool showSkeletonLines = _configurationService.Configuration.Posing.ShowSkeletonLines;
@@ -930,6 +1057,93 @@ public class SettingsWindow : Window
         }
     }
 
+    // The game's own GPose settings + default camera, kept together and easy to find.
+    private void DrawHideToggle(string label, bool value, Action<bool> set)
+    {
+        if(ImGui.Checkbox(label, ref value))
+        {
+            set(value);
+            _configurationService.ApplyChange();
+        }
+    }
+
+    private void DrawGPoseExtrasSection()
+    {
+        var iface = _configurationService.Configuration.Interface;
+
+        bool hideWorld = iface.HideOverworldInGPose;
+        if(ImGui.Checkbox("Hide people and things in GPose", ref hideWorld))
+        {
+            iface.HideOverworldInGPose = hideWorld;
+            _configurationService.ApplyChange();
+        }
+        if(ImGui.IsItemHovered())
+            ImGui.SetTooltip("Hides what's out in the world while you're in GPose (along with anything they're holding),\nso only your own actors and props are left. Pick what to hide below.\nEverything comes back when you turn this off or leave GPose.");
+
+        if(hideWorld)
+        {
+            ImGui.Indent();
+            DrawHideToggle("Other players", iface.HidePlayers, v => iface.HidePlayers = v);
+            DrawHideToggle("NPCs and retainers", iface.HideNpcs, v => iface.HideNpcs = v);
+            DrawHideToggle("Monsters, pets and chocobos", iface.HideMonsters, v => iface.HideMonsters = v);
+            DrawHideToggle("Minions, mounts and fashion accessories", iface.HideCompanions, v => iface.HideCompanions = v);
+            DrawHideToggle("Aetherytes, gathering points and other objects", iface.HideObjects, v => iface.HideObjects = v);
+            DrawHideToggle("Leftover weapons and props", iface.HideStrayModels, v => iface.HideStrayModels = v);
+            if(ImGui.IsItemHovered())
+                ImGui.SetTooltip("Weapons, emote props and other bits that don't belong to any of your actors.");
+            ImGui.Unindent();
+        }
+
+        bool hideWindows = _configurationService.Configuration.Interface.HideGameWindowsInGPose;
+        if(ImGui.Checkbox("Hide the game's windows in GPose", ref hideWindows))
+        {
+            _configurationService.Configuration.Interface.HideGameWindowsInGPose = hideWindows;
+            _configurationService.ApplyChange();
+        }
+        if(ImGui.IsItemHovered())
+            ImGui.SetTooltip("Hides Group Pose Settings, the GPose tips panel, the chat and the rest of the game's UI\nwhile you're in GPose, so only BillyBrio's windows are on screen (other plugins stay too).\nHidden windows can't be clicked. They come back when you turn this off or leave GPose.");
+
+        if(hideWindows)
+        {
+            ImGui.Indent();
+            bool keepChat = _configurationService.Configuration.Interface.KeepChatWhenHidingGameWindows;
+            if(ImGui.Checkbox("Keep the chat", ref keepChat))
+            {
+                _configurationService.Configuration.Interface.KeepChatWhenHidingGameWindows = keepChat;
+                _configurationService.ApplyChange();
+            }
+            ImGui.Unindent();
+        }
+
+
+        bool saveVanilla = _configurationService.Configuration.Interface.SaveVanillaGPoseSettings;
+        if(ImGui.Checkbox("Save the game's own GPose settings with scenes", ref saveVanilla))
+        {
+            _configurationService.Configuration.Interface.SaveVanillaGPoseSettings = saveVanilla;
+            _configurationService.ApplyChange();
+        }
+        if(ImGui.IsItemHovered())
+            ImGui.SetTooltip("Saves depth of field, the light colors/types and other sliders from the game's GPose menu,\nand puts them back when the scene loads (same game version only).\nFilters, frames and stamps aren't included yet.");
+
+        using(ImRaii.Disabled(!global::Brio.Game.GPose.VanillaGPoseSettings.HasDefaults))
+        {
+            if(ImGui.Button("Reset the game's GPose settings to default"))
+                global::Brio.Game.GPose.VanillaGPoseSettings.ResetToDefaults();
+        }
+        if(ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip("Puts depth of field, the light colors/types and the other saved sliders back\nto how they were when you entered GPose (the game's defaults).");
+
+        bool defaultIsFreeCam = _configurationService.Configuration.Interface.DefaultCameraStartsAsFreeCamera;
+        if(ImGui.Checkbox("Default camera starts as a Free Camera", ref defaultIsFreeCam))
+        {
+            _configurationService.Configuration.Interface.DefaultCameraStartsAsFreeCamera = defaultIsFreeCam;
+            _configurationService.ApplyChange();
+        }
+        if(ImGui.IsItemHovered())
+            ImGui.SetTooltip("When you enter GPose or clear the scene, the default camera is a free camera.\nYou can still switch any camera between Brio and Free in its camera editor.");
+
+    }
+
     private void DrawOffsetSection()
     {
         var defaultTransformMovementSpeed = _configurationService.Configuration.Interface.DefaultTransformMovementSpeed;
@@ -957,6 +1171,27 @@ public class SettingsWindow : Window
         {
             _configurationService.Configuration.Interface.DefaultFreeCameraMovementSpeed = defaultFreeCamMovementSpeed;
             _configurationService.ApplyChange();
+        }
+
+        bool scrollSpeed = _configurationService.Configuration.Interface.ScrollChangesCameraSpeed;
+        if(ImGui.Checkbox("Mouse wheel changes free camera speed", ref scrollSpeed))
+        {
+            _configurationService.Configuration.Interface.ScrollChangesCameraSpeed = scrollSpeed;
+            _configurationService.ApplyChange();
+        }
+        ImBrio.AttachToolTip("While you're using a free camera, scroll up to move faster and down to move slower.\nScrolling over a window still scrolls the window.");
+
+        if(scrollSpeed)
+        {
+            float step = _configurationService.Configuration.Interface.ScrollCameraSpeedStep;
+            const string stepLabel = "Speed change per scroll";
+            ImGui.SetNextItemWidth(-ImGui.CalcTextSize(stepLabel).X - 15);
+            if(ImGui.SliderFloat(stepLabel, ref step, 1f, 50f, "%.0f%%"))
+            {
+                _configurationService.Configuration.Interface.ScrollCameraSpeedStep = step;
+                _configurationService.ApplyChange();
+            }
+            ImBrio.AttachToolTip("How much each scroll notch speeds up or slows down the free camera.\nLower = finer control, higher = gets fast quicker. Default 15%.");
         }
 
         var defaultFreeCamMouseSensitivity = _configurationService.Configuration.Interface.DefaultFreeCameraMouseSensitivity;

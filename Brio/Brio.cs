@@ -1,4 +1,4 @@
-﻿using Brio.Config;
+using Brio.Config;
 using Brio.Core;
 using Brio.Entities;
 using Brio.Files;
@@ -49,7 +49,7 @@ public class Brio(IDalamudPluginInterface pluginInterface) : IAsyncDalamudPlugin
     public const int MajorAPIVersion = 3;
     public const int MinorAPIVersion = 0;
 
-    public const string Name = "BRIO";
+    public const string Name = "BillyBrio";
 
     private readonly IDalamudPluginInterface _pluginInterface = pluginInterface;
     private static ServiceProvider? _services = null;
@@ -78,6 +78,14 @@ public class Brio(IDalamudPluginInterface pluginInterface) : IAsyncDalamudPlugin
             try
             {
                 Log.Info($"Starting {Name}...");
+
+                // BillyBrio and regular Brio change the same parts of the game, so only one may run.
+                if(_pluginInterface.InstalledPlugins.Any(p => p.InternalName == "Brio" && p.IsLoaded))
+                {
+                    Log.Warning("Regular Brio is enabled, so BillyBrio is staying off.");
+                    PopToast("Regular Brio is turned on, so BillyBrio is staying off.\nDisable Brio in /xlplugins, then turn BillyBrio off and on again.", "BillyBrio", Dalamud.Interface.ImGuiNotification.NotificationType.Warning);
+                    return;
+                }
 
                 using(Diagnostics.MeasureTime(ref _perfTracker.Trace, logOnDispose: true, logLabel: "StartUp"))
                 {
@@ -177,6 +185,7 @@ public class Brio(IDalamudPluginInterface pluginInterface) : IAsyncDalamudPlugin
         serviceCollection.AddSingleton(dalamudServices.ToastGui);
         serviceCollection.AddSingleton(dalamudServices.TargetManager);
         serviceCollection.AddSingleton(dalamudServices.TextureProvider);
+        serviceCollection.AddSingleton(dalamudServices.TextureReadbackProvider);
         serviceCollection.AddSingleton(dalamudServices.Log);
         serviceCollection.AddSingleton(dalamudServices.ChatGui);
         serviceCollection.AddSingleton(dalamudServices.KeyState);
@@ -184,6 +193,7 @@ public class Brio(IDalamudPluginInterface pluginInterface) : IAsyncDalamudPlugin
         serviceCollection.AddSingleton(dalamudServices.GameGui);
         serviceCollection.AddSingleton(dalamudServices.GameConfig);
         serviceCollection.AddSingleton(dalamudServices.NotificationManager);
+        serviceCollection.AddSingleton(dalamudServices.AddonLifecycle);
 
         // Core / Misc
         serviceCollection.AddSingleton<SpawnMenu>();
@@ -238,6 +248,14 @@ public class Brio(IDalamudPluginInterface pluginInterface) : IAsyncDalamudPlugin
         serviceCollection.AddSingleton<TargetService>();
         serviceCollection.AddSingleton<ActorSpawnService>();
         serviceCollection.AddSingleton<ActorRedrawService>();
+        serviceCollection.AddSingleton<OverworldHideService>();
+        serviceCollection.AddSingleton<global::Brio.Game.GPose.GameWindowHider>();
+        serviceCollection.AddSingleton<global::Brio.Game.World.RenderPassRecorder>();
+        serviceCollection.AddSingleton<global::Brio.Game.World.BackgroundInjector>();
+        serviceCollection.AddSingleton<FaceCameraService>();
+        serviceCollection.AddSingleton<FlatBackgroundService>();
+        serviceCollection.AddSingleton<FlatBackgroundRenderer>();
+        serviceCollection.AddSingleton<global::Brio.Game.GPose.GPoseSettingsRecorder>();
         serviceCollection.AddSingleton<ActorAppearanceService>();
         serviceCollection.AddSingleton<VFXService>();
         serviceCollection.AddSingleton<SGLService>();
@@ -291,6 +309,7 @@ public class Brio(IDalamudPluginInterface pluginInterface) : IAsyncDalamudPlugin
         serviceCollection.AddSingleton<SettingsWindow>();
         serviceCollection.AddSingleton<ProjectWindow>();
         serviceCollection.AddSingleton<UpdateWindow>();
+        serviceCollection.AddSingleton<BillyBrioWindow>();
         serviceCollection.AddSingleton<LibraryWindow>();
         serviceCollection.AddSingleton<ActorAppearanceWindow>();
         serviceCollection.AddSingleton<ActionTimelineWindow>();

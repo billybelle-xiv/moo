@@ -1,4 +1,4 @@
-﻿using Brio.Entities.Camera;
+using Brio.Entities.Camera;
 using Brio.Files;
 using Brio.Game.Camera;
 using MessagePack;
@@ -20,4 +20,12 @@ public class CameraDTO // TODO (Ken) names don't work with cameras. I don't have
     [Key(3)] public string? ParentFolderId { get; set; }
 
     [Key(4)] public Vector3 RelativePosition { get; set; }
+
+    [Key(5)] public bool IsLocked { get; set; }
+
+    [Key(6)] public bool WasActive { get; set; }
+
+    [Key(7)] public bool IsFaceCamera { get; set; } // no longer used, kept so older saves still read
+
+    [Key(8)] public bool IsPreviewCamera { get; set; }
 }

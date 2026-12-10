@@ -27,9 +27,73 @@ public class ConfigurationService : IDisposable
     {
         Instance = this;
         _pluginInterface = pluginInterface;
-        Configuration = _pluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
+
+        CopySettingsFromRegularBrio(pluginInterface);
+
+        try
+        {
+            Configuration = _pluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Error(ex, "Couldn't read the settings file, starting with default settings.");
+            Configuration = new Configuration();
+        }
 
         ThemeManager.SetThemeByName(Configuration.Appearance.Theme);
+    }
+
+    /// <summary>
+    /// BillyBrio has its own plugin name, so its settings live in their own place.
+    /// The first time it starts, it copies regular Brio's settings, projects, presets and library over
+    /// (regular Brio's own files are left untouched).
+    /// </summary>
+    private static void CopySettingsFromRegularBrio(IDalamudPluginInterface pluginInterface)
+    {
+        try
+        {
+            var myFolder = pluginInterface.ConfigDirectory;          // ...\pluginConfigs\BillyBrio
+            var configsRoot = myFolder.Parent;                        // ...\pluginConfigs
+            if(configsRoot is null)
+                return;
+
+            var myFile = System.IO.Path.Combine(configsRoot.FullName, pluginInterface.InternalName + ".json");
+            if(System.IO.File.Exists(myFile))
+                return; // already set up (or already copied)
+
+            var brioFile = System.IO.Path.Combine(configsRoot.FullName, "Brio.json");
+            var brioFolder = System.IO.Path.Combine(configsRoot.FullName, "Brio");
+
+            if(System.IO.File.Exists(brioFile))
+            {
+                // The settings file names the plugin's DLL ("Brio.Config.Configuration, Brio"); point it at BillyBrio.
+                var text = System.IO.File.ReadAllText(brioFile);
+                text = System.Text.RegularExpressions.Regex.Replace(text, "(\"\\$type\"\\s*:\\s*\"[^\"]*?), Brio\"", "$1, BillyBrio\"");
+                System.IO.File.WriteAllText(myFile, text);
+            }
+
+            if(System.IO.Directory.Exists(brioFolder))
+                CopyFolder(brioFolder, myFolder.FullName);
+
+            Brio.Log.Info("Copied regular Brio's settings into BillyBrio.");
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Warning(ex, "Couldn't copy regular Brio's settings; starting fresh.");
+        }
+    }
+
+    private static void CopyFolder(string from, string to)
+    {
+        System.IO.Directory.CreateDirectory(to);
+        foreach(var file in System.IO.Directory.GetFiles(from))
+        {
+            var target = System.IO.Path.Combine(to, System.IO.Path.GetFileName(file));
+            if(!System.IO.File.Exists(target))
+                System.IO.File.Copy(file, target);
+        }
+        foreach(var dir in System.IO.Directory.GetDirectories(from))
+            CopyFolder(dir, System.IO.Path.Combine(to, System.IO.Path.GetFileName(dir)));
     }
 
     public void Save()

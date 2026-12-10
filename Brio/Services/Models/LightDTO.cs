@@ -32,6 +32,8 @@ public class LightDTO
     public Vector3 RelativePosition { get; set; }
     public string? ParentFolderId { get; set; }
 
+    public bool IsTransformFrozen { get; set; }
+
     public LightType LightType { get; set; }
     public Vector3 Color { get; set; }
 

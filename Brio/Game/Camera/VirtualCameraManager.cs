@@ -1,4 +1,4 @@
-﻿using Brio.Config;
+using Brio.Config;
 using Brio.Core;
 using Brio.Entities;
 using Brio.Entities.Camera;
@@ -7,6 +7,7 @@ using Brio.Game.GPose;
 using Brio.Game.Input;
 using Brio.Input;
 using Brio.Services.Models;
+using Dalamud.Plugin.Services;
 using Swan;
 using System;
 using System.Collections.Generic;
@@ -31,8 +32,67 @@ public class VirtualCameraManager : IDisposable
     private float DefaultMovementSpeed => _configurationService.Configuration.Interface.DefaultFreeCameraMovementSpeed;
     private float DefaultMouseSensitivity => _configurationService.Configuration.Interface.DefaultFreeCameraMouseSensitivity;
 
-    public VirtualCameraManager(IServiceProvider serviceProvider, GPoseService gPoseService, EntityManager entityManager, ConfigurationService configurationService)
+    // Lets static UI helpers (like the vertical preview fix) check portrait mode.
+    public static VirtualCameraManager? Instance { get; private set; }
+
+    /// <summary>
+    /// The camera used for a project's preview picture.
+    /// null = whichever camera you're looking through when you save.
+    /// </summary>
+    public VirtualCamera? PreviewCamera { get; set; }
+
+    public bool IsPreviewCamera(VirtualCamera camera) => PreviewCamera == camera;
+
+    public void TogglePreviewCamera(VirtualCamera camera)
+        => PreviewCamera = PreviewCamera == camera ? null : camera;
+
+    /// <summary>The chosen preview camera if it still exists, otherwise null.</summary>
+    public VirtualCamera? GetPreviewCamera()
     {
+        if(PreviewCamera is not null && !CameraExists(PreviewCamera))
+            PreviewCamera = null;
+
+        return PreviewCamera;
+    }
+
+    private bool CameraExists(VirtualCamera camera)
+    {
+        if(camera == GetDefaultCamera()?.VirtualCamera)
+            return true;
+
+        foreach(var entity in _createdCameras.Values)
+        {
+            if(entity.VirtualCamera == camera)
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>Where actors look in Dynamic Face Control's "Camera" mode: the camera you're looking through.</summary>
+    public Vector3? GetFaceTargetPosition() => CurrentCamera?.ViewPosition;
+
+    /// <summary>
+    /// Where a camera is right now. A free cam keeps its own position; any other
+    /// camera only has one while you're looking through it, so this is null for those.
+    /// </summary>
+    public Vector3? TryGetCameraPosition(VirtualCamera camera)
+    {
+        if(camera == CurrentCamera)
+            return camera.ViewPosition;
+
+        if(camera.IsFreeCamera)
+            return camera.Position;
+
+        return null;
+    }
+
+    private readonly IFramework _framework;
+
+    public VirtualCameraManager(IServiceProvider serviceProvider, GPoseService gPoseService, EntityManager entityManager, ConfigurationService configurationService, IFramework framework)
+    {
+        Instance = this;
+        _framework = framework;
         _serviceProvider = serviceProvider;
         _gPoseService = gPoseService;
         _entityManager = entityManager;
@@ -144,6 +204,10 @@ public class VirtualCameraManager : IDisposable
             CurrentCamera?.DeactivateCamera();
 
         entity.SetVirtualCamera(dto.Camera);
+
+        // The default camera can be either kind; keep the editor in step with what was saved.
+        if(entity.IsDefaultCamera && !dto.Camera.IsCutsceneCamera)
+            entity.CameraType = dto.Camera.IsFreeCamera ? CameraType.Free : CameraType.Default;
 
         if(wasActive)
             SelectCamera(entity.VirtualCamera);
@@ -275,6 +339,7 @@ public class VirtualCameraManager : IDisposable
 
     public void DestroyAll()
     {
+        PreviewCamera = null;
         if(CurrentCamera?.CameraID != 0)
             CurrentCamera = null;
         foreach(var item in _createdCameras.Values)
@@ -310,6 +375,20 @@ public class VirtualCameraManager : IDisposable
         if(mouseFrame is null || CurrentCamera is null || IsCurrentCameraLocked)
         {
             return;
+        }
+
+        // BillyBrio: the mouse wheel speeds the free cam up or slows it down
+        // (not while the mouse is over a window, so scrolling lists still works).
+        if(_configurationService.Configuration.Interface.ScrollChangesCameraSpeed && mouseFrame->ScrollValue != 0
+            && !Dalamud.Bindings.ImGui.ImGui.GetIO().WantCaptureMouse)
+        {
+            var values = CurrentCamera.FreeCamValues;
+            float speed = values.MovementSpeed > 0 ? values.MovementSpeed : DefaultMovementSpeed;
+            float step = 1f + Math.Clamp(_configurationService.Configuration.Interface.ScrollCameraSpeedStep, 1f, 100f) / 100f;
+            speed *= mouseFrame->ScrollValue > 0 ? step : 1f / step;
+            values.MovementSpeed = Math.Clamp(speed, 0.001f, 2f);
+            _moveSpeed = values.MovementSpeed;
+            mouseFrame->ScrollValue = 0;
         }
 
         //
@@ -393,11 +472,16 @@ public class VirtualCameraManager : IDisposable
         else if(InputManagerService.ActionKeysPressed(InputAction.FreeCamera_DecreaseCamMovement))
             _moveSpeed = CurrentCamera.FreeCamValues.MovementSpeed * 0.3f;
 
-        if(CurrentCamera.IsPortraitMode)
+        // Brio's portrait handling assumes you're looking at the sideways image.
+        // With the Vertical Previewer fix on, the picture is shown upright, so
+        // the normal (non-portrait) controls are the ones that feel right.
+        bool sidewaysPortrait = CurrentCamera.IsPortraitMode && !_configurationService.Configuration.Posing.VerticalPreviewCompat;
+
+        if(sidewaysPortrait)
             leftRight = -leftRight;
 
         var inputVector = new Vector3(leftRight, upDown, forwardBackward);
-        if(CurrentCamera.IsPortraitMode)
+        if(sidewaysPortrait)
             inputVector = Vector3.Transform(inputVector, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2f));
 
         _forward = Vector3.Transform(inputVector,
@@ -412,7 +496,8 @@ public class VirtualCameraManager : IDisposable
 
         _lastMousePosition *= CurrentCamera.FreeCamValues.MouseSensitivity * MathHelpers.DegreesToRadians;
 
-        if(CurrentCamera.IsPortraitMode)
+        // See Update(): skip the sideways remap when the image is shown upright.
+        if(CurrentCamera.IsPortraitMode && !_configurationService.Configuration.Posing.VerticalPreviewCompat)
             _lastMousePosition = new Vector2(-_lastMousePosition.Y, _lastMousePosition.X);
 
         CurrentCamera.Position += _forward * _moveSpeed;
@@ -457,6 +542,15 @@ public class VirtualCameraManager : IDisposable
         if(newState == false)
         {
             DestroyAll();
+
+            // Leave GPose with a normal camera, so next time starts fresh.
+            var defaultCam = GetDefaultCamera();
+            if(defaultCam is not null && defaultCam.VirtualCamera.IsFreeCamera)
+            {
+                defaultCam.VirtualCamera.IsFreeCamera = false;
+                defaultCam.VirtualCamera.Position = Vector3.Zero;
+                defaultCam.CameraType = CameraType.Default;
+            }
         }
         else
         {
@@ -467,7 +561,104 @@ public class VirtualCameraManager : IDisposable
                 SelectCamera(defaultCam.VirtualCamera);
                 defaultCam.IsLocked = false;
             }
+
+            ApplyDefaultCameraStartMode();
         }
+    }
+
+    /// <summary>
+    /// Makes the default camera a free cam (if that setting is on), starting from
+    /// where the normal camera is. Used on entering GPose and after Clear Scene.
+    /// </summary>
+    public void ApplyDefaultCameraStartMode()
+    {
+        if(!_configurationService.Configuration.Interface.DefaultCameraStartsAsFreeCamera)
+            return;
+
+        // Give the game camera a couple of frames to settle at its GPose start spot.
+        _framework.RunOnTick(() =>
+        {
+            if(!_gPoseService.IsGPosing)
+                return;
+
+            var defaultCam = GetDefaultCamera();
+            if(defaultCam is not null && !defaultCam.VirtualCamera.IsFreeCamera)
+                SetFreeCamera(defaultCam, true);
+        }, delayTicks: 3);
+    }
+
+    /// <summary>
+    /// Switches a camera between a Brio (orbit) camera and a free camera.
+    /// The camera you switch becomes the one you're looking through, so the
+    /// free cam can start exactly where the view is.
+    /// </summary>
+    public void SetFreeCamera(CameraEntity entity, bool free)
+    {
+        var camera = entity.VirtualCamera;
+        if(camera.IsCutsceneCamera || camera.IsFreeCamera == free)
+            return;
+
+        if(CurrentCamera != camera)
+            SelectCamera(camera);
+
+        if(free)
+        {
+            if(camera.FreeCamValues.MovementSpeed <= 0)
+                camera.FreeCamValues.MovementSpeed = DefaultMovementSpeed;
+            if(camera.FreeCamValues.MouseSensitivity <= 0)
+                camera.FreeCamValues.MouseSensitivity = DefaultMouseSensitivity;
+
+            // Start exactly where the view is, facing the same way.
+            camera.Position = camera.RealPosition;
+            camera.Rotation = camera.RotationAsVector3;
+            camera.IsFreeCamera = true;
+            entity.CameraType = CameraType.Free;
+        }
+        else
+        {
+            camera.IsFreeCamera = false;
+            entity.CameraType = entity.IsDefaultCamera ? CameraType.Default : CameraType.Game;
+        }
+
+        Brio.Log.Info($"[Camera] {entity.FriendlyName} is now a {(free ? "free camera" : "Brio camera")}.");
+    }
+
+    /// <summary>
+    /// Points a camera at something in the world (an actor, a prop...), centered on it,
+    /// so you can always find your actors again. Free cameras are moved there too.
+    /// </summary>
+    public unsafe void FocusOn(CameraEntity entity, Vector3 point, string name)
+    {
+        var camera = entity.VirtualCamera;
+        if(camera.IsCutsceneCamera)
+            return;
+
+        if(CurrentCamera != camera)
+            SelectCamera(camera);
+
+        bool wasFree = camera.IsFreeCamera;
+        if(wasFree)
+            SetFreeCamera(entity, false);
+
+        var brioCamera = camera.BrioCamera;
+        if(brioCamera == null)
+            return;
+
+        // What the game camera orbits on its own, without Brio's offsets.
+        System.Numerics.Vector3 lookAt = brioCamera->Camera.CameraBase.SceneCamera.LookAtVector;
+        var orbitCenter = lookAt - (camera.PositionOffset + camera.TargetOffset);
+
+        camera.PositionOffset = Vector3.Zero;
+        camera.TargetOffset = point - orbitCenter;
+        camera.Pan = Vector2.Zero;
+        camera.Zoom = 3.5f;
+        camera.SelectedActorName = $"Selected: [ {name} ]";
+
+        Brio.Log.Info($"[Camera] {entity.FriendlyName} now looks at {name}.");
+
+        // Give the view a moment to move, then turn the free camera back on from there.
+        if(wasFree)
+            _framework.RunOnTick(() => SetFreeCamera(entity, true), delayTicks: 3);
     }
 
     public void Dispose()

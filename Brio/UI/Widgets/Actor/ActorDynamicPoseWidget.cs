@@ -1,4 +1,7 @@
-﻿using Brio.Capabilities.Actor;
+using Brio.Capabilities.Actor;
+using Brio.Capabilities.Posing;
+using Brio.Game.Posing;
+using System.Collections.Generic;
 using Brio.Game.Actor;
 using Brio.UI.Controls.Selectors;
 using Brio.UI.Controls.Stateless;
@@ -31,14 +34,35 @@ public class ActorDynamicPoseWidget(ActorDynamicPoseCapability capability) : Wid
 
     int selected = -1;
     Vector3 cameraVector3;
+    int seenExternalChange;
     public override void DrawBody()
     {
+        // The camera's "Face this camera" button changed things; show it here.
+        if(seenExternalChange != Capability.ExternalChangeVersion)
+        {
+            seenExternalChange = Capability.ExternalChangeVersion;
+            Reset();
+
+            if(Capability.IsEnabled)
+            {
+                selected = 1; // Position
+                var parts = Capability.FaceCameraParts;
+                eyes = eyesLock = parts.HasFlag(LookAtTargetType.Eyes);
+                head = headLock = parts.HasFlag(LookAtTargetType.Head);
+                body = bodyLock = parts.HasFlag(LookAtTargetType.Body);
+            }
+            else
+            {
+                selected = -1;
+            }
+        }
+
         _expressionSelector.DrawAsWindow();
 
         HandleExpressionSelectorChanges();
 
         if(Capability.Camera is not null)
-            cameraVector3 = Capability.Camera.RealPosition;
+            cameraVector3 = Capability.FaceTargetPosition ?? Capability.Camera.RealPosition;
 
         if(Capability.GameObject.ObjectKind != ObjectKind.Pc)
         {
@@ -146,6 +170,115 @@ public class ActorDynamicPoseWidget(ActorDynamicPoseCapability capability) : Wid
         }
         if(!Capability.IsEnabled)
             ImBrio.AttachToolTip("Enable Face Control to use this feature.");
+
+        DrawExpressionSliders();
+    }
+
+    // ---------- Expression sliders (ported from Ktisis) ----------
+
+    private static bool _linkLeftRight = true;
+
+    private void DrawExpressionSliders()
+    {
+        ImBrio.VerticalPadding(5);
+        ImBrio.SeparatorText("Expression Sliders");
+
+        if(!Capability.Actor.TryGetCapability<SkeletonPosingCapability>(out var posing))
+            return;
+
+        var skeleton = posing.CharacterSkeleton;
+        var expressions = ExpressionSliders.GetExpressionsFor(skeleton, out _);
+
+        if(expressions is null)
+        {
+            ImGui.TextDisabled("No expression sliders for this character.");
+            return;
+        }
+
+        if(!ExpressionSliders.HasDawntrailFace(skeleton))
+        {
+            ImGui.TextWrapped("Expression sliders only work with the newer (Dawntrail) faces.");
+            return;
+        }
+
+        ImGui.Checkbox("Link L/R###expr_link", ref _linkLeftRight);
+        if(ImGui.IsItemHovered())
+            ImGui.SetTooltip("Move left and right sides together");
+
+        ImGui.SameLine();
+
+        using(ImRaii.Disabled(!ExpressionSliders.HasAny(posing)))
+        {
+            if(ImBrio.FontIconButtonRight("expr_reset", FontAwesomeIcon.Undo, 1, "Reset all expression sliders"))
+                ExpressionSliders.Reset(posing);
+        }
+
+        var ids = new HashSet<string>();
+        foreach(var e in expressions)
+            ids.Add(e.Id);
+
+        var drawn = new HashSet<string>();
+        foreach(var expression in expressions)
+        {
+            if(drawn.Contains(expression.Id))
+                continue;
+            drawn.Add(expression.Id);
+
+            if(expression.Pair is not null && ids.Contains(expression.Pair))
+            {
+                drawn.Add(expression.Pair);
+
+                bool thisIsLeft = expression.Id.EndsWith('L');
+                var leftId = thisIsLeft ? expression.Id : expression.Pair;
+                var rightId = thisIsLeft ? expression.Pair : expression.Id;
+
+                ImGui.Text(NiceName(leftId[..^1]));
+
+                float half = (ImBrio.GetRemainingWidth() - ImGui.GetStyle().ItemSpacing.X) / 2f;
+
+                float left = ExpressionSliders.GetWeight(posing, leftId);
+                ImGui.SetNextItemWidth(half);
+                if(ImGui.SliderFloat($"###expr_{leftId}", ref left, 0f, 1f, "%.2f L"))
+                {
+                    ExpressionSliders.SetWeight(posing, leftId, left);
+                    if(_linkLeftRight)
+                        ExpressionSliders.SetWeight(posing, rightId, left);
+                }
+
+                ImGui.SameLine();
+
+                float right = ExpressionSliders.GetWeight(posing, rightId);
+                ImGui.SetNextItemWidth(half);
+                if(ImGui.SliderFloat($"###expr_{rightId}", ref right, 0f, 1f, "%.2f R"))
+                {
+                    ExpressionSliders.SetWeight(posing, rightId, right);
+                    if(_linkLeftRight)
+                        ExpressionSliders.SetWeight(posing, leftId, right);
+                }
+            }
+            else
+            {
+                ImGui.Text(NiceName(expression.Id));
+
+                float weight = ExpressionSliders.GetWeight(posing, expression.Id);
+                ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth());
+                if(ImGui.SliderFloat($"###expr_{expression.Id}", ref weight, 0f, 1f, "%.2f"))
+                    ExpressionSliders.SetWeight(posing, expression.Id, weight);
+            }
+        }
+    }
+
+    // "UpperLipOpen" -> "Upper Lip Open"
+    private static string NiceName(string id)
+    {
+        var sb = new System.Text.StringBuilder();
+        for(int i = 0; i < id.Length; i++)
+        {
+            if(i > 0 && char.IsUpper(id[i]) && !char.IsUpper(id[i - 1]))
+                sb.Append(' ');
+            sb.Append(id[i]);
+        }
+        return sb.ToString();
     }
 
     private void HandleExpressionSelectorChanges()

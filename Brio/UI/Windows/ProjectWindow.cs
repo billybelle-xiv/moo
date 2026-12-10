@@ -1,4 +1,4 @@
-﻿using Brio.Game.Core;
+using Brio.Game.Core;
 using Brio.Game.GPose;
 using Brio.MCDF.Game.Services;
 using Brio.Services.Models;
@@ -8,6 +8,8 @@ using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
+using Dalamud.Plugin.Services;
+using System.IO;
 using System;
 using System.Numerics;
 
@@ -18,17 +20,19 @@ public class ProjectWindow : Window, IDisposable
     private readonly ProjectSystem _projectSystem;
     private readonly GPoseService _gPoseService;
     private readonly MCDFService _mCDFService;
+    private readonly ITextureProvider _textureProvider;
 
     static Project? selectedItem;
-    private const float InfoPaneWidth = 175;
+    private const float InfoPaneWidth = 210;
 
-    public ProjectWindow(ProjectSystem projectSystem, MCDFService mCDFService, GPoseService gPoseService) : base($"{Brio.Name} LOAD PROJECT###brio_project_window", ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse)
+    public ProjectWindow(ProjectSystem projectSystem, MCDFService mCDFService, GPoseService gPoseService, ITextureProvider textureProvider) : base($"{Brio.Name} LOAD PROJECT###brio_project_window", ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse)
     {
         Namespace = "brio_project_namespace";
 
         _projectSystem = projectSystem;
         _gPoseService = gPoseService;
         _mCDFService = mCDFService;
+        _textureProvider = textureProvider;
 
         WindowSizeConstraints constraints = new()
         {
@@ -43,7 +47,7 @@ public class ProjectWindow : Window, IDisposable
 
     public override void PreDraw()
     {
-        this.Size = new Vector2(380, 500);
+        this.Size = new Vector2(440, 500);
         ImGui.SetNextWindowPos(new Vector2((ImGui.GetIO().DisplaySize.X - Size!.Value.X) / 2, (ImGui.GetIO().DisplaySize.Y - Size!.Value.Y) / 2), ImGuiCond.Appearing);
     }
 
@@ -62,10 +66,10 @@ public class ProjectWindow : Window, IDisposable
         }
     }
 
-    bool destroyAll = false;
+    bool destroyAll = true;
     bool useRelativeLightPositions = true;
     bool useRelativeWorldObjectPositions = true;
-    SceneImportOptions importOptions = SceneImportOptions.Default;
+    SceneImportOptions importOptions = SceneImportOptions.All;
     public void DrawLoad()
     {
         if(selectedItem is not null && !_projectSystem.BrioProjects.Projects.Contains(selectedItem))
@@ -142,10 +146,15 @@ public class ProjectWindow : Window, IDisposable
 
                 if(selectedItem is not null)
                 {
-                    ImGui.Text(selectedItem.Name);
+                    DrawPreviewPicture(selectedItem);
+
+                    ImGui.TextWrapped(selectedItem.Name);
+
+                    if(string.IsNullOrEmpty(selectedItem.Location) == false)
+                        DrawLocation(selectedItem.Location, wrap: true);
 
                     if(string.IsNullOrEmpty(selectedItem.Description) == false)
-                        ImGui.Text(selectedItem.Description);
+                        ImGui.TextWrapped(selectedItem.Description);
                 }
             }
             using(ImRaii.Disabled(selectedItem is null))
@@ -160,9 +169,56 @@ public class ProjectWindow : Window, IDisposable
 
     }
 
+    private void DrawPreviewPicture(Project project)
+    {
+        if(string.IsNullOrEmpty(project.ImagePath) || !File.Exists(project.ImagePath))
+        {
+            if(_projectSystem.IsCapturingPreview && project.Equals(_projectSystem.CurrentProject))
+                ImGui.TextDisabled("Taking preview picture...");
+            else
+                ImGui.TextDisabled("No preview picture yet.\nSave the project again to take one.");
+
+            ImGui.Spacing();
+            return;
+        }
+
+        var picture = _textureProvider.GetFromFile(project.ImagePath).GetWrapOrDefault();
+        if(picture is null)
+            return;
+
+        float width = ImBrio.GetRemainingWidth();
+        // Leave room for the name, location and description underneath.
+        float maxHeight = MathF.Max(80, ImBrio.GetRemainingHeight() - (ImBrio.GetLineHeight() * 4));
+        float scale = MathF.Min(width / picture.Width, maxHeight / picture.Height);
+        var size = new Vector2(picture.Width * scale, picture.Height * scale);
+
+        ImGui.SetCursorPosX(ImGui.GetCursorPosX() + ((width - size.X) / 2));
+        ImGui.Image(picture.Handle, size);
+        ImGui.Spacing();
+    }
+
+    private static void DrawLocation(string location, bool wrap = false)
+    {
+        using(ImRaii.PushFont(UiBuilder.IconFont))
+            ImGui.TextDisabled(FontAwesomeIcon.MapMarkerAlt.ToIconString());
+
+        ImGui.SameLine();
+
+        if(wrap)
+        {
+            using(ImRaii.PushColor(ImGuiCol.Text, ImGui.GetColorU32(ImGuiCol.TextDisabled)))
+                ImGui.TextWrapped(location);
+        }
+        else
+        {
+            ImGui.TextDisabled(location);
+        }
+    }
+
     private static bool DrawSourceItem(int id, Project project, bool isSelected)
     {
-        float itemHeight = (ImBrio.GetLineHeight() * 3) + ImGui.GetStyle().ItemSpacing.Y;
+        bool hasLocation = string.IsNullOrEmpty(project.Location) == false;
+        float itemHeight = (ImBrio.GetLineHeight() * (hasLocation ? 4 : 3)) + ImGui.GetStyle().ItemSpacing.Y;
 
         float itemTop = ImGui.GetCursorPosY();
         bool isSelectedItem = isSelected;
@@ -176,6 +232,9 @@ public class ProjectWindow : Window, IDisposable
 
         if(project.Created.HasValue)
             ImGui.Text($"Created: {project.Created.Value:g}");
+
+        if(hasLocation)
+            DrawLocation(project.Location!);
 
         ImGui.Text(project.Description ?? "No Description");
 

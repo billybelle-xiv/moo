@@ -1,0 +1,96 @@
+# BillyBrio's own guide and changelog.
+#
+# HOW TO RELEASE AN UPDATE:
+#   Add a new entry at the TOP of "changelog" with a new version number.
+#   Everyone sees it pop up once, the next time they open BillyBrio.
+#   The guide only ever pops up once: the very first time someone opens BillyBrio.
+
+guide:
+  - title: "BillyDrop (solid color backdrop)"
+    icon: "FillDrip"
+    items:
+      - "BillyDrop puts a solid color behind your characters. It's at the top of the list: click it for its settings, or use the eye to turn it on and off."
+      - "Quickest way: the color square next to Spawn (+). Click to turn it on or off, right-click to change the color."
+      - "Pick any color with the color picker or the Hue, Saturation and Light/Dark sliders."
+      - "Your hair, tails and see-through clothes render exactly like the game draws them, because the color is painted inside the game's own drawing."
+      - "Every actor gets a fitting area from its own skeleton, so long flyaway strands, tall characters and Lalafells are all kept whole."
+      - "Leftover scenery, birds and effects are covered automatically, even right behind you."
+      - "Solid color (no gradient): every background pixel is exactly your color, perfect for Photoshop. Turn it off for a soft sky gradient instead."
+      - "Hide the world: stops drawing the ground, buildings and weather. Leave it off if you want the world's light and shadows on your characters."
+      - "Show my spawned props and Keep the game's windows visible, if you want them."
+      - "World light slider dims or brightens the sun and ambient light on your characters."
+
+  - title: "Screenshots (transparent or normal)"
+    icon: "Images"
+    items:
+      - "The screenshot button right next to Spawn (+) on the main window. Right-click it to choose Transparent background or Normal screenshot, the size, and the folder."
+      - "Transparent background: your characters and props with no background at all, hair strands and soft edges included, ready for Photoshop. Works even with the BillyDrop off (it turns it on just for the shot)."
+      - "Normal screenshot: exactly what's on screen (BillyDrop or the world, ReShade included), with many frames averaged for an extra clean, shimmer-free shot."
+      - "Pick the size (1080p, 1440p or 4K). With the free Custom Resolution plugin, BillyBrio switches the game to that size just for the shot, waits for ReShade to catch up, and switches back by itself."
+      - "Render at double size: the shot is made at twice the size and shrunk down for the smoothest edges (needs a strong PC at 4K; 1440p is a good choice otherwise)."
+      - "While it works, BillyBrio hides the whole HUD and freezes motion and physics for you, then puts everything back (only what it froze gets unfrozen)."
+      - "Saved in Pictures/BillyBrio by default, or any folder you pick."
+      - "If your graphics card runs out of memory at a big size, you get a message instead of a broken picture: pick a smaller size or turn off double size."
+      - "Custom Resolution is optional: click the little expand icon next to the color square (or the link in the screenshot settings) to install it."
+
+  - title: "Cameras"
+    icon: "Camera"
+    items:
+      - "New cameras start as a free cam (you can turn this off in Settings > GPose & Camera)."
+      - "Switch any camera between Brio cam and free cam with one click."
+      - "In a free cam, the mouse wheel speeds you up or slows you down. Settings > GPose & Camera: turn it off or set how much each scroll changes the speed."
+      - "Face Camera: makes your actor look at the camera, with a checklist for eyes, head, chest and waist."
+      - "Lost someone? Camera Editor > Target Entity: pick an actor and the camera points straight at them."
+      - "The posing gizmo lines up properly in the ReShade Vertical Previewer (portrait shots)."
+
+  - title: "Faces and posing"
+    icon: "Smile"
+    items:
+      - "Expression sliders in the Face Control tab (ported from Ktisis): smile, frown, blink, brows and more."
+      - "Expression slider values are saved with your scenes."
+      - "Bone locks are saved with your scenes too."
+
+  - title: "Scenes and projects"
+    icon: "FolderOpen"
+    items:
+      - "Scenes load everyone back exactly where you left them."
+      - "Only Load Scene Entities: load just what the scene has, without extra actors."
+      - "Every scene load option is on by default (override the current scene, all categories, exact and relative positions)."
+      - "Your vanilla GPose settings (filters aside) are saved and restored with each scene."
+      - "Reset button puts the vanilla GPose settings back to default (Settings > GPose & Camera)."
+      - "Customize+ profiles re-apply after a scene loads."
+      - "Hide the game's windows in GPose (Settings > GPose & Camera), so only BillyBrio's windows are on screen."
+      - "Pick where projects save, and give them a preview picture."
+      - "Clear Scene (broom button) removes everything Brio added in one go."
+
+  - title: "Spawning and the window"
+    icon: "Users"
+    items:
+      - "Spawn nearby overworld players from a searchable list, looking exactly as you see them (their mods, effects, Glamourer and Customize+, like an MCDF)."
+      - "Hide people and things in GPose (Settings > GPose & Camera): pick players, NPCs, monsters, minions, objects and leftover props."
+      - "Drag any edge or corner of the main window to resize it."
+
+changelog:
+  - version: "1.0.0"
+    date: "December 10th 2026"
+    tagline: "The very first BillyBrio!"
+    items:
+      - "BillyBrio is here! Everything in the guide is new compared to regular Brio."
+      - "BillyDrop: a one-click solid color backdrop with an exact, pixel-perfect color, at the top of the list and as a color square next to Spawn."
+      - "Hair renders exactly like the game draws it: the color is painted inside the game's own drawing, so no cut strands, outlines or color fringes."
+      - "Each actor's area fits its own skeleton, so long hair and any body size are kept whole."
+      - "Pastel and light colors blend cleanly with hair (no red rims or light scratches)."
+      - "Screenshot button next to Spawn: transparent background for Photoshop (12 background colors, many frames averaged) or a super clean normal screenshot."
+      - "Screenshots at 1080p, 1440p or 4K (optionally rendered at double size and shrunk), with the free Custom Resolution plugin switched automatically and back."
+      - "Screenshots hide the HUD, wait for ReShade to catch up, freeze motion and physics for you, and show a progress bar at the top of the screen."
+      - "Leftover scenery, birds, fog patterns and see-through world bits are covered automatically."
+      - "Simple BillyDrop settings: the fiddly distance and fog sliders are gone, it just works."
+      - "Hide people and things in GPose with per-kind checkboxes, with or without the BillyDrop."
+      - "Hide the game's own windows in GPose (they can't be clicked while hidden)."
+      - "The game's GPose menu stays visible and clean on top of the background."
+      - "Spawn nearby players looking exactly as you see them (mods, effects, Glamourer, Customize+)."
+      - "Camera Target Entity: point the camera straight at any actor."
+      - "Mouse wheel changes free cam speed (adjustable step)."
+      - "Every scene load option is on by default (override current scene, all categories, exact and relative positions)."
+      - "Expression sliders, free cam switching, and vanilla GPose settings saved with scenes."
+      - "Resizable main window."

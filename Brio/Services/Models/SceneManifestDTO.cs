@@ -23,4 +23,23 @@ public class SceneMetaDataDTO
     public uint Map { get; set; }
     public ushort Territory { get; set; }
     public string? World { get; set; }
+
+    // Default (game) camera state when saved; null in older scene files.
+    public bool? DefaultCameraLocked { get; set; }
+    public bool? DefaultCameraWasActive { get; set; }
+    public bool? DefaultCameraIsFaceCamera { get; set; } // no longer used, kept so older saves still read
+    public bool? DefaultCameraIsPreviewCamera { get; set; }
+
+    // Full state of the default camera (FoV, pivot, zoom, free cam position...).
+    // Brio never saved the default camera before; null in older scene files.
+    public global::Brio.Game.Camera.VirtualCamera? DefaultCameraState { get; set; }
+
+    // Freeze Physics on/off when saved; null in older scene files.
+    public bool? PhysicsFrozen { get; set; }
+
+    // One-click flat color background; null in older scene files.
+    public global::Brio.Game.World.FlatBackgroundSettings? FlatBackground { get; set; }
+
+    // The game's own GPose settings (sliders, light colors...); null in older scene files.
+    public global::Brio.Game.GPose.VanillaGPoseSettingsDTO? VanillaGPose { get; set; }
 }

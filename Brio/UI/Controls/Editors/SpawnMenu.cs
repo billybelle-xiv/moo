@@ -98,6 +98,19 @@ public class SpawnMenu
                     ImGui.OpenPopup("FromWorldPopup");
                 }
 
+                if(ImBrio.IconButtonWithText(FontAwesomeIcon.UserFriends, "Nearby Player...", buttonSize))
+                {
+                    ImGui.OpenPopup("NearbyPlayerPopup");
+                }
+                if(ImGui.IsItemHovered())
+                    ImGui.SetTooltip("Search the players around you and spawn a copy of one");
+
+                using(var nearbyPopup = ImRaii.Popup("NearbyPlayerPopup"))
+                {
+                    if(nearbyPopup.Success && NearbyPlayerPicker.Draw(_actorSpawnService, _objectMonitorService.ObjectTable))
+                        ImGui.CloseCurrentPopup();
+                }
+
                 using var fromWorldPopup = ImRaii.Popup("FromWorldPopup");
                 if(fromWorldPopup.Success)
                 {

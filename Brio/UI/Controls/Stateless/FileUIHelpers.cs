@@ -65,7 +65,27 @@ public class FileUIHelpers
 
         ImGui.Checkbox("Override Current Scene###opt_override", ref overrideCurrentScene);
 
+        bool onlySceneEntities = ConfigurationService.Instance.Configuration.Import.OnlyLoadSceneEntities;
+        if(ImGui.Checkbox("Only Load Scene Entities###opt_only_scene", ref onlySceneEntities))
+        {
+            ConfigurationService.Instance.Configuration.Import.OnlyLoadSceneEntities = onlySceneEntities;
+            ConfigurationService.Instance.ApplyChange();
+        }
+
+        if(ImGui.IsItemHovered())
+            ImGui.SetTooltip("When loading a scene with actors, clears everything that isn't in it:\nBrio actors, cameras, lights and props are removed, and other players\nand NPCs from the open world are hidden until you leave GPose.");
+
         ImBrio.SeparatorText("Positions");
+
+        bool exactPositions = ConfigurationService.Instance.Configuration.Import.UseExactWorldPositions;
+        if(ImGui.Checkbox("Exact World Positions (same zone)###opt_exact_pos", ref exactPositions))
+        {
+            ConfigurationService.Instance.Configuration.Import.UseExactWorldPositions = exactPositions;
+            ConfigurationService.Instance.ApplyChange();
+        }
+
+        if(ImGui.IsItemHovered())
+            ImGui.SetTooltip("If the scene was saved in the zone you're in now, everything is put back\nexactly where it was saved, no matter where your character is standing.\nIn a different zone (or for older scenes) it falls back to the options below.");
 
         ImGui.Checkbox("Relative Light Positions###opt_rel_light", ref relativeLightPositions);
         ImGui.Checkbox("Relative Object Positions###opt_rel_obj", ref relativeObjectPositions);

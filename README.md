@@ -1,98 +1,55 @@
-# BRIO - A FFXIV plugin to enhance the GPosing experience. 
-[![Build status](https://github.com/Etheirys/Brio/actions/workflows/build.yml/badge.svg)](https://github.com/Etheirys/Brio/actions/workflows/build.yml) ![GitHub Downloads (all assets, all releases)](https://img.shields.io/github/downloads/Etheirys/Brio/total?style=flat) [![Latest Release](https://img.shields.io/github/v/release/Etheirys/Brio)](https://github.com/Etheirys/Brio/releases/latest) ![GitHub License](https://img.shields.io/github/license/Etheirys/Brio?style=flat) ![Bluesky followers](https://img.shields.io/bluesky/followers/minmoose.bsky.social?style=flat&label=bluesky%20followers) ![Discord](https://img.shields.io/discord/1198316676865867776?label=discord) 
+# BillyBrio 🐮
 
-> Brio is currently in BETA, as such, there may be bugs. If you find any, please report them!
+**BillyBrio is [Brio](https://github.com/Etheirys/Brio) plus a bunch of extras for GPosers.** Everything regular Brio does, BillyBrio does too, and it follows every Brio update automatically.
 
-## Features
-* Full Actor Posing
-  * While animating
-  * Adjust actor positions without them resetting
-  * Overlay and graphical posing modes
-  * Inverse Kinematics (IK) posing
-  * Full-pose Mirroring/Fliping
-  * Import and export poses to a `.pose`
-* Actor Management - Creation and Deletion of up to 239 GPose Actors
-  * Add/Remove/Blend any animation on a GPose actor (and adjust their speed!)
-  * Spawn and attach Companions to actors (minions, mounts, and ornaments)
-  * Edit Actor Appearances
-  * Swap gear, weapons, and dyes
-  * Change the Penumbra collection, Glamourer design & C+ Profile, applied to GPose actors
-  * Full character customization (race, tribe, gender, and appearance sliders)
-  * Advanced appearance and model shader/color options
-  * Add/Remove Status Effects on GPose actors
-* Vivacity - Brio's full Keyframe timeline, animate anything! Actors, world objects, cameras, and lights!
-  * Keyframe positions, rotations, bones and even full poses, the camera, lights even the colors of them!
-  * Play XAT's .xcp camera files
-  * Has Bezier interpolation or step interpolation keyframes
-* World Object spawning! From weapons, to furniture, or that rock over there. If you can see it, you can spawn it!
-  * Spawn props, housing furniture, background world objects, and VFX
-  * Browse it all in a searchable, categorized Object Catalog
-* Creation of fully customizable lights!
-* Create virtual cameras and move them freely beyond GPose's normal limits
-  * Includes Free Cameras!
-* Creation & Loading of MCDFs that can be loaded onto GPose actors
-* Save/Load the entire GPose scenes (actors, world objects, lights, cameras, and environment)
-* Browse your character and pose collection with a searchable, tag-based Library!
-* Overlay reference images while posing
-* Control Time/Weather in both the Overworld and GPose
-* Change the active festivals, apply up to 8 at once! (ie, Moonfire Faire for fireworks)
+## ✨ What BillyBrio adds
 
-## Installation
-### You can install Brio in one of two ways, 
+**BillyDrop: a one-click solid color backdrop**
+- A solid color behind your characters, with your hair, tails and see-through clothes rendered exactly like the game draws them.
+- At the top of the list (click it for settings), plus a color square next to Spawn: click to toggle, right-click to change the color.
+- Exact, pixel-perfect color (great for cutting out in Photoshop), or a soft sky gradient.
+- Leftover scenery, birds and effects are covered automatically; every actor's area fits its own skeleton, so long hair is kept whole.
+- Hide the world, people, NPCs, mobs and minions; World light slider; Hue / Saturation / Light-Dark sliders.
+- **Screenshot button** (next to Spawn): a **transparent background** PNG (hair strands and soft edges included, ready for Photoshop) or a super clean **normal screenshot**.
+- Screenshots at 1080p, 1440p or 4K, optionally rendered at double size and shrunk, using the free [Custom Resolution](https://gitea.0x0a.de/0x0ade/DP-CustomResolution) plugin (optional). BillyBrio hides the HUD, waits for ReShade to catch up and freezes motion and physics for you.
 
-#### 📦 With the [Sea of Stars](https://github.com/Ottermandias/SeaOfStars) **(Recommended)** Custom Dalamud Repository.
-  - Type `/xlsettings` in the chat window, then go to the **Experimental** tab.
-  - Under the **Custom Plugin Repositories** section, add the following Dalamud repo:
-  ```
-  https://raw.githubusercontent.com/Ottermandias/SeaOfStars/main/repo.json
-  ```
-  - Click on the + button & ensure the ***Enabled*** box is checked on the repo.
-  - ***Click on the save button in the bottom right***
-  - Now open the **Dalamud Plugin Installer** by opening FFXIV's System Menu then pressing ***Dalamud Plugins***
-  - In the Search box type `Brio`, find & click on ***Brio*** and then click `Install` after Dalamud has finished installing **Brio**, make sure the *Brio* plugin is Enabled in the Plugin Installer.
-  - You now have **Brio** Installed, ***Brio will now open when you are in G-Pose***, you can also type `/brio` in chat to open the Brio Window.
+**Cameras**
+- New cameras start as a free cam, and any camera switches between Brio cam and free cam in one click.
+- Face Camera: your actor looks at the camera (eyes, head, chest and waist, your pick).
+- Lost an actor? Point any camera straight at them from the Camera Editor.
+- The posing gizmo lines up in the ReShade Vertical Previewer.
 
-#### 🏗️ With the [World Of Etheirys ](https://github.com/Etheirys/WorldOfEtheirys) Custom Dalamud Repository.
-                      
-  - Type `/xlsettings` in the chat window, then go to the **Experimental** tab.
-  - Under the **Custom Plugin Repositories** section, add the following Dalamud repo:
-  ```
-  https://raw.githubusercontent.com/Etheirys/WorldOfEtheirys/main/repo.json
-  ```
-  - Click on the + button & ensure the ***Enabled*** box is checked on the repo.
-  - ***Click on the save button in the bottom right***
-  - Now open the **Dalamud Plugin Installer** by opening FFXIV's System Menu then pressing ***Dalamud Plugins***
-  - In the Search box type `Brio`, find & click on ***Brio*** and then click `Install` after Dalamud has finished installing **Brio**, make sure the *Brio* plugin is Enabled in the Plugin Installer.
-  - You now have **Brio** Installed, ***Brio will now open when you are in G-Pose***, you can also type `/brio` in chat to open the Brio Window.
+**Faces and posing**
+- Expression sliders in Face Control (from Ktisis), saved with your scenes.
+- Bone locks saved with your scenes.
 
-## Support
-Brio is still early in development so issues are to be expected.
+**Scenes and projects**
+- Scenes load everyone back exactly where they were, with an option to load only what the scene has.
+- Vanilla GPose settings are saved and restored with each scene, plus a reset-to-default button.
+- Customize+ re-applies after loading, Clear Scene button, project location and preview pictures.
+- Optionally hide the game's own windows in GPose, so only BillyBrio's windows are on screen.
 
-If you encounter an issue, please either, visit us on the BRIO discord [World of Etheirys Discord](https://discord.gg/GCb4srgEaH ), [Aetherworks Discord](https://discord.gg/KvGJCCnG8t) or open an [issue](https://github.com/Etheirys/Brio/issues)!
+**Spawning and the window**
+- Spawn nearby overworld players from a searchable list, looking exactly as you see them (their own mods, effects, Glamourer and Customize+).
+- Hide people and things in GPose, with checkboxes for players, NPCs, monsters, minions, objects and leftover props.
+- Resize the main window by dragging its edges.
 
-## Authors 
-**[Minmoose](https://github.com/Minmoose) - Maintainer & Developer.**
+## 📥 Install
 
-**[Asgard](https://github.com/AsgardXIV) - Original Maintainer & Developer.**
+1. In game, type `/xlsettings` → **Experimental** → **Custom Plugin Repositories**.
+2. Paste this link, tick **Enabled**, and click **Save**:
+   ```
+   https://raw.githubusercontent.com/billybelle-xiv/moo/main/billybrio/repo.json
+   ```
+3. Type `/xlplugins`, **disable regular Brio** (you can keep it installed), then search for **BillyBrio** and install it.
 
-**Thank You, to all of our [Contributors](https://github.com/Etheirys/Brio/graphs/contributors)!**
+Your Brio settings, projects and presets are copied over the first time BillyBrio starts.
+Only one of Brio or BillyBrio can be turned on at a time.
 
-## Acknowledgements
-Brio wouldn't be possible without the tireless work of many devs across many projects.
+## 💛 Credits
 
-A special thanks goes to:
-* [Anamnesis](https://github.com/imchillin/Anamnesis)
-* [Dynamis](https://github.com/Exter-N/Dynamis)
-* [darkarchon](https://github.com/rootdarkarchon)
-* [Ktisis](https://github.com/ktisis-tools/Ktisis)
-* [Dalamud](https://github.com/goatcorp/Dalamud/)
-* [Penumbra](https://github.com/xivdev/Penumbra)
-* [Glamourer](https://github.com/Ottermandias/Glamourer)
-* [FFXIVClientStructs](https://github.com/aers/FFXIVClientStructs)
-* [VFXEditor](https://github.com/0ceal0t/Dalamud-VFXEditor)
-* [Cammy](https://github.com/UnknownX7/Cammy)
+BillyBrio is built on **Brio** by Minmoose, Asgard and the Brio contributors. All the core posing tools are theirs.
+Please support them: [Ko-fi](https://ko-fi.com/minmoosexiv) · [Brio Discord](https://discord.gg/GCb4srgEaH).
+Expression slider data comes from **Ktisis**. BillyBrio is licensed under GPL-3.0, like Brio.
 
-Find out more [here](https://github.com/Etheirys/Brio/blob/main/Acknowledgements.md).
-
-## License
-Brio is licensed under the [GPL 3.0 license](https://github.com/Etheirys/Brio/blob/main/LICENSE).
+Problems with BillyBrio's extras? Open an issue here, **not** on Brio's repo.

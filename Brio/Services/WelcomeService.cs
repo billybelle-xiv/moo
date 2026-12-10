@@ -13,16 +13,10 @@ public class WelcomeService : IDisposable
     {
         _gPoseService = gPoseService;
 
-        if(configService.Configuration.PopupKey == -1) // New User
-        {
-            updateWindow.IsOpen = true;
+        // BillyBrio shows its own guide / what's new instead (BillyBrioWindow, when the main window opens),
+        // so regular Brio's changelog no longer pops up by itself. It's still one click away from there.
+        if(configService.Configuration.PopupKey != Configuration.CurrentPopupKey)
             configService.Configuration.PopupKey = Configuration.CurrentPopupKey;
-        }
-        else if(configService.Configuration.PopupKey != Configuration.CurrentPopupKey)
-        {
-            updateWindow.IsOpen = true;
-            configService.Configuration.PopupKey = Configuration.CurrentPopupKey;
-        }
 
         if(configService.Configuration.Interface.OpenBrioBehavior == OpenBrioBehavior.OnPluginStartup)
         {
@@ -47,7 +41,6 @@ public class WelcomeService : IDisposable
 
         if(configService.Configuration.Version <= 2)
         {
-            updateWindow.IsOpen = true;
 
             configService.Configuration.Version = Configuration.CurrentVersion;
         }

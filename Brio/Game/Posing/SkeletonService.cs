@@ -238,8 +238,11 @@ public unsafe class SkeletonService : IDisposable
         foreach(var skeleton in _skeletonsToUpdate)
         {
             ApplyBrioTransforms(skeleton, _skeletonToPosingCapability[skeleton]);
+            FaceCameraAim.ApplyBody(skeleton);   // "Face this camera": waist, chest, head
             skeleton.UpdateCachedTransforms();
             ReparentPartials(skeleton);
+            ExpressionSliders.Apply(skeleton, _skeletonToPosingCapability[skeleton]); // Ktisis-style expression sliders
+            FaceCameraAim.ApplyEyes(skeleton);   // "Face this camera": eyes (face skeleton)
             skeleton.UpdateCachedTransforms();
         }
 

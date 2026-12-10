@@ -1,4 +1,4 @@
-﻿using Brio.Capabilities.World;
+using Brio.Capabilities.World;
 using Brio.Game.World;
 using Brio.UI.Controls.Selectors;
 using Brio.UI.Controls.Stateless;
@@ -21,6 +21,8 @@ public class EnvironmentEditorWidget(EnvironmentEditorCapability capability) : W
 
     public unsafe override void DrawBody()
     {
+
+        ImBrio.VerticalPadding(5);
         ImBrio.ButtonSelectorStrip("environment_filters_selector", new Vector2(ImBrio.GetRemainingWidth(), ImBrio.GetLineHeight()), ref selected, ["Particles", "Rain", "Wind", "Fog"]);
 
         var env = BrioEnvManager.Instance();

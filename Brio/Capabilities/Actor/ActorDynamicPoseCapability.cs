@@ -1,4 +1,4 @@
-﻿using Brio.Entities;
+using Brio.Entities;
 using Brio.Entities.Actor;
 using Brio.Game.Actor;
 using Brio.Game.Camera;
@@ -21,6 +21,8 @@ public class ActorDynamicPoseCapability : ActorCharacterCapability
     private readonly EntityManager _entityManager;
 
     public VirtualCamera? Camera => _virtualCameraManager.CurrentCamera;
+
+    public System.Numerics.Vector3? FaceTargetPosition => _virtualCameraManager.GetFaceTargetPosition();
     public bool IsEnabled { get; set; }
 
     public string SelectedActorName = "Select an actor to track";
@@ -67,6 +69,48 @@ public class ActorDynamicPoseCapability : ActorCharacterCapability
     public void SetActorTarget(bool doLock, LookAtTargetType targetType, GameObjectId targetActorID)
     {
         _actorLookAtService.SetActorTarget(GameObject, doLock, targetType, targetActorID);
+    }
+
+    /// <summary>Bumped when something outside the Face Control widget changes it, so the widget can catch up.</summary>
+    public int ExternalChangeVersion { get; private set; }
+
+    /// <summary>Which body parts the last "Face this camera" click turned.</summary>
+    public LookAtTargetType FaceCameraParts { get; private set; } = LookAtTargetType.Head | LookAtTargetType.Eyes;
+
+    /// <summary>
+    /// Like the game's own Face Camera: head and eyes turn to look at
+    /// <paramref name="position"/> and stay there, even if the camera moves later.
+    /// </summary>
+    public void FaceCameraAt(Vector3 position, LookAtTargetType parts)
+    {
+        if(parts == LookAtTargetType.None)
+            return;
+
+        if(!IsEnabled || GetData() is null)
+        {
+            StartLookAt();
+            IsEnabled = GetData() is not null;
+            if(!IsEnabled)
+                return;
+        }
+
+        SetMode(LookAtTargetMode.Position);
+        SetTargetType(parts);
+        SetTargetLock(true, LookAtTargetType.All, position);
+
+        FaceCameraParts = parts;
+        ExternalChangeVersion++;
+    }
+
+    /// <summary>Turns Dynamic Face Control back off for this actor.</summary>
+    public void StopFacingCamera()
+    {
+        if(!IsEnabled)
+            return;
+
+        StopLookAt();
+        IsEnabled = false;
+        ExternalChangeVersion++;
     }
 
     public LookAtDataHolder? GetData()

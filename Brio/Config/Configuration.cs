@@ -12,6 +12,10 @@ public class Configuration : IPluginConfiguration
     // First Time User
     public int PopupKey { get; set; } = -1;
 
+    // BillyBrio: the guide pops up once ever, "what's new" once per update.
+    public bool BillyBrioGuideSeen { get; set; } = false;
+    public string BillyBrioLastSeenVersion { get; set; } = "";
+
     // Interface
     public InterfaceConfiguration Interface { get; set; } = new InterfaceConfiguration();
 

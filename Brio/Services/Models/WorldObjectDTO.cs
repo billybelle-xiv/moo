@@ -55,6 +55,8 @@ public class WorldObjectDTO
 
     public string? ParentFolderId { get; set; }
 
+    public bool IsTransformFrozen { get; set; }
+
     public uint StainID { get; set; }
     public Vector4? Color { get; set; }
 }

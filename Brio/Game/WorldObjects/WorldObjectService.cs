@@ -126,6 +126,22 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
 
     //
 
+    /// <summary>Where Brio's own spawned props are, so the flat background's void keeps them.</summary>
+    public List<(nint Address, Vector3 Position)> GetSpawnedObjectSpots()
+    {
+        var spots = new List<(nint, Vector3)>();
+        for(int i = 0; i < _spawnedObjects.ActiveCount; i++)
+        {
+            var obj = _spawnedObjects.Components[i];
+            if(obj is null || !obj.IsValid)
+                continue;
+
+            var position = obj is WorldObject worldObject ? worldObject.GetTransform().Position : obj.Transform.Position;
+            spots.Add((obj.Address, position));
+        }
+        return spots;
+    }
+
     public void SpawnBgObject(string path) =>
         _framework.RunOnFrameworkThread(() => SpawnBgObjectInternal(path));
     public void SpawnProp(WeaponCreateInfo path) =>
@@ -220,7 +236,7 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                 {
                     var worldObj = SpawnBgObjectInternal(dto.Path);
                     worldObj?.SetTransform(transform);
-                    MoveToFolder(worldObj, folder);
+                    MoveToFolder(worldObj, folder, dto.IsTransformFrozen);
                 });
                 break;
             case WorldObjectType.StaticVfx:
@@ -232,7 +248,7 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                     if(dto.Color.HasValue)
                         worldObj?.VFX->Color = dto.Color.Value;
 
-                    MoveToFolder(worldObj, folder);
+                    MoveToFolder(worldObj, folder, dto.IsTransformFrozen);
                 });
                 break;
             case WorldObjectType.Furniture:
@@ -253,7 +269,7 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                         1000,
                         dontStartFor: 1);
 
-                    MoveToFolder(worldObj, folder);
+                    MoveToFolder(worldObj, folder, dto.IsTransformFrozen);
                 });
                 break;
             case WorldObjectType.Prop:
@@ -263,20 +279,25 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                 {
                     var worldObj = SpawnPropInternal(dto.PropModel.ToWeaponCreateInfo());
                     worldObj?.SetTransform(transform);
-                    MoveToFolder(worldObj, folder);
+                    MoveToFolder(worldObj, folder, dto.IsTransformFrozen);
                 });
                 break;
         }
     }
 
-    private void MoveToFolder(IWorldObject? obj, FolderEntity? folder)
+    private void MoveToFolder(IWorldObject? obj, FolderEntity? folder, bool isTransformFrozen = false)
     {
-        if(obj is null || folder is null)
+        if(obj is null)
             return;
 
         var entity = _worldObjectEntities.Components[obj.EntityIndex];
+        if(entity is null)
+            return;
 
-        if(entity is not null)
+        if(isTransformFrozen && entity.TryGetCapability<global::Brio.Capabilities.WorldObjects.WorldObjectTransformCapability>(out var objectTransform))
+            objectTransform.IsTransformFrozen = true;
+
+        if(folder is not null)
             _entityManager.MoveEntity(entity, folder);
     }
 

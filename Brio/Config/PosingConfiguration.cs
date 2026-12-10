@@ -1,4 +1,4 @@
-﻿using Brio.Game.Posing;
+using Brio.Game.Posing;
 using System.Collections.Generic;
 using System.Numerics;
 
@@ -64,6 +64,18 @@ public class PosingConfiguration
 
     public bool FreeCameraHasMovementEnabledByDefault { get; set; } = true;
     public bool IsAdvancedGizmoEnabled { get; set; } = true;
+
+    // ReShade "Vertical Previewer and Composition" compatibility.
+    // Only takes effect while the camera is in Portrait Mode.
+    // Angle/Scale/PosX/PosY must match the shader's own settings.
+    public bool VerticalPreviewCompat { get; set; } = false;
+    public int VerticalPreviewAngle { get; set; } = 2; // 0 = -90°, 1 = 0°, 2 = 90°, 3 = 180°
+    public float VerticalPreviewScale { get; set; } = 0.75f;
+    public float VerticalPreviewPosX { get; set; } = 0.5f;
+    public float VerticalPreviewPosY { get; set; } = 0.5f;
+    // How project preview pictures taken in Portrait Mode are turned upright:
+    // 0 = rotate the game picture, 1 = crop to the shader's preview area, 2 = leave as is.
+    public int VerticalPreviewThumbnailMode { get; set; } = 0;
 
     public bool UseOverlayOffset { get; set; } = true;
     public Dictionary<string, Vector3> BoneOverlayOffsets { get; set; } = [];

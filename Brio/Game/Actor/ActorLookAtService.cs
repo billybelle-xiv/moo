@@ -69,33 +69,51 @@ public unsafe class ActorLookAtService : IDisposable
 
                 if(lookAtDataHolder.TargetMode == LookAtTargetMode.Camera)
                 {
-                    var camera = _virtualCameraManager?.CurrentCamera;
+                    // The camera you're looking through (free cams included), or the
+                    // one marked "Actors face this camera".
+                    var faceTarget = _virtualCameraManager?.GetFaceTargetPosition();
 
-                    if(camera is null)
+                    if(faceTarget is not Vector3 cameraPosition)
                         return _actorLookAtLoop.Original(args);
 
                     if(lookAtDataHolder.TargetType.HasFlag(LookAtTargetType.Eyes) && lookAtDataHolder.EyesTargetLock is false)
-                        lookAt.Eyes.LookAtTarget.Position = camera.RealPosition;
+                        lookAt.Eyes.LookAtTarget.Position = cameraPosition;
                     if(lookAtDataHolder.TargetType.HasFlag(LookAtTargetType.Body) && lookAtDataHolder.BodyTargetLock is false)
-                        lookAt.Body.LookAtTarget.Position = camera.RealPosition;
+                        lookAt.Body.LookAtTarget.Position = cameraPosition;
                     if(lookAtDataHolder.TargetType.HasFlag(LookAtTargetType.Head) && lookAtDataHolder.HeadTargetLock is false)
-                        lookAt.Head.LookAtTarget.Position = camera.RealPosition;
+                        lookAt.Head.LookAtTarget.Position = cameraPosition;
                 }
                 else if(lookAtDataHolder.TargetMode == LookAtTargetMode.None)
                     return _actorLookAtLoop.Original(args);
 
                 var lookAtController = &((Character*)targetActor.Address)->LookAt.Controller;
 
-                if(lookAtDataHolder.TargetType.HasFlag(LookAtTargetType.Body))
-                    _updateLookAt(lookAtController, &lookAt.Body.LookAtTarget, 0, 0); // 0 == Body
-                if(lookAtDataHolder.TargetType.HasFlag(LookAtTargetType.Head))
-                    _updateLookAt(lookAtController, &lookAt.Head.LookAtTarget, 1, 0); // 1 == Head
-                if(lookAtDataHolder.TargetType.HasFlag(LookAtTargetType.Eyes))
-                    _updateLookAt(lookAtController, &lookAt.Eyes.LookAtTarget, 2, 0); // 2 == Eyes
+                ApplyLookAt(lookAtController, lookAtDataHolder, &lookAt);
+
+                // The game's own look-at code (run by Original) aims at the game
+                // camera, which can fight Brio's target (actors snapping back and
+                // forth, or turning back toward the default camera).
+                // Apply Brio's target again afterwards so it's the one that sticks.
+                var result = _actorLookAtLoop.Original(args);
+
+                if(lookAtDataHolder.TargetMode is LookAtTargetMode.Camera or LookAtTargetMode.Position)
+                    ApplyLookAt(lookAtController, lookAtDataHolder, &lookAt);
+
+                return result;
             }
         }
 
         return _actorLookAtLoop.Original(args);
+    }
+
+    private void ApplyLookAt(CharacterLookAtController* lookAtController, LookAtDataHolder lookAtDataHolder, LookAtSource* lookAt)
+    {
+        if(lookAtDataHolder.TargetType.HasFlag(LookAtTargetType.Body))
+            _updateLookAt(lookAtController, &lookAt->Body.LookAtTarget, 0, 0); // 0 == Body
+        if(lookAtDataHolder.TargetType.HasFlag(LookAtTargetType.Head))
+            _updateLookAt(lookAtController, &lookAt->Head.LookAtTarget, 1, 0); // 1 == Head
+        if(lookAtDataHolder.TargetType.HasFlag(LookAtTargetType.Eyes))
+            _updateLookAt(lookAtController, &lookAt->Eyes.LookAtTarget, 2, 0); // 2 == Eyes
     }
 
     public void StopLookAt(IGameObject gameobj)
@@ -131,7 +149,7 @@ public unsafe class ActorLookAtService : IDisposable
                 LookAtTarget = new LookAtTarget
                 {
                     LookMode = LookMode.Position,
-                    Position = camera.RealPosition
+                    Position = _virtualCameraManager?.GetFaceTargetPosition() ?? camera.RealPosition
                 }
             },
             Eyes = new LookAtType
@@ -139,7 +157,7 @@ public unsafe class ActorLookAtService : IDisposable
                 LookAtTarget = new LookAtTarget
                 {
                     LookMode = LookMode.Position,
-                    Position = camera.RealPosition
+                    Position = _virtualCameraManager?.GetFaceTargetPosition() ?? camera.RealPosition
                 }
             },
             Head = new LookAtType
@@ -147,7 +165,7 @@ public unsafe class ActorLookAtService : IDisposable
                 LookAtTarget = new LookAtTarget
                 {
                     LookMode = LookMode.Position,
-                    Position = camera.RealPosition
+                    Position = _virtualCameraManager?.GetFaceTargetPosition() ?? camera.RealPosition
                 }
             },
         };

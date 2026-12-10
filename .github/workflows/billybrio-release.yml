@@ -1,0 +1,149 @@
+# BillyBrio: builds the plugin on every push to main.
+# When the top version in Brio/Resources/Embedded/BillyBrio/billybrio.yaml is new,
+# it also publishes a GitHub release and updates billybrio/repo.json,
+# so Dalamud updates everyone automatically.
+name: BillyBrio Build & Release
+
+permissions:
+  contents: write
+  issues: write
+  actions: write
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+concurrency:
+  group: billybrio-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v6
+      with:
+        fetch-depth: 0
+        submodules: true
+
+    - name: Turn off the original Brio workflows (they're for Brio's own repo)
+      continue-on-error: true
+      shell: pwsh
+      run: |
+        foreach ($w in @("build.yml", "codeql.yml", "release.yml", "update-download-count.yml")) {
+          gh workflow disable $w 2>$null
+        }
+        $global:LASTEXITCODE = 0
+
+    - name: Read the BillyBrio version
+      id: ver
+      shell: pwsh
+      run: |
+        $yaml = Get-Content -Raw "Brio/Resources/Embedded/BillyBrio/billybrio.yaml"
+        $m = [regex]::Match($yaml, '(?m)^\s*-\s*version:\s*"([^"]+)"')
+        if (-not $m.Success) { throw "No version found in billybrio.yaml" }
+        $v = $m.Groups[1].Value
+        $parts = $v.Split('.')
+        while ($parts.Count -lt 4) { $parts += "0" }
+        $full = ($parts -join '.')
+        $exists = git rev-parse -q --verify "refs/tags/v$v"
+        "version=$v"     >> $env:GITHUB_OUTPUT
+        "full=$full"     >> $env:GITHUB_OUTPUT
+        "new=$(if ($exists) { 'false' } else { 'true' })" >> $env:GITHUB_OUTPUT
+        Write-Host "Version $v (assembly $full), new release: $(-not $exists)"
+        $global:LASTEXITCODE = 0
+
+    - name: Install .NET
+      uses: actions/setup-dotnet@v5
+      with:
+        dotnet-version: 10.0.x
+
+    - name: Download Dalamud
+      shell: pwsh
+      run: |
+        Invoke-WebRequest -Uri https://goatcorp.github.io/dalamud-distrib/stg/latest.zip -OutFile dalamud.zip
+        Expand-Archive -Force dalamud.zip "$env:AppData\XIVLauncher\addon\Hooks\dev"
+
+    - name: Build BillyBrio
+      shell: pwsh
+      run: dotnet build Brio/Brio.csproj -c Release /p:DebugType=None /p:DebugSymbols=false /p:Version=${{ steps.ver.outputs.full }}
+
+    - name: Zip BillyBrio
+      shell: pwsh
+      run: |
+        $out = "Brio/bin/x64/Release"
+        Get-ChildItem $out -Exclude "BillyBrio", "*.pdb" | Compress-Archive -DestinationPath BillyBrio.zip -Force
+        Get-Item BillyBrio.zip
+
+    - name: Publish the release
+      if: steps.ver.outputs.new == 'true'
+      shell: pwsh
+      run: |
+        $v = "${{ steps.ver.outputs.version }}"
+        $yaml = Get-Content -Raw "Brio/Resources/Embedded/BillyBrio/billybrio.yaml"
+        # this release's changelog lines become the release notes
+        $block = [regex]::Match($yaml, '(?ms)^\s*-\s*version:\s*"' + [regex]::Escape($v) + '".*?(?=^\s*-\s*version:|\z)').Value
+        $items = [regex]::Matches($block, '(?m)^\s{6,}-\s*"(.*)"\s*$') | ForEach-Object { "- " + $_.Groups[1].Value }
+        $notes = ($items -join "`n")
+        if (-not $notes) { $notes = "BillyBrio v$v" }
+        Set-Content notes.md $notes
+        gh release create "v$v" BillyBrio.zip --title "BillyBrio v$v" --notes-file notes.md --target $env:GITHUB_SHA
+
+    - name: Update repo.json
+      if: steps.ver.outputs.new == 'true'
+      shell: pwsh
+      run: |
+        $v    = "${{ steps.ver.outputs.version }}"
+        $full = "${{ steps.ver.outputs.full }}"
+        $repo = $env:GITHUB_REPOSITORY
+        $manifest = Get-Content -Raw "Brio/BillyBrio.json" | ConvertFrom-Json
+        $link = "https://github.com/$repo/releases/download/v$v/BillyBrio.zip"
+
+        $count = 0
+        try {
+          $releases = gh api "repos/$repo/releases?per_page=100" | ConvertFrom-Json
+          foreach ($r in $releases) { foreach ($a in $r.assets) { $count += [int]$a.download_count } }
+        } catch { }
+
+        $entry = [ordered]@{
+          Author                 = $manifest.Author
+          Name                   = $manifest.Name
+          Punchline              = $manifest.Punchline
+          Description            = $manifest.Description
+          InternalName           = $manifest.InternalName
+          AssemblyVersion        = $full
+          TestingAssemblyVersion = $full
+          RepoUrl                = "https://github.com/$repo"
+          ApplicableVersion      = "any"
+          DalamudApiLevel        = $manifest.DalamudApiLevel
+          TestingDalamudApiLevel = $manifest.DalamudApiLevel
+          DownloadCount          = $count
+          LastUpdate             = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+          DownloadLinkInstall    = $link
+          DownloadLinkTesting    = $link
+          DownloadLinkUpdate     = $link
+          IconUrl                = "https://raw.githubusercontent.com/$repo/main/Brio/images/icon.png"
+          Changelog              = (Get-Content -Raw notes.md)
+          Tags                   = $manifest.Tags
+        }
+        New-Item -ItemType Directory -Force billybrio | Out-Null
+        ConvertTo-Json -InputObject @($entry) -Depth 10 | Set-Content billybrio/repo.json
+
+        git config user.name  "BillyBrio Bot"
+        git config user.email "actions@github.com"
+        git add billybrio/repo.json
+        git commit -m "[BillyBrio CI] repo.json for v$v"
+        git pull --rebase origin main
+        git push origin HEAD:main
+
+    - name: Open an issue if something failed
+      if: failure()
+      shell: pwsh
+      run: |
+        $url = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID"
+        gh issue create --title "BillyBrio build failed" --body "The build or release didn't finish, so nothing was published (everyone keeps the last working version).`n`nLog: $url`n`nCopy the red error lines from the log and send them to Claude."

@@ -1,0 +1,100 @@
+# BillyBrio: follows Brio's releases.
+# Once a day it checks for a new Brio release. If there is one, it merges it in
+# (keeping all of BillyBrio's changes), adds a changelog entry and starts a release build.
+# If Brio changed the same lines BillyBrio changed, it stops and opens an issue instead.
+name: BillyBrio Follow Brio Updates
+
+permissions:
+  contents: write
+  issues: write
+  actions: write
+
+on:
+  schedule:
+    - cron: '17 14 * * *'   # once a day
+  workflow_dispatch:
+
+concurrency:
+  group: billybrio-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v6
+      with:
+        fetch-depth: 0
+
+    - name: Check for a new Brio release
+      id: check
+      run: |
+        latest=$(gh api repos/Etheirys/Brio/releases/latest --jq .tag_name)
+        last=$(cat billybrio/upstream.txt 2>/dev/null | tr -d '[:space:]')
+        echo "Latest Brio: $latest, BillyBrio follows: $last"
+        echo "latest=$latest" >> "$GITHUB_OUTPUT"
+        if [ "$latest" = "$last" ] || [ -z "$latest" ]; then echo "new=false" >> "$GITHUB_OUTPUT"; else echo "new=true" >> "$GITHUB_OUTPUT"; fi
+
+    - name: Merge the new Brio release
+      if: steps.check.outputs.new == 'true'
+      run: |
+        set -e
+        tag="${{ steps.check.outputs.latest }}"
+        git config user.name  "BillyBrio Bot"
+        git config user.email "actions@github.com"
+        git remote add upstream https://github.com/Etheirys/Brio.git
+        git fetch upstream --tags --force
+
+        before=$(git rev-parse HEAD)
+        if ! git merge --no-edit --no-ff "refs/tags/$tag" -m "Follow Brio $tag"; then
+          # Conflicts BillyBrio knows how to settle on its own:
+          git rm -q --ignore-unmatch Brio/Brio.json || true        # renamed to BillyBrio.json
+          git checkout --theirs -- repo.json 2>/dev/null && git add repo.json || true   # Brio's own plugin list
+          git checkout --ours -- README.md 2>/dev/null && git add README.md || true     # BillyBrio's readme
+          left=$(git diff --name-only --diff-filter=U)
+          if [ -n "$left" ]; then
+            git merge --abort
+            body=$(printf "Brio **%s** changed some of the same lines BillyBrio changed, so it couldn't be merged automatically.\n\nNothing was published; everyone keeps the last working BillyBrio.\n\nFiles that need a hand:\n\n%s\n\nSend this list to Claude to fix it." "$tag" "$(echo "$left" | sed 's/^/- /')")
+            gh issue create --title "Brio $tag needs a hand to merge" --body "$body"
+            exit 1
+          fi
+          git commit --no-edit
+        fi
+
+        # GitHub doesn't let this bot change workflow files, so keep ours as they were.
+        changed=$(git diff --name-only "$before" HEAD -- .github/workflows || true)
+        if [ -n "$changed" ]; then
+          for f in $changed; do
+            if git cat-file -e "$before:$f" 2>/dev/null; then git checkout "$before" -- "$f"; else git rm -q -- "$f"; fi
+          done
+          git commit --amend --no-edit
+        fi
+
+        # New changelog entry (bumps the last number of the version).
+        yaml=Brio/Resources/Embedded/BillyBrio/billybrio.yaml
+        cur=$(grep -m1 -oP '^\s*-\s*version:\s*"\K[^"]+' "$yaml")
+        IFS=. read -r a b c <<< "$cur"
+        next="$a.$b.$((c+1))"
+        today=$(date +"%B %-d, %Y")
+        entry=$(printf '  - version: "%s"\n    date: "%s"\n    tagline: "Caught up with Brio %s"\n    items:\n      - "BillyBrio now includes everything from the Brio %s update."\n      - "Click Original Brio changelog below to see what changed in Brio."\n' "$next" "$today" "$tag" "$tag")
+        E="$entry" awk '{print} /^changelog:/ && !done {print ENVIRON["E"]; done=1}' "$yaml" > "$yaml.new" && mv "$yaml.new" "$yaml"
+
+        echo "$tag" > billybrio/upstream.txt
+        git add "$yaml" billybrio/upstream.txt
+        git commit -m "BillyBrio v$next (follows Brio $tag)"
+        git push origin HEAD:main
+
+    - name: Start the release build
+      if: steps.check.outputs.new == 'true'
+      run: gh workflow run billybrio-release.yml --ref main
+
+    - name: Open an issue if something else failed
+      if: failure()
+      run: |
+        url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+        gh issue list --state open --search "needs a hand to merge" --json number --jq 'length' | grep -q '^0$' || exit 0
+        gh issue create --title "Following Brio's update failed" --body "Log: $url. Send the red error lines to Claude."

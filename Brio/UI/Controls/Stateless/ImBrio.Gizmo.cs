@@ -105,6 +105,13 @@ public static partial class ImBrioGizmo
 
                 Vector2 center = topPos + ((botPos - topPos) / 2);
 
+                // Vertical Previewer fix: the camera is rolled 90° in Portrait Mode,
+                // so turn this gizmo to match the upright preview you see.
+                bool portraitPreview = VerticalPreviewMapping.IsPortraitPreviewOn;
+                int portraitVertexStart = drawList.VtxBuffer.Size;
+                if(portraitPreview)
+                    mouseData.mousePos = VerticalPreviewMapping.RotateIntoGizmoSpace(mouseData.mousePos, center);
+
                 drawList.AddCircleFilled(center, radius, 0x50000000);
 
                 DrawAxis(ref drawList, ref viewMatrix, ref transformMatrix, mouseData, center, lineThickness, radius, Axis.X);
@@ -214,6 +221,9 @@ public static partial class ImBrioGizmo
 
                     drawList.AddCircle((Vector2)mouseData.closestAxisMousePos, axisHoverMouseDist, style.AxisForegroundColors[(int)closestMouseAxis]);
                 }
+
+                if(portraitPreview)
+                    VerticalPreviewMapping.RotateDrawnVertices(drawList, portraitVertexStart, center);
 
                 if(size.X != 0 & size.Y != 0)
                 {

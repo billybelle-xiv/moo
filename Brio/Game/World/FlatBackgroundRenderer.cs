@@ -1,0 +1,2644 @@
+using Dalamud.Bindings.ImGui;
+using Dalamud.Plugin;
+using Dalamud.Plugin.Services;
+using FFXIVClientStructs.FFXIV.Client.Graphics.Render;
+using System;
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text;
+using TerraFX.Interop.DirectX;
+using KernelTexture = FFXIVClientStructs.FFXIV.Client.Graphics.Kernel.Texture;
+
+namespace Brio.Game.World;
+
+/// <summary>
+/// Built-in exact flat background (no ReShade needed).
+///
+/// Every frame, while Flat Background is on, a draw step is added to Dalamud's
+/// background draw list. Dalamud runs it after the game has finished its image and
+/// before any windows are drawn. The step reads the game's depth buffer and paints
+/// every "empty background" pixel (nothing drawn there, i.e. the far clear depth)
+/// with exactly the chosen color. Characters and props are closer, so they're
+/// never touched.
+/// </summary>
+public unsafe class FlatBackgroundRenderer : IDisposable
+{
+    private const int MaxUiRects = 32;
+    private const int MaxCharRects = 32;
+    private const int MaxCapColors = 12;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Params
+    {
+        public Vector4 Color;
+        public Vector2 DepthUvScale;
+        public float Epsilon;
+        public uint Mode;            // 0 = paint, 1 = show background mask (for testing)
+        public float BeyondDistance; // > 0: also paint everything farther than this (metres)
+        public uint StencilKeepMask; // > 0: keep only pixels whose stencil has one of these bits (characters)
+        public uint HasStencil;
+        public uint HasSeeThrough;   // keep pixels where the see-through layer (hair strands...) has something
+        public Vector4 Projection;   // P[2][2], P[2][3], P[3][2], P[3][3]: turns depth into distance
+        public Vector2 DepthSize;    // allocated size of the depth texture (for reading the stencil)
+        public Vector2 SeeThroughUvScale;
+        public Vector2 ScreenSize;
+        public uint RectCount;       // game windows to leave alone
+        public uint EdgeRadius;      // blend character edges into the color over this many pixels
+        public float SeeThroughMax;  // see-through bits farther than this (metres) aren't kept
+        public uint HasScene;        // a copy of the screen is bound (for soft hair edges)
+        public uint FringeRadius;    // how far from a character to look for fine hair strands (pixels)
+        public uint KeepCharacters;  // 1 = characters are never painted, however far away
+        public fixed float Rects[MaxUiRects * 4]; // x0, y0, x1, y1 in pixels
+        public uint CharRectCount;   // where your own actors are on screen (0 = don't check)
+        public uint Pad5, Pad6, Pad7;
+        public fixed float CharRects[MaxCharRects * 4];
+        public Vector4 BgShift;      // w = 1: the game already drew the color; just nudge the background by rgb
+        public fixed float CapBack[MaxCapColors * 4]; // transparent screenshot: measured background of each shot (w = 1: known)
+        public uint CapCount;        // how many background colors the screenshot uses
+        public uint CapScale;        // 1 = full size, 2 = shrunk to half (each pixel = a 2x2 average)
+        public float CapWeight;      // 1 / frames averaged per color
+        public uint CapPhase;        // which background color is being added in (0-based)
+    }
+
+    private const string ShaderSource = @"
+cbuffer Params : register(b0)
+{
+    float4 Color;
+    float2 DepthUvScale;
+    float  Epsilon;
+    uint   Mode;
+    float  BeyondDistance;
+    uint   StencilKeepMask;
+    uint   HasStencil;
+    uint   HasSeeThrough;
+    float4 Projection;
+    float2 DepthSize;
+    float2 SeeThroughUvScale;
+    float2 ScreenSize;
+    uint   RectCount;
+    uint   EdgeRadius;
+    float  SeeThroughMax;
+    uint   HasScene;
+    uint   FringeRadius;
+    uint   KeepCharacters;
+    float4 Rects[32];
+    uint   CharRectCount;
+    uint3  Pad567;
+    float4 CharRects[32];
+    float4 BgShift;
+    float4 CapBack[12];
+    uint   CapCount;
+    uint   CapScale;
+    float  CapWeight;
+    uint   CapPhase;
+};
+
+Texture2D DepthTex : register(t0);
+Texture2D SceneTex : register(t1);
+Texture2D<uint2> StencilTex : register(t2);
+Texture2D SeeThroughTex : register(t3);
+SamplerState PointSampler : register(s0);
+
+// Depth buffer value -> distance from the camera (metres), works for any projection.
+float ViewDistance(float d)
+{
+    float denom = d * Projection.y - Projection.x;
+    if (abs(denom) < 1e-12)
+        return 1e30;
+    return abs((Projection.z - d * Projection.w) / denom);
+}
+
+// Inside the screen area of one of your own actors? (Leftover weapons and props of
+// hidden people are marked as characters too; this tells them apart.)
+bool InMyActorArea(int2 px)
+{
+    if (CharRectCount == 0)
+        return true;
+    for (uint r = 0; r < CharRectCount; r++)
+    {
+        float4 rc = CharRects[r];
+        if (px.x >= rc.x && px.y >= rc.y && px.x < rc.z && px.y < rc.w)
+            return true;
+    }
+    return false;
+}
+
+// Game windows: RectCount's low bits = how many; bit 16 set = cover them with the color
+// (Keep the game's windows visible: off) instead of keeping them.
+uint WindowCount() { return RectCount & 0xFFFF; }
+bool CoverWindows() { return (RectCount & 0x10000) != 0; }
+// Is this spot on the screen at all? (Spots past the edge can't be used as background:
+// where your character touches the edge of the picture they'd read the character itself.)
+bool OnScreen(int2 px)
+{
+    return px.x >= 0 && px.y >= 0 && px.x < (int)ScreenSize.x && px.y < (int)ScreenSize.y;
+}
+
+// (with the few pixels of frame and shadow around it)
+bool InGameWindow(int2 px)
+{
+    for (uint r = 0; r < WindowCount(); r++)
+    {
+        float4 rc = Rects[r] + float4(-10, -10, 10, 10);
+        if (px.x >= rc.x && px.y >= rc.y && px.x < rc.z && px.y < rc.w)
+            return true;
+    }
+    return false;
+}
+
+// Is a character pixel (stencil) within about 12 pixels?
+bool NearCharacter(float2 uv)
+{
+    if (HasStencil == 0 || StencilKeepMask == 0)
+        return true; // can't tell; the distance checks still apply
+    float2 texel = 1.0 / ScreenSize;
+    [loop] for (int ring = 1; ring <= 3; ring++)
+    {
+        [loop] for (int k = 0; k < 8; k++)
+        {
+            float a = k * 0.785398;
+            float2 o = float2(cos(a), sin(a)) * (ring * 4.0) * texel;
+            uint s = StencilTex.Load(int3(int2((uv + o) * DepthUvScale * DepthSize), 0)).g;
+            if ((s & StencilKeepMask) != 0)
+                return true;
+        }
+    }
+    return false;
+}
+
+// Should this screen pixel become the flat color?
+bool IsBackground(int2 px)
+{
+    float2 uv = (float2(px) + 0.5) / ScreenSize;
+    float d = DepthTex.SampleLevel(PointSampler, uv * DepthUvScale, 0).r;
+    bool empty = (d <= Epsilon) || (d >= 1.0 - Epsilon);
+    bool isFar = BeyondDistance > 0 && ViewDistance(d) > BeyondDistance;
+
+    bool background;
+    if (StencilKeepMask != 0 && HasStencil != 0)
+    {
+        // Only keep pixels the game marked as characters (and only close ones,
+        // so 'Ignore past' / the Gap still paint far-away people).
+        uint stencil = StencilTex.Load(int3(int2(uv * DepthUvScale * DepthSize), 0)).g;
+        bool character = (stencil & StencilKeepMask) != 0 && InMyActorArea(px);
+        background = !character || (isFar && KeepCharacters == 0);
+    }
+    else
+    {
+        background = empty || isFar;
+    }
+
+    // See-through things (fine hair strands, lace) don't mark the depth or stencil,
+    // but the game draws them into their own layer (their position from the camera).
+    // Keep one only if it really sits in front of what's behind it, within your
+    // characters' distance, and right next to a character.
+    if (background && HasSeeThrough != 0 && SeeThroughMax > 0)
+    {
+        float4 st = SeeThroughTex.SampleLevel(PointSampler, uv * SeeThroughUvScale, 0);
+        float sd = length(st.xyz);
+        float opaque = empty ? 1e30 : ViewDistance(d);
+        if (sd > 0.05 && sd <= SeeThroughMax && sd < opaque - 0.02 && NearCharacter(uv))
+            background = false;
+    }
+
+    return background;
+}
+
+// A close character pixel (not a far-away one that 'Ignore past' paints).
+bool IsCloseCharacter(int2 px)
+{
+    float2 uv = (float2(px) + 0.5) / ScreenSize;
+    uint stencil = StencilTex.Load(int3(int2(uv * DepthUvScale * DepthSize), 0)).g;
+    if ((stencil & StencilKeepMask) == 0 || !InMyActorArea(px))
+        return false;
+    if (BeyondDistance <= 0 || KeepCharacters != 0)
+        return true;
+    float d = DepthTex.SampleLevel(PointSampler, uv * DepthUvScale, 0).r;
+    return ViewDistance(d) <= BeyondDistance;
+}
+
+float3 SceneAt(int2 px)
+{
+    return SceneTex.Load(int3(clamp(px, int2(0, 0), int2(ScreenSize) - 1), 0)).rgb;
+}
+
+// Fine hair strands aren't marked as character, so they'd be painted over.
+// Near a character, work out how much of this pixel is strand and how much is
+// the old background (from nearby hair and nearby background), then swap only
+// the background part for the new color.
+float3 ReplaceBackground(int2 px)
+{
+    if (HasScene == 0 || StencilKeepMask == 0 || HasStencil == 0 || FringeRadius == 0)
+        return Color.rgb;
+
+    static const float2 dirs[8] = {
+        float2(1, 0), float2(-1, 0), float2(0, 1), float2(0, -1),
+        float2(0.7071, 0.7071), float2(-0.7071, 0.7071), float2(0.7071, -0.7071), float2(-0.7071, -0.7071) };
+
+    int reach = (int)FringeRadius;
+
+    // Quick check first: no character nearby means plain color (most of the screen).
+    bool nearChar = false;
+    [loop] for (int c = 0; c < 8 && !nearChar; c++)
+    {
+        nearChar = IsCloseCharacter(px + int2(round(dirs[c] * reach)))
+            || IsCloseCharacter(px + int2(round(dirs[c] * (reach * 0.66))))
+            || IsCloseCharacter(px + int2(round(dirs[c] * (reach * 0.33))));
+    }
+    if (!nearChar)
+        return Color.rgb;
+
+    float3 hairSum = 0; float hairCount = 0;
+    float3 backSum = 0; float backCount = 0;
+
+    [loop] for (int k = 0; k < 8; k++)
+    {
+        bool hit = false;
+        [loop] for (int r = 2; r <= reach; r += 4)
+        {
+            int2 q = px + int2(round(dirs[k] * r));
+            if (IsCloseCharacter(q))
+            {
+                hairSum += SceneAt(q);
+                hairCount += 1;
+                hit = true;
+                break;
+            }
+        }
+        if (!hit)
+        {
+            int2 q = px + int2(round(dirs[k] * (reach + 4)));
+            if (!IsCloseCharacter(q))
+            {
+                backSum += SceneAt(q);
+                backCount += 1;
+            }
+        }
+    }
+
+    if (hairCount == 0 || backCount == 0)
+        return Color.rgb;
+
+    float3 hair = hairSum / hairCount;
+    float3 back = backSum / backCount;
+    float3 here = SceneAt(px);
+
+    // Only rescue strands where the game drew (nearly) your color behind them. If real
+    // scenery is still behind this spot (ground, buildings), just paint it, so the
+    // scenery can't show through as a ring around you.
+    if (length(back - Color.rgb) > 0.08 || length(here - Color.rgb) > length(hair - Color.rgb) + 0.15)
+        return Color.rgb;
+
+    float3 span = hair - back;
+    float amount = saturate(dot(here - back, span) / max(dot(span, span), 0.0004));
+
+    return saturate(here + (Color.rgb - back) * (1.0 - amount));
+}
+
+// With the color painted inside the game's drawing: near your characters keep the game's
+// own picture (hair was blended against the color by the game), only nudged by the small
+// local difference; everywhere else it's just the color (so birds, fog patterns and
+// anything drawn later are covered).
+// The most typical of up to 8 samples (the one closest to all the others), averaged with
+// the samples that agree with it. A stray strand or a stale sample can't throw it off.
+float3 RobustMean(float3 v[8], bool ok[8], float3 fallback)
+{
+    float best = 1e30; int bi = -1;
+    [unroll] for (int i = 0; i < 8; i++)
+    {
+        if (!ok[i]) continue;
+        float sum = 0;
+        [unroll] for (int j = 0; j < 8; j++)
+            if (ok[j]) sum += length(v[i] - v[j]);
+        if (sum < best) { best = sum; bi = i; }
+    }
+    if (bi < 0)
+        return fallback;
+    float3 med = v[bi];
+    float3 acc = 0; float n = 0;
+    [unroll] for (int k = 0; k < 8; k++)
+    {
+        float3 dk = abs(v[k] - med);
+        if (ok[k] && max(dk.r, max(dk.g, dk.b)) < 0.02) { acc += v[k]; n += 1; }
+    }
+    // Too few samples agreeing (e.g. a narrow gap between an arm and the body, where most
+    // samples land on clothes or strands): trust the measured background instead.
+    return n >= 3 ? acc / n : fallback;
+}
+
+// The game draws a faint brighten-whatever-is-behind layer around hair strands. Over a
+// real sky it's invisible; over a flat color it shows as light scratches. It's easy to spot:
+// the pixel is just the background made brighter (same color, scaled up). Pure colors hide it
+// because their channels are already 0 or full.
+bool IsBrightenedBackground(float3 here, float3 back)
+{
+    float3 w = float3(here.r < 0.995 ? 1 : 0, here.g < 0.995 ? 1 : 0, here.b < 0.995 ? 1 : 0);
+    float bb = dot(w * back, back);
+    if (bb < 0.0004)
+        return false;
+    float k = dot(w * here, back) / bb;
+    if (k <= 1.004)
+        return false;
+    float3 diff = abs(here - saturate(back * k));
+    return max(diff.r, max(diff.g, diff.b)) < 0.018;
+}
+
+float3 InjectedBackground(int2 px)
+{
+    static const float2 dirs[8] = {
+        float2(1, 0), float2(-1, 0), float2(0, 1), float2(0, -1),
+        float2(0.7071, 0.7071), float2(-0.7071, 0.7071), float2(0.7071, -0.7071), float2(-0.7071, -0.7071) };
+
+    if (HasScene == 0 || StencilKeepMask == 0 || HasStencil == 0)
+        return Color.rgb;
+
+    int reach = max((int)FringeRadius, 8);
+    bool nearChar = false;
+    [loop] for (int c = 0; c < 8 && !nearChar; c++)
+    {
+        nearChar = IsCloseCharacter(px + int2(round(dirs[c] * reach)))
+            || IsCloseCharacter(px + int2(round(dirs[c] * (reach * 0.66))))
+            || IsCloseCharacter(px + int2(round(dirs[c] * (reach * 0.33))))
+            || IsCloseCharacter(px + int2(round(dirs[c] * 3)));
+    }
+    // Long flyaway strands can reach far from the solid hair: inside your actors' area,
+    // anything the game drew over the color is kept wherever it is.
+    if (!nearChar && (!InMyActorArea(px) || InGameWindow(px)))
+        return Color.rgb;
+
+    // The background the game drew around here (just outside the hair).
+    float3 globalBack = Color.rgb - BgShift.rgb; // what the game measured for the background
+    float3 v[8]; bool ok[8];
+    [unroll] for (int k = 0; k < 8; k++)
+    {
+        int2 q = px + int2(round(dirs[k] * (reach + 6)));
+        ok[k] = OnScreen(q) && !IsCloseCharacter(q) && !InGameWindow(q);
+        v[k] = ok[k] ? SceneAt(q) : 0;
+    }
+    float3 back = RobustMean(v, ok, globalBack);
+    float3 here = SceneAt(px);
+
+    if (IsBrightenedBackground(here, back))
+        return Color.rgb;
+
+    if (!nearChar)
+    {
+        // Far from the solid hair: only keep it if something was really drawn here.
+        float3 dh = abs(here - back);
+        if (max(dh.r, max(dh.g, dh.b)) < 0.012)
+            return Color.rgb;
+    }
+    return saturate(here + (Color.rgb - back));
+}
+
+// Transparent screenshot pictures:
+Texture2D CapAvg : register(t5);       // this color's averaged frames
+Texture2D CapSumA : register(t6);      // running: mean of picture (rgb), mean of picture.background (a)
+Texture2D CapSumB : register(t7);      // running: mean of background (rgb), mean of background.background (a)
+Texture2D CapBright : register(t8);    // running: share of colors where the pixel was just brightened background
+
+// Is this pixel part of your scene (characters, or with props spawned, anything close)?
+bool IsSubject(int2 px)
+{
+    if (StencilKeepMask != 0 && HasStencil != 0)
+        return IsCloseCharacter(px);
+    return !IsBackground(px);
+}
+
+// (screenshot pictures may be half size: px is in their own pixels)
+float3 CapAt(Texture2D tex, int2 px)
+{
+    int2 size = int2(ScreenSize) / max((int)CapScale, 1);
+    return tex.Load(int3(clamp(px, int2(0, 0), size - 1), 0)).rgb;
+}
+
+struct VSOut { float4 pos : SV_Position; float2 uv : TEXCOORD0; };
+
+// Transparent screenshot, step 1 (once per background color): finds the background right
+// around each pixel in this color's averaged picture and adds everything the final step
+// needs into running averages. Doing it one color at a time keeps memory use small.
+struct PhaseOut
+{
+    float4 a : SV_Target0;
+    float4 b : SV_Target1;
+    float  c : SV_Target2;
+};
+
+PhaseOut PSPhase(VSOut i)
+{
+    static const float2 dirs[8] = {
+        float2(1, 0), float2(-1, 0), float2(0, 1), float2(0, -1),
+        float2(0.7071, 0.7071), float2(-0.7071, 0.7071), float2(0.7071, -0.7071), float2(-0.7071, -0.7071) };
+
+    int S = max((int)CapScale, 1);
+    int2 outPx = int2(i.pos.xy);
+    int2 px = outPx * S + S / 2;
+    int reach = max((int)FringeRadius, 8);
+    float w = 1.0 / max(CapCount, 1);
+
+    bool ok[8]; float3 v[8];
+    [unroll] for (int s = 0; s < 8; s++)
+    {
+        int2 qf = px + int2(round(dirs[s] * (reach + 6)));
+        ok[s] = OnScreen(qf) && !IsSubject(qf) && !InGameWindow(qf);
+        v[s] = ok[s] ? CapAt(CapAvg, qf / S) : 0;
+    }
+
+    float3 I = CapAt(CapAvg, outPx);
+    float4 known = CapBack[min(CapPhase, 11)];
+    float3 B = RobustMean(v, ok, known.w > 0 ? known.rgb : I);
+
+    PhaseOut o;
+    o.a = float4(I, dot(I, B)) * w;
+    o.b = float4(B, dot(B, B)) * w;
+    o.c = IsBrightenedBackground(I, B) ? w : 0;
+    return o;
+}
+
+// Transparent screenshot, step 2: the best fit over all the background colors. Anything
+// solid looks the same over every color; a see-through strand changes exactly as much as
+// it lets the background through, which gives its true transparency and its own color.
+float4 PSMatte(VSOut i) : SV_Target
+{
+    static const float2 dirs[8] = {
+        float2(1, 0), float2(-1, 0), float2(0, 1), float2(0, -1),
+        float2(0.7071, 0.7071), float2(-0.7071, 0.7071), float2(0.7071, -0.7071), float2(-0.7071, -0.7071) };
+
+    int S = max((int)CapScale, 1);
+    int2 outPx = int2(i.pos.xy);
+    int2 px = outPx * S + S / 2;
+    int reach = max((int)FringeRadius, 8);
+
+    bool subject = IsSubject(px);
+    bool nearSubject = subject;
+    [loop] for (int c = 0; c < 8 && !nearSubject; c++)
+    {
+        nearSubject = IsSubject(px + int2(round(dirs[c] * reach)))
+            || IsSubject(px + int2(round(dirs[c] * (reach * 0.66))))
+            || IsSubject(px + int2(round(dirs[c] * (reach * 0.33))))
+            || IsSubject(px + int2(round(dirs[c] * 3)));
+    }
+    if (!nearSubject && (!InMyActorArea(px) || InGameWindow(px)))
+        return float4(0, 0, 0, 0);
+
+    float4 A = CapSumA.Load(int3(outPx, 0));
+    float4 Bs = CapSumB.Load(int3(outPx, 0));
+    float bright = CapBright.Load(int3(outPx, 0)).r;
+
+    float3 meanI = A.rgb, meanB = Bs.rgb;
+    float den = Bs.a - dot(meanB, meanB);   // how much the background changed between colors
+    float num = A.a - dot(meanI, meanB);    // how much of that showed through here
+    if (den < 0.0004)
+        return subject ? float4(saturate(meanI), 1) : float4(0, 0, 0, 0);
+
+    // The game's faint brightening layer around strands: not part of your character.
+    if (!subject && bright > 0.999)
+        return float4(0, 0, 0, 0);
+
+    float showThrough = saturate(num / den);
+    float alpha = 1.0 - showThrough;
+    if (alpha < 0.004)
+        return float4(0, 0, 0, 0);
+
+    float3 color = saturate((meanI - meanB * showThrough) / alpha);
+    return float4(color, alpha);
+}
+
+// Normal screenshot: the averaged picture, fully solid.
+float4 PSOpaque(VSOut i) : SV_Target
+{
+    return float4(saturate(CapAt(CapAvg, int2(i.pos.xy))), 1);
+}
+
+// Transparent screenshot, waiting for things to settle: a small fingerprint of the whole
+// screen (corners included). When it stops changing, ReShade and the game have caught up.
+float4 PSFingerprint(VSOut i) : SV_Target
+{
+    int2 cell = int2(i.pos.xy);
+    float2 cellSize = ScreenSize / float2(64, 36);
+    float3 sum = 0;
+    [unroll] for (int y = 0; y < 4; y++)
+        [unroll] for (int x = 0; x < 4; x++)
+        {
+            int2 p = int2((float2(cell) + (float2(x, y) + 0.5) / 4.0) * cellSize);
+            sum += SceneTex.Load(int3(clamp(p, int2(0, 0), int2(ScreenSize) - 1), 0)).rgb;
+        }
+    return float4(sum / 16.0, 1);
+}
+
+// When shrinking, each screenshot pixel is the average of a 2x2 block (supersampling).
+float4 PSAccum(VSOut i) : SV_Target
+{
+    int S = max((int)CapScale, 1);
+    int2 o = int2(i.pos.xy) * S;
+    float3 sum = 0;
+    [loop] for (int y = 0; y < S; y++)
+        [loop] for (int x = 0; x < S; x++)
+            sum += SceneTex.Load(int3(o + int2(x, y), 0)).rgb;
+    return float4(sum / (S * S) * CapWeight, 0);
+}
+
+// Measures what color the game itself is drawing as the background right now
+// (pure background spots well away from characters and game windows), so BillyBrio
+// can tune the game's fog until it draws exactly your color. Then the game blends
+// hair against the right color itself, which is the only way to get it perfect.
+float4 PSMeasure(VSOut i) : SV_Target
+{
+    static const float2 dirs[8] = {
+        float2(1, 0), float2(-1, 0), float2(0, 1), float2(0, -1),
+        float2(0.7071, 0.7071), float2(-0.7071, 0.7071), float2(0.7071, -0.7071), float2(-0.7071, -0.7071) };
+
+    float3 sum = 0;
+    float count = 0;
+    [loop] for (int gy = 0; gy < 24; gy++)
+    {
+        [loop] for (int gx = 0; gx < 24; gx++)
+        {
+            int2 px = int2((gx + 0.5) / 24.0 * ScreenSize.x, (gy + 0.5) / 24.0 * ScreenSize.y);
+            if (!IsBackground(px))
+                continue;
+
+            bool skip = false;
+            for (uint r = 0; r < WindowCount() && !skip; r++)
+            {
+                float4 rc = Rects[r];
+                skip = px.x >= rc.x - 8 && px.y >= rc.y - 8 && px.x < rc.z + 8 && px.y < rc.w + 8;
+            }
+            [loop] for (int k = 0; k < 8 && !skip; k++)
+                skip = IsCloseCharacter(px + int2(round(dirs[k] * 48)));
+            if (skip)
+                continue;
+
+            sum += SceneAt(px);
+            count += 1;
+        }
+    }
+    return float4(count > 0 ? sum / count : float3(0, 0, 0), count);
+}
+
+VSOut VSMain(uint id : SV_VertexID)
+{
+    VSOut o;
+    float2 uv = float2((id << 1) & 2, id & 2);
+    o.uv = uv;
+    o.pos = float4(uv * float2(2, -2) + float2(-1, 1), 0, 1);
+    return o;
+}
+
+float4 PSMain(VSOut i) : SV_Target
+{
+    int2 px = int2(i.pos.xy);
+
+    // The game's own windows (GPose settings etc.) are already in the image. Inside a
+    // window's box, keep what's window and paint what's just background showing through
+    // (shadows, see-through margins), by comparing with the background right outside it.
+    for (uint r = 0; r < WindowCount(); r++)
+    {
+        // Covering: include the window's frame and shadow too.
+        float4 rc = Rects[r] + (CoverWindows() ? float4(-10, -10, 10, 10) : float4(0, 0, 0, 0));
+        if (px.x >= rc.x && px.y >= rc.y && px.x < rc.z && px.y < rc.w)
+        {
+            if (HasScene == 0)
+                discard;
+
+            // Covering the windows: only your characters (seen through the window) stay.
+            if (CoverWindows())
+            {
+                if (IsCloseCharacter(px))
+                    discard;
+                return float4(Color.rgb, 1);
+            }
+
+            // With the color painted inside the game, the window was drawn on top of the
+            // right picture already (your character or the color): keep it exactly.
+            if (BgShift.w > 0)
+                discard;
+
+            // The nearest edge, and a pixel just outside it.
+            float dl = px.x - rc.x, dr = rc.z - 1 - px.x, dt = px.y - rc.y, db = rc.w - 1 - px.y;
+            float m = min(min(dl, dr), min(dt, db));
+            int2 outside = px;
+            if (m == dl) outside.x = (int)rc.x - 3;
+            else if (m == dr) outside.x = (int)rc.z + 2;
+            else if (m == dt) outside.y = (int)rc.y - 3;
+            else outside.y = (int)rc.w + 2;
+
+            float3 here = SceneAt(px);
+            // With the color painted inside the game, the window was drawn over the color
+            // already: compare with the measured background instead of a pixel outside
+            // (which can be another window or HUD and made colored triangles).
+            float3 back = BgShift.w > 0 ? Color.rgb - BgShift.rgb : SceneAt(outside);
+            float a = saturate(length(here - back) / 0.2);
+            if (a >= 0.999)
+                discard;
+            return float4(saturate(here + (Color.rgb - back) * (1.0 - a)), 1);
+        }
+    }
+
+    bool background = IsBackground(px);
+
+    if (Mode == 1)
+        return background ? float4(1, 0, 1, 1) : float4(1, 1, 1, 1);
+
+    if (background)
+    {
+        // The game already drew your color behind everything (and blended hair against it):
+        // keep its picture, only correcting the tiny leftover difference.
+        if (BgShift.w > 0)
+        {
+            // A character-marked bit outside your actors (a stray weapon or prop): paint it.
+            if (StencilKeepMask != 0 && HasStencil != 0)
+            {
+                float2 suv = (float2(px) + 0.5) / ScreenSize;
+                uint st = StencilTex.Load(int3(int2(suv * DepthUvScale * DepthSize), 0)).g;
+                if ((st & StencilKeepMask) != 0)
+                    return float4(Color.rgb, 1);
+            }
+            return float4(InjectedBackground(px), 1);
+        }
+        return float4(ReplaceBackground(px), 1);
+    }
+
+    // Character edges: the game blended them with whatever was behind (a bright city
+    // makes a white outline). Blend them with the new color instead, by how much
+    // of their neighbourhood is background.
+    int radius = (int)EdgeRadius;
+    if (radius <= 0)
+        discard;
+
+    float covered = 0, total = 0;
+    [loop] for (int y = -radius; y <= radius; y++)
+    {
+        [loop] for (int x = -radius; x <= radius; x++)
+        {
+            if (x == 0 && y == 0) continue;
+            float w = 1.0 / (1.0 + x * x + y * y);
+            total += w;
+            if (IsBackground(px + int2(x, y)))
+                covered += w;
+        }
+    }
+
+    float f = covered / max(total, 1e-6);
+    if (f <= 0.001)
+        discard;
+
+    // Output alpha = how much color to mix in (alpha blending is on).
+    return float4(Color.rgb, saturate(f * 1.25));
+}";
+
+    // Depth-like textures in the game's RenderTargetManager, tried in this order.
+    public static readonly (string Name, int Offset)[] DepthSources =
+    [
+        ("DepthStencil", 0x70),
+        ("Depth copy A", 0x80),
+        ("Depth copy B", 0x88),
+        ("Depth copy C", 0x90),
+        ("Depth copy D", 0xE8),
+    ];
+
+    private readonly IDalamudPluginInterface _pluginInterface;
+    private readonly IGameGui _gameGui;
+
+    private ID3D11Device* _device;
+    private ID3D11DeviceContext* _context;
+    private ID3D11VertexShader* _vs;
+    private ID3D11PixelShader* _ps;
+    private ID3D11Buffer* _cb;
+    private ID3D11SamplerState* _sampler;
+    private ID3D11RasterizerState* _rasterizer;
+    private ID3D11BlendState* _blend;
+    private ID3D11PixelShader* _psMeasure;
+    private ID3D11Texture2D* _measureTex;
+    private ID3D11RenderTargetView* _measureRtv;
+    private ID3D11Texture2D* _measureStaging0;
+    private ID3D11Texture2D* _measureStaging1;
+    private int _measureFrame;
+    private ID3D11Texture2D* _sceneCopy;
+    private ID3D11ShaderResourceView* _sceneCopySrv;
+    private uint _sceneW, _sceneH;
+    private int _sceneFormat;
+    private bool _initFailed;
+    private bool _hasLoggedDepth;
+
+    public static FlatBackgroundRenderer? Instance { get; private set; }
+
+    // Read by the draw callback (render thread = the thread that runs Draw).
+    public static Vector3 PaintColor;
+    public static int DebugView;          // 0 off, 1 background mask (for testing only)
+    public static int DepthSourceIndex;
+    public static float Epsilon = 0.000001f;
+    public static float BeyondDistance;   // 0 = only empty background
+    public static uint StencilKeepMask;   // keep only pixels with these stencil bits (0 = off)
+    public static bool KeepSeeThrough = true;
+    public static int EdgeRadius = 0;    // off: the game already blended edges against (nearly) this color
+    public static int FringeRadius = 56;
+
+    // What the game is drawing as background (measured on the GPU, read back a frame later).
+    public static Vector3 MeasuredBackground;
+    public static float MeasuredCount;
+    public static int MeasuredVersion;
+    public static bool KeepCharacters = true;  // look this far (pixels) around characters for fine hair
+    public static float SeeThroughMax;    // your characters' distance (+ Gap)
+
+    // Where your own actors are on screen this frame (x0, y0, x1, y1 in pixels).
+    private readonly float[] _charRects = new float[MaxCharRects * 4];
+    private int _charRectCount;
+
+    // Game windows to leave alone this frame (x0, y0, x1, y1 in pixels).
+    private readonly float[] _uiRects = new float[MaxUiRects * 4];
+    private int _uiRectCount;
+    public static bool IsGameUiHidden => Instance?._gameGui.GameUiHidden ?? false;
+
+    // The game's layer for see-through things (RenderTargetManager +0x118).
+    private const int SeeThroughOffset = 0x118;
+
+    private ID3D11ShaderResourceView* _stencilSrv;
+    private nint _stencilResource;
+    public string StencilInfo { get; private set; } = "unknown";
+
+    public string Status { get; private set; } = "Not started.";
+    public bool Failed => _initFailed;
+
+    public FlatBackgroundRenderer(IDalamudPluginInterface pluginInterface, IGameGui gameGui)
+    {
+        Instance = this;
+        _pluginInterface = pluginInterface;
+        _gameGui = gameGui;
+        _pluginInterface.UiBuilder.Draw += OnDraw;
+    }
+
+    // ---------- Per frame ----------
+
+    private bool _captureOnly;
+
+    private void OnDraw()
+    {
+        var flat = FlatBackgroundService.Instance;
+        var injector = BackgroundInjector.Instance;
+        _captureOnly = false;
+        if(flat is null || !flat.IsActive || !flat.Settings.ExactColor || _initFailed)
+        {
+            if(injector is not null)
+                injector.Enabled = false;
+
+            // A normal screenshot works without the BillyDrop: just run the capture steps.
+            if(IsCapturing && s_normalShot && !_initFailed && (_device != null || Initialize()))
+            {
+                _captureOnly = true;
+                _charRectCount = 0;
+                _uiRectCount = 0;
+                _uiDisplay = ImGui.GetIO().DisplaySize;
+                DrawCaptureProgressBar();
+                var dlist = ImGui.GetBackgroundDrawList();
+                delegate* unmanaged<nint, nint, void> cbk = &DrawCallback;
+                ImGui.AddCallback(dlist, (delegate*<ImDrawListPtr, ImDrawCmdPtr, void>)(nint)cbk, null);
+                ImGui.AddCallback(dlist, ImDrawCallbackEnum.ResetRenderState);
+            }
+            return;
+        }
+
+        if(_device == null && !Initialize())
+            return;
+
+        PaintColor = flat.Settings.Color;
+        StencilKeepMask = (uint)Math.Clamp(flat.EffectiveStencilKeepMask, 0, 255);
+        KeepGameWindows = flat.Settings.KeepGameWindows;
+        KeepCharacters = flat.Settings.KeepMyStuffAnyDistance;
+        KeepSeeThrough = false; // the game's see-through layer isn't hair-only; it left a band around characters
+        CollectGameWindows();
+        CollectMyActors(flat);
+        _uiDisplay = ImGui.GetIO().DisplaySize;
+        DrawCaptureProgressBar();
+        BeyondDistance = flat.Settings.PaintBehindCharacters ? flat.CurrentDistance : 0f;
+        SeeThroughMax = flat.CurrentDistance;
+
+        // Paint inside the game's drawing too (so hair is blended against the color by the game).
+        if(injector is not null && UseInGamePainting && injector.EnsureReady())
+        {
+            injector.MainPicture = BackgroundInjector.FindMainPicture();
+            injector.StencilMode = StencilKeepMask != 0;
+            // Just behind your farthest character (the same distance the background fits to).
+            injector.DepthValue = DepthForDistance(BeyondDistance > 0 ? BeyondDistance : flat.CurrentDistance);
+            injector.LinearColor = CaptureOverrideLinear ?? TunedInjectColor(PaintColor);
+            injector.Enabled = injector.MainPicture != 0;
+        }
+        else if(injector is not null)
+        {
+            injector.Enabled = false;
+        }
+
+        var drawList = ImGui.GetBackgroundDrawList();
+        delegate* unmanaged<nint, nint, void> callback = &DrawCallback;
+        ImGui.AddCallback(drawList, (delegate*<ImDrawListPtr, ImDrawCmdPtr, void>)(nint)callback, null);
+        ImGui.AddCallback(drawList, ImDrawCallbackEnum.ResetRenderState);
+    }
+
+    /// <summary>
+    /// A thin progress bar across the top of the screen while a screenshot is being taken.
+    /// Sized from the window (not the game's picture), so it looks the same when Custom
+    /// Resolution changes the picture size. It's drawn after the shot is taken from the
+    /// screen, so it never shows up in the screenshot.
+    /// </summary>
+    private static void DrawCaptureProgressBar()
+    {
+        if(!IsCapturing)
+            return;
+        var vp = ImGui.GetMainViewport();
+        var dl = ImGui.GetForegroundDrawList(vp);
+        // Custom Resolution makes the window's pixels bigger or smaller; size everything by
+        // how much it changed since the shot started, so it looks the same on your monitor.
+        float zoom = s_baseDisplayH > 0 ? vp.Size.Y / s_baseDisplayH : 1f;
+        float scale = Math.Max(0.5f, (s_baseDisplayH > 0 ? s_baseDisplayH : vp.Size.Y) / 1440f) * zoom;
+        float fontSize = ImGui.GetFontSize() * zoom;
+        float h = 6f * scale;
+        var p0 = vp.Pos;
+        var p1 = new Vector2(vp.Pos.X + vp.Size.X, vp.Pos.Y + h);
+        dl.AddRectFilled(p0, p1, ImGui.GetColorU32(new Vector4(0f, 0f, 0f, 0.55f)));
+        float f = Math.Clamp(CaptureProgress, 0f, 1f);
+        dl.AddRectFilled(p0, new Vector2(vp.Pos.X + vp.Size.X * f, vp.Pos.Y + h), ImGui.GetColorU32(new Vector4(1f, 0.55f, 0.75f, 0.95f)));
+        var label = $"BillyBrio screenshot: {CaptureStage}... {(int)(f * 100)}%";
+        var size = ImGui.CalcTextSize(label) * zoom;
+        var tp = new Vector2(vp.Pos.X + (vp.Size.X - size.X) / 2f, vp.Pos.Y + h + 4f * scale);
+        dl.AddRectFilled(tp - new Vector2(8, 3) * zoom, tp + size + new Vector2(8, 3) * zoom, ImGui.GetColorU32(new Vector4(0f, 0f, 0f, 0.55f)), 6f * zoom);
+        dl.AddText(ImGui.GetFont(), fontSize, tp, ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 1f)), label);
+    }
+
+    public static bool KeepGameWindows = true;
+    public static bool UseInGamePainting = true;
+
+    // ---------- Transparent screenshot ----------
+    public static bool CaptureRequested;
+    private static int s_captureWait;
+    private static bool? s_restoreEnabled;
+    private static bool? s_restoreExact;
+
+    public static bool IsCapturing => CaptureRequested || CaptureOverrideLinear.HasValue;
+
+    public static string DefaultPngFolder =>
+        System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "BillyBrio");
+
+    /// <summary>Where transparent screenshots go (Settings or the BillyDrop panel; default Pictures\BillyBrio).</summary>
+    public static string TransparentPngFolder
+    {
+        get
+        {
+            var chosen = global::Brio.Config.ConfigurationService.Instance?.Configuration.Interface.TransparentPngFolder;
+            return string.IsNullOrWhiteSpace(chosen) ? DefaultPngFolder : chosen;
+        }
+    }
+
+    /// <summary>Opens a folder picker for where transparent screenshots are saved.</summary>
+    public static void ChoosePngFolder()
+    {
+        global::Brio.UI.UIManager.Instance.FileDialogManager.OpenFolderDialog(
+            "Save screenshots in...",
+            (success, path) =>
+            {
+                if(!success || string.IsNullOrWhiteSpace(path))
+                    return;
+                var config = global::Brio.Config.ConfigurationService.Instance;
+                config.Configuration.Interface.TransparentPngFolder = path;
+                config.ApplyChange();
+            },
+            TransparentPngFolder,
+            true);
+    }
+
+    public static void ResetPngFolder()
+    {
+        var config = global::Brio.Config.ConfigurationService.Instance;
+        config.Configuration.Interface.TransparentPngFolder = string.Empty;
+        config.ApplyChange();
+    }
+
+    /// <summary>A small clickable link that opens the plugin installer on Custom Resolution.</summary>
+    public static void DrawGetCustomResolutionButton(string id, string label = "Get Custom Resolution")
+    {
+        if(ImGui.SmallButton($"{label}###{id}"))
+            CustomResolutionLink.OpenInstaller();
+        if(ImGui.IsItemHovered())
+            ImGui.SetTooltip("Optional, free plugin by 0x0ade (official plugin list, no custom repo needed).\nBillyBrio uses it to render transparent PNGs at double size for super smooth edges.\nClick to open the plugin installer.");
+    }
+
+    /// <summary>The "where PNGs go" controls, shared by the BillyDrop panel and the PNG button's right-click.</summary>
+    public static void DrawPngFolderControls()
+    {
+        var modeCfg = global::Brio.Config.ConfigurationService.Instance;
+        if(modeCfg is not null)
+        {
+            int mode = Math.Clamp(modeCfg.Configuration.Interface.ScreenshotMode, 0, 1);
+            if(ImGui.RadioButton("Transparent background###billydrop_mode0", mode == 0))
+            {
+                modeCfg.Configuration.Interface.ScreenshotMode = 0;
+                modeCfg.ApplyChange();
+            }
+            if(ImGui.IsItemHovered())
+                ImGui.SetTooltip("Your characters and props with no background at all, ready for Photoshop.");
+            ImGui.SameLine();
+            if(ImGui.RadioButton("Normal screenshot###billydrop_mode1", mode == 1))
+            {
+                modeCfg.Configuration.Interface.ScreenshotMode = 1;
+                modeCfg.ApplyChange();
+            }
+            if(ImGui.IsItemHovered())
+                ImGui.SetTooltip("Exactly what's on screen (BillyDrop or the world, ReShade included), with the same\nsize, double size, freezing and waiting for ReShade. Many frames averaged, so it's extra clean.");
+            ImGui.Spacing();
+        }
+
+        ImGui.TextDisabled("Screenshots are saved in:");
+        ImGui.TextWrapped(TransparentPngFolder);
+        if(ImGui.Button("Change folder...###billydrop_pngfolder"))
+            ChoosePngFolder();
+        ImGui.SameLine();
+        if(ImGui.Button("Open folder###billydrop_pngopen"))
+        {
+            try
+            {
+                System.IO.Directory.CreateDirectory(TransparentPngFolder);
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo { FileName = TransparentPngFolder, UseShellExecute = true });
+            }
+            catch { }
+        }
+        var chosen = global::Brio.Config.ConfigurationService.Instance?.Configuration.Interface.TransparentPngFolder;
+        if(!string.IsNullOrWhiteSpace(chosen))
+        {
+            ImGui.SameLine();
+            if(ImGui.Button("Reset###billydrop_pngreset"))
+                ResetPngFolder();
+        }
+
+        var cfg = global::Brio.Config.ConfigurationService.Instance;
+        if(cfg is not null)
+        {
+            ImGui.Spacing();
+            int choice = Math.Clamp(cfg.Configuration.Interface.TransparentPngResolution, 0, PngResolutionNames.Length - 1);
+            bool hasCres = CustomResolutionLink.IsInstalled;
+            ImGui.SetNextItemWidth(200 * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale);
+            if(ImGui.Combo("PNG size###billydrop_pngres", ref choice, PngResolutionNames))
+            {
+                cfg.Configuration.Interface.TransparentPngResolution = choice;
+                cfg.ApplyChange();
+            }
+            if(ImGui.IsItemHovered())
+                ImGui.SetTooltip("The size of the saved screenshot. With Custom Resolution, BillyBrio switches the game to this size\n(or double, see below) just for the shot, waits for ReShade to catch up, then switches back.");
+
+            if(choice > 0 && hasCres)
+            {
+                bool dbl = cfg.Configuration.Interface.SupersampleTransparentPngs;
+                if(ImGui.Checkbox("Render at double size (smoothest, needs a strong PC)###billydrop_pngdouble", ref dbl))
+                {
+                    cfg.Configuration.Interface.SupersampleTransparentPngs = dbl;
+                    cfg.ApplyChange();
+                }
+                if(ImGui.IsItemHovered())
+                    ImGui.SetTooltip("On: the shot is rendered at twice the PNG size (8K for a 4K PNG) and shrunk down,\nfor the smoothest hair strands. Very heavy at 4K: if the game gets too slow, Custom Resolution\nturns itself off and the shot stops. Off: the shot is rendered right at the PNG size.");
+            }
+
+            if(choice > 0 && !hasCres)
+            {
+                ImGui.TextColored(new Vector4(1f, 0.8f, 0.4f, 1f), "Needs the free Custom Resolution plugin");
+                ImGui.TextDisabled("(until then, PNGs are saved at your screen size)");
+                DrawGetCustomResolutionButton("billydrop_getcres");
+            }
+        }
+
+    }
+
+    /// <summary>
+    /// Takes a transparent screenshot. If the flat background is off, it's switched on just
+    /// for the screenshot and switched back off afterwards.
+    /// </summary>
+    public static void RequestCapture()
+    {
+        var flat = FlatBackgroundService.Instance;
+        if(flat is null || IsCapturing)
+            return;
+
+        s_normalShot = (global::Brio.Config.ConfigurationService.Instance?.Configuration.Interface.ScreenshotMode ?? 0) == 1;
+
+        // Transparent shots need the BillyDrop (it's switched on just for the shot);
+        // normal screenshots keep whatever is on screen.
+        if(!s_normalShot && (!flat.Settings.Enabled || !flat.Settings.ExactColor))
+        {
+            s_restoreEnabled = flat.Settings.Enabled;
+            s_restoreExact = flat.Settings.ExactColor;
+            flat.Settings.Enabled = true;
+            flat.Settings.ExactColor = true;
+        }
+
+        FreezeForCapture();
+        global::Brio.Game.GPose.GameWindowHider.CaptureHideAll = true;
+        s_newCapture = true;
+
+        s_captureWait = 0;
+        s_resizeWait = 0;
+        s_stageTimer.Restart();
+        s_baseDisplayH = ImGui.GetIO().DisplaySize.Y;
+        CaptureProgress = 0f;
+        CaptureStage = "Getting ready";
+        s_expectW = s_expectH = 0;
+        s_forceScale = 0;
+        CaptureStatus = "Getting ready...";
+
+        // Chosen size: render at twice that size with Custom Resolution, then shrink.
+        int choice = global::Brio.Config.ConfigurationService.Instance?.Configuration.Interface.TransparentPngResolution ?? 0;
+        if(choice > 0 && CustomResolutionLink.IsInstalled && s_lastBackW > 0 && s_lastBackH > 0)
+        {
+            int outH = choice switch { 1 => 1080, 2 => 1440, _ => 2160 };
+            float aspect = (float)s_lastBackW / s_lastBackH;
+            int outW = (int)MathF.Round(outH * aspect / 2f) * 2;
+            bool doubleSize = global::Brio.Config.ConfigurationService.Instance?.Configuration.Interface.SupersampleTransparentPngs ?? true;
+            int factor = doubleSize ? 2 : 1;
+            int w = outW * factor, h = outH * factor;
+            s_expectW = (uint)w; s_expectH = (uint)h;
+            s_forceScale = factor;
+            if(s_lastBackW != w || s_lastBackH != h)
+            {
+                CustomResolutionLink.SetSize(w, h);
+                CaptureStatus = $"Switching to {w}x{h} for the shot...";
+            }
+        }
+
+        CaptureRequested = true;
+    }
+
+    // ---------- Holding still for the screenshot ----------
+    // Anything moving between the shots (hair physics, an idle animation) would smear, so
+    // the screenshot freezes physics and every actor's motion, and puts back only what it froze.
+    private static bool s_frozePhysics;
+    private static readonly System.Collections.Generic.List<(global::Brio.Capabilities.Actor.ActionTimelineCapability Cap, float? Old)> s_frozenActors = [];
+
+    private static void FreezeForCapture()
+    {
+        try
+        {
+            if(Brio.TryGetService<global::Brio.Game.Posing.PhysicsService>(out var physics) && !physics.IsFreezeEnabled)
+                s_frozePhysics = physics.FreezeEnable();
+
+            s_frozenActors.Clear();
+            if(Brio.TryGetService<global::Brio.Entities.EntityManager>(out var entities))
+            {
+                foreach(var actor in entities.TryGetAllActors())
+                {
+                    if(!actor.TryGetCapability<global::Brio.Capabilities.Actor.ActionTimelineCapability>(out var timeline))
+                        continue;
+                    if(timeline.SpeedMultiplierOverride == 0f)
+                        continue; // already frozen by you
+                    s_frozenActors.Add((timeline, timeline.SpeedMultiplierOverride));
+                    timeline.SetOverallSpeedOverride(0f);
+                }
+            }
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Warning(ex, "[BillyBrio] Couldn't freeze everything for the screenshot.");
+        }
+    }
+
+    private static void UnfreezeAfterCapture()
+    {
+        try
+        {
+            foreach(var (cap, old) in s_frozenActors)
+            {
+                if(old.HasValue) cap.SetOverallSpeedOverride(old.Value);
+                else cap.ResetOverallSpeedOverride();
+            }
+            s_frozenActors.Clear();
+
+            if(s_frozePhysics && Brio.TryGetService<global::Brio.Game.Posing.PhysicsService>(out var physics))
+                physics.FreezeRevert();
+            s_frozePhysics = false;
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Warning(ex, "[BillyBrio] Couldn't unfreeze after the screenshot.");
+        }
+    }
+
+    // Transparent screenshot size (with Custom Resolution).
+    private static int s_lastBackW, s_lastBackH;
+    private static uint s_expectW, s_expectH;
+    private static int s_resizeWait;
+    private static readonly System.Diagnostics.Stopwatch s_stageTimer = new();
+    private static readonly System.Diagnostics.Stopwatch s_phaseTimer = new();
+
+    /// <summary>Screenshot progress for the bar at the top of the screen (0..1), and what it's doing.</summary>
+    public static float CaptureProgress;
+    private static float s_baseDisplayH;
+    public static string CaptureStage = "";
+    private static int s_forceScale;
+    private static bool s_newCapture;
+    private static bool s_normalShot;     // true: a normal screenshot (no transparency)
+
+    /// <summary>True when the screenshot button takes normal screenshots.</summary>
+    public static bool NormalScreenshotMode => (global::Brio.Config.ConfigurationService.Instance?.Configuration.Interface.ScreenshotMode ?? 0) == 1;
+
+    public static readonly string[] PngResolutionNames = ["Screen size", "1080p (1920x1080)", "1440p (2560x1440)", "4K (3840x2160)"];
+
+    private static void FinishCapture(string message, bool ok)
+    {
+        CaptureStatus = message;
+        var flat = FlatBackgroundService.Instance;
+        if(flat is not null)
+        {
+            if(s_restoreEnabled.HasValue) flat.Settings.Enabled = s_restoreEnabled.Value;
+            if(s_restoreExact.HasValue) flat.Settings.ExactColor = s_restoreExact.Value;
+        }
+        s_restoreEnabled = null;
+        s_restoreExact = null;
+        s_expectW = s_expectH = 0;
+        s_forceScale = 0;
+        CustomResolutionLink.Restore();
+        global::Brio.Game.GPose.GameWindowHider.CaptureHideAll = false;
+        Brio.Framework.RunOnFrameworkThread(UnfreezeAfterCapture);
+
+        Brio.Framework.RunOnFrameworkThread(() =>
+            Brio.PopToast(message, "BillyBrio",
+                ok ? Dalamud.Interface.ImGuiNotification.NotificationType.Success : Dalamud.Interface.ImGuiNotification.NotificationType.Warning));
+    }
+    public static string CaptureStatus = string.Empty;
+    public static Vector3? CaptureOverrideLinear;
+    // Two backgrounds with the same brightness (so the game's auto-exposure doesn't change
+    // between them) but very different colors: green and magenta.
+    private const int CapSettleFrames = 8;   // frames to wait after each color change
+    private const int CapAverageFrames = 12; // frames averaged per color
+    private readonly Vector3[] _captureColors = new Vector3[MaxCapColors];
+    private readonly Vector3[] _capBack = new Vector3[MaxCapColors];
+    private int _capCount = 2;
+    private int _capScale = 1;
+    private Vector2 _uiDisplay;
+
+    /// <summary>
+    /// Two backgrounds for the transparent screenshot (a greenish and a magenta-ish one) that
+    /// are exactly as bright as your BillyDrop color, so the game's auto-exposure doesn't
+    /// brighten or darken your character for the shot.
+    /// </summary>
+    private void PickCaptureColors(int count)
+    {
+        var c = _injectColor.X >= 0 ? _injectColor : new Vector3(ToLinear(PaintColor.X), ToLinear(PaintColor.Y), ToLinear(PaintColor.Z));
+        float lum = 0.2126f * c.X + 0.7152f * c.Y + 0.0722f * c.Z;
+        lum = Math.Clamp(lum, 0.08f, 0.5f);
+
+        // Two color changes that don't change brightness (green-magenta and orange-blue),
+        // and colors spread evenly around them.
+        var u = new Vector3(1f, -0.3982f, 1f);
+        var v = new Vector3(0.3396f, 0f, -1f);
+        var dirs = new Vector3[count];
+        float spread = float.MaxValue;
+        for(int k = 0; k < count; k++)
+        {
+            float a = MathF.PI * 2f * k / count;
+            dirs[k] = u * MathF.Cos(a) + v * MathF.Sin(a);
+            // The most this direction can go before a channel leaves 0..1.
+            float maxHere = float.MaxValue;
+            for(int ch = 0; ch < 3; ch++)
+            {
+                float d = ch == 0 ? dirs[k].X : ch == 1 ? dirs[k].Y : dirs[k].Z;
+                if(d > 1e-4f) maxHere = MathF.Min(maxHere, (1f - lum) / d);
+                else if(d < -1e-4f) maxHere = MathF.Min(maxHere, lum / -d);
+            }
+            spread = MathF.Min(spread, maxHere);
+        }
+        spread = Math.Max(spread, 0.05f);
+        for(int k = 0; k < count; k++)
+            _captureColors[k] = Vector3.Clamp(new Vector3(lum) + dirs[k] * spread, Vector3.Zero, Vector3.One);
+    }
+    private int _capPhase;
+
+    private int _capFrames;
+    // One "picture" = texture + render target view + shader resource view.
+    private struct CapPic
+    {
+        public ID3D11Texture2D* Tex;
+        public ID3D11RenderTargetView* Rtv;
+        public ID3D11ShaderResourceView* Srv;
+    }
+    private CapPic _capAvg, _capSumA, _capSumB, _capBrightPic, _fpPic;
+    private ID3D11Texture2D* _fpStaging0;
+    private ID3D11Texture2D* _fpStaging1;
+    private int _fpFrame;
+    private float[]? _fpLast;
+    private int _fpStable;
+    private int _fpWaited;
+    private uint _capSrcW, _capSrcH;   // the game's picture size when the shot started
+    private int _capStrip;            // big steps are done a slice at a time, over several frames
+    private const int CapStrips = 6;
+    private ID3D11PixelShader* _psAccum;
+    private ID3D11PixelShader* _psPhase;
+    private ID3D11PixelShader* _psFingerprint;
+    private ID3D11PixelShader* _psOpaque;
+    private ID3D11BlendState* _blendAdd;
+    private ID3D11Texture2D* _capOut;
+    private ID3D11RenderTargetView* _capOutRtv;
+    private ID3D11Texture2D* _capStaging;
+    private uint _capW, _capH;
+    private ID3D11PixelShader* _psMatte;
+
+    /// <summary>True while the last frame's background was painted inside the game's drawing.</summary>
+    public static bool InGamePaintingActive;
+
+    private static float ToLinear(float c) => c <= 0.04045f ? c / 12.92f : MathF.Pow((c + 0.055f) / 1.055f, 2.4f);
+
+    // The color handed to the game is before its color grading (exposure, tone mapping...),
+    // so it's tuned with the same screen measurement until the screen shows exactly your color.
+    private Vector3 _injectColor = new(-1f);
+    private Vector3 _injectFor = new(-1f);
+    private int _injectMeasured;
+
+    private Vector3 TunedInjectColor(Vector3 target)
+    {
+        var targetLinear = new Vector3(ToLinear(target.X), ToLinear(target.Y), ToLinear(target.Z));
+        if(_injectFor != target || _injectColor.X < 0)
+        {
+            _injectFor = target;
+            _injectColor = targetLinear;
+            _injectMeasured = MeasuredVersion;
+        }
+
+        if(InGamePaintingActive && MeasuredVersion - _injectMeasured >= 6)
+        {
+            _injectMeasured = MeasuredVersion;
+            var m = MeasuredBackground;
+            var measuredLinear = new Vector3(ToLinear(Math.Clamp(m.X, 0f, 1f)), ToLinear(Math.Clamp(m.Y, 0f, 1f)), ToLinear(Math.Clamp(m.Z, 0f, 1f)));
+            const float eps = 0.002f;
+            float Step(float current, float want, float got)
+            {
+                // A channel at (or near) full brightness can't show any more, so pushing it
+                // higher only hides it: the game would then blend hair against a color far
+                // brighter than it shows (red rims, light scratches on pastel colors).
+                // Aim just under full and let the final pass add the last bit.
+                float top = ToLinear(0.97f);
+                want = MathF.Min(want, top);
+                // Close enough: leave it (stops it hunting back and forth as exposure shifts).
+                if(MathF.Abs(want - got) < 0.004f)
+                    return current;
+                var ratio = Math.Clamp((want + eps) / (got + eps), 0.5f, 2f);
+                return Math.Clamp(current * MathF.Pow(ratio, 0.3f), 0.00001f, 1000f);
+            }
+            _injectColor = new Vector3(
+                Step(_injectColor.X, targetLinear.X, measuredLinear.X),
+                Step(_injectColor.Y, targetLinear.Y, measuredLinear.Y),
+                Step(_injectColor.Z, targetLinear.Z, measuredLinear.Z));
+        }
+
+        return _injectColor;
+    }
+
+    /// <summary>The depth-buffer value for a distance from the camera (the game's depth is reversed).</summary>
+    private static float DepthForDistance(float distance)
+    {
+        if(distance <= 0)
+            return 0f;
+        var cams = FFXIVClientStructs.FFXIV.Client.Graphics.Scene.CameraManager.Instance();
+        if(cams == null || cams->CurrentCamera == null || cams->CurrentCamera->RenderCamera == null)
+            return 0f;
+        var p = cams->CurrentCamera->RenderCamera->ProjectionMatrix;
+
+        float Dist(float d)
+        {
+            float denom = d * p.M34 - p.M33;
+            return MathF.Abs(denom) < 1e-12f ? 1e30f : MathF.Abs((p.M43 - d * p.M44) / denom);
+        }
+
+        // Closer = bigger depth. Find d where Dist(d) == distance.
+        float lo = 0f, hi = 1f;
+        for(int i = 0; i < 48; i++)
+        {
+            float mid = (lo + hi) * 0.5f;
+            if(Dist(mid) > distance) lo = mid; else hi = mid;
+        }
+        return (lo + hi) * 0.5f;
+    }
+
+    /// <summary>Where the game's own windows are, so the color doesn't paint over them.</summary>
+    private void CollectGameWindows()
+    {
+        _uiRectCount = 0;
+        if(_gameGui.GameUiHidden)
+            return;
+
+        var manager = FFXIVClientStructs.FFXIV.Client.UI.RaptureAtkUnitManager.Instance();
+        if(manager == null)
+            return;
+
+        var screen = ImGui.GetIO().DisplaySize;
+        float screenArea = Math.Max(1f, screen.X * screen.Y);
+
+        var list = manager->AtkUnitManager.AllLoadedUnitsList;
+        int count = Math.Min((int)list.Count, 256);
+        for(int i = 0; i < count && _uiRectCount < MaxUiRects; i++)
+        {
+            var addon = list.Entries[i].Value;
+            if(addon == null || !addon->IsVisible || addon->RootNode == null)
+                continue;
+            if(addon->RootNode->Color.A == 0)
+                continue;
+
+            // The box around what's actually drawn (frames, pictures, text), so the
+            // patch sits flush with the window and invisible windows get no patch at all.
+            if(!VisibleBounds(addon, out var x0, out var y0, out var x1, out var y1))
+                continue;
+
+            float area = (x1 - x0) * (y1 - y0);
+
+            // Skip tiny bits and full-screen layers (name plates, screen effects...).
+            if(area < 16 || area > screenArea * 0.5f)
+                continue;
+
+            // Game window frames have a few see-through pixels of shadow around them; trim those.
+            float inset = 6f * (addon->Scale > 0 ? addon->Scale : 1f);
+            int o = _uiRectCount * 4;
+            _uiRects[o] = MathF.Floor(x0 + inset); _uiRects[o + 1] = MathF.Floor(y0 + inset);
+            _uiRects[o + 2] = MathF.Ceiling(x1 - inset); _uiRects[o + 3] = MathF.Ceiling(y1 - inset);
+            _uiRectCount++;
+        }
+    }
+
+    internal static bool VisibleBounds(FFXIVClientStructs.FFXIV.Component.GUI.AtkUnitBase* addon, out float x0, out float y0, out float x1, out float y1)
+    {
+        x0 = y0 = float.MaxValue;
+        x1 = y1 = float.MinValue;
+        bool any = false;
+
+        var uld = addon->UldManager;
+        int nodeCount = Math.Min((int)uld.NodeListCount, 2048);
+        for(int n = 0; n < nodeCount; n++)
+        {
+            var node = uld.NodeList[n];
+            if(node == null)
+                continue;
+
+            // Frames, pictures, text and whole components (the window frame and title bar
+            // are a component).
+            var type = node->Type;
+            bool counts = (int)type >= 1000 ||
+                type == FFXIVClientStructs.FFXIV.Component.GUI.NodeType.Image ||
+                type == FFXIVClientStructs.FFXIV.Component.GUI.NodeType.NineGrid ||
+                type == FFXIVClientStructs.FFXIV.Component.GUI.NodeType.Text ||
+                type == FFXIVClientStructs.FFXIV.Component.GUI.NodeType.Counter;
+            if(!counts || node->Width == 0 || node->Height == 0)
+                continue;
+
+            // Visible only if it and every parent are shown and not fully transparent.
+            float scaleX = 1f, scaleY = 1f;
+            bool shown = true;
+            for(var p = node; p != null; p = p->ParentNode)
+            {
+                if((p->NodeFlags & FFXIVClientStructs.FFXIV.Component.GUI.NodeFlags.Visible) == 0 || p->Color.A == 0)
+                {
+                    shown = false;
+                    break;
+                }
+                scaleX *= p->ScaleX;
+                scaleY *= p->ScaleY;
+            }
+            if(!shown)
+                continue;
+
+            float nx0 = node->ScreenX, ny0 = node->ScreenY;
+            float nx1 = nx0 + node->Width * scaleX, ny1 = ny0 + node->Height * scaleY;
+            x0 = MathF.Min(x0, nx0); y0 = MathF.Min(y0, ny0);
+            x1 = MathF.Max(x1, nx1); y1 = MathF.Max(y1, ny1);
+            any = true;
+        }
+
+        if(!any)
+            return false;
+
+        // Never bigger than the window's own box (glows and shadows can stick out past it).
+        var root = addon->RootNode;
+        if(root != null && root->Width > 0 && root->Height > 0)
+        {
+            float scale = addon->Scale > 0 ? addon->Scale : 1f;
+            float rx0 = addon->X, ry0 = addon->Y;
+            float rx1 = rx0 + root->Width * scale, ry1 = ry0 + root->Height * scale;
+            x0 = MathF.Max(x0, rx0); y0 = MathF.Max(y0, ry0);
+            x1 = MathF.Min(x1, rx1); y1 = MathF.Min(y1, ry1);
+        }
+
+        return x1 > x0 && y1 > y0;
+    }
+
+
+    /// <summary>
+    /// The screen area around each of your GPose actors (a 3 m wide, 3 m tall box around
+    /// them, so held weapons and big hair fit), so stray character bits elsewhere get painted.
+    /// </summary>
+    private void CollectMyActors(FlatBackgroundService flat)
+    {
+        _charRectCount = 0;
+        var screen = ImGui.GetIO().DisplaySize;
+
+        // Each actor's own size: the box around its whole skeleton (hair, tails, weapons and
+        // all), so tall, tiny and long-haired characters all get a fitting area.
+        foreach(var (bmin, bmax) in flat.MyActorBounds())
+        {
+            if(_charRectCount >= MaxCharRects)
+                break;
+
+            float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
+            bool behind = false;
+            for(int c = 0; c < 8; c++)
+            {
+                var corner = new Vector3((c & 1) == 0 ? bmin.X : bmax.X, (c & 2) == 0 ? bmin.Y : bmax.Y, (c & 4) == 0 ? bmin.Z : bmax.Z);
+                if(!_gameGui.WorldToScreen(corner, out var p, out _))
+                {
+                    behind = true;
+                    break;
+                }
+                x0 = MathF.Min(x0, p.X); y0 = MathF.Min(y0, p.Y);
+                x1 = MathF.Max(x1, p.X); y1 = MathF.Max(y1, p.Y);
+            }
+
+            int o = _charRectCount * 4;
+            if(behind)
+            {
+                // Partly behind the camera (very close): allow the whole screen.
+                _charRects[o] = 0; _charRects[o + 1] = 0; _charRects[o + 2] = screen.X; _charRects[o + 3] = screen.Y;
+            }
+            else
+            {
+                // The box already has room for strands; just a few pixels of slack here.
+                float padX = 6f, padY = 6f;
+                _charRects[o] = x0 - padX; _charRects[o + 1] = y0 - padY;
+                _charRects[o + 2] = x1 + padX; _charRects[o + 3] = y1 + padY;
+            }
+            _charRectCount++;
+        }
+    }
+
+    [UnmanagedCallersOnly]
+    private static void DrawCallback(nint drawList, nint cmd)
+    {
+        try
+        {
+            Instance?.Render();
+        }
+        catch(Exception ex)
+        {
+            if(Instance is { } r)
+            {
+                r._initFailed = true;
+                r.Status = $"Stopped after an error: {ex.Message}";
+            }
+            Brio.Log.Error(ex, "[FlatBG] Built-in background pass failed; turning it off.");
+        }
+    }
+
+    private void Render()
+    {
+        if(_context == null)
+            return;
+
+        // The depth texture the game used for this frame.
+        var rtm = RenderTargetManager.Instance();
+        if(rtm == null)
+            return;
+
+        var index = Math.Clamp(DepthSourceIndex, 0, DepthSources.Length - 1);
+        var depthTexture = *(KernelTexture**)((byte*)rtm + DepthSources[index].Offset);
+        if(depthTexture == null || depthTexture->D3D11ShaderResourceView == null)
+        {
+            Status = $"{DepthSources[index].Name}: not available this frame (try another depth source).";
+            return;
+        }
+
+        var depthSrv = (ID3D11ShaderResourceView*)depthTexture->D3D11ShaderResourceView;
+        var uvScale = new Vector2(
+            depthTexture->AllocatedWidth > 0 ? (float)depthTexture->ActualWidth / depthTexture->AllocatedWidth : 1f,
+            depthTexture->AllocatedHeight > 0 ? (float)depthTexture->ActualHeight / depthTexture->AllocatedHeight : 1f);
+
+        if(!_hasLoggedDepth)
+        {
+            _hasLoggedDepth = true;
+            Brio.Log.Info($"[FlatBG] Depth source {DepthSources[index].Name}: {depthTexture->ActualWidth}x{depthTexture->ActualHeight} (allocated {depthTexture->AllocatedWidth}x{depthTexture->AllocatedHeight}), format {depthTexture->TextureFormat}.");
+        }
+
+        // Where Dalamud is drawing (the game's final image).
+        ID3D11RenderTargetView* rtv = null;
+        ID3D11DepthStencilView* dsv = null;
+        _context->OMGetRenderTargets(1, &rtv, &dsv);
+        if(rtv == null)
+        {
+            if(dsv != null) dsv->Release();
+            return;
+        }
+
+        ID3D11Resource* rtResource = null;
+        rtv->GetResource(&rtResource);
+        var rtTexture = (ID3D11Texture2D*)rtResource;
+        D3D11_TEXTURE2D_DESC rtDesc;
+        rtTexture->GetDesc(&rtDesc);
+
+        try
+        {
+            // The see-through layer (hair strands, lace...).
+            ID3D11ShaderResourceView* seeThroughSrv = null;
+            var seeThroughScale = Vector2.One;
+            if(KeepSeeThrough)
+            {
+                var seeThroughTexture = *(KernelTexture**)((byte*)rtm + SeeThroughOffset);
+                if(seeThroughTexture != null && seeThroughTexture->D3D11ShaderResourceView != null)
+                {
+                    seeThroughSrv = (ID3D11ShaderResourceView*)seeThroughTexture->D3D11ShaderResourceView;
+                    seeThroughScale = new Vector2(
+                        seeThroughTexture->AllocatedWidth > 0 ? (float)seeThroughTexture->ActualWidth / seeThroughTexture->AllocatedWidth : 1f,
+                        seeThroughTexture->AllocatedHeight > 0 ? (float)seeThroughTexture->ActualHeight / seeThroughTexture->AllocatedHeight : 1f);
+                }
+            }
+            ID3D11ShaderResourceView* nullSrv = null;
+
+            // Was the background painted inside the game's drawing this frame?
+            var injectorNow = BackgroundInjector.Instance;
+            bool injectedNow = injectorNow is not null && injectorNow.InjectedThisFrame;
+            if(injectorNow is not null)
+            {
+                injectorNow.InjectedThisFrame = false;
+                injectorNow.SawCharacterLayer = false;
+            }
+            InGamePaintingActive = injectedNow;
+
+            // A copy of the screen, so fine hair strands can be kept (see ReplaceBackground).
+            bool hasScene = false;
+            if(EnsureSceneCopy(rtDesc))
+            {
+                _context->OMSetRenderTargets(0, null, null);
+                _context->CopyResource((ID3D11Resource*)_sceneCopy, rtResource);
+                hasScene = true;
+            }
+
+            // The stencil part of the depth buffer (the game may mark characters there).
+            var stencilSrv = GetStencilSrv(depthSrv);
+
+            // The camera's projection, to turn depth into distance.
+            var projection = Vector4.Zero;
+            var sceneCameras = FFXIVClientStructs.FFXIV.Client.Graphics.Scene.CameraManager.Instance();
+            if(sceneCameras != null && sceneCameras->CurrentCamera != null && sceneCameras->CurrentCamera->RenderCamera != null)
+            {
+                var p = sceneCameras->CurrentCamera->RenderCamera->ProjectionMatrix;
+                projection = new Vector4(p.M33, p.M34, p.M43, p.M44);
+            }
+
+            // Window and actor boxes are in window pixels; the picture can be bigger than the
+            // window (Custom Resolution, DSR...), so scale them to picture pixels.
+            float uiToPxX = _uiDisplay.X > 0 ? rtDesc.Width / _uiDisplay.X : 1f;
+            float uiToPxY = _uiDisplay.Y > 0 ? rtDesc.Height / _uiDisplay.Y : 1f;
+
+            // Constants
+            D3D11_MAPPED_SUBRESOURCE mapped;
+            if(_context->Map((ID3D11Resource*)_cb, 0, D3D11_MAP.D3D11_MAP_WRITE_DISCARD, 0, &mapped).SUCCEEDED)
+            {
+                var prm = new Params
+                {
+                    Color = new Vector4(PaintColor, 1f),
+                    DepthUvScale = uvScale,
+                    Epsilon = Epsilon,
+                    Mode = (uint)Math.Clamp(DebugView, 0, 1),
+                    BeyondDistance = projection == Vector4.Zero ? 0f : BeyondDistance,
+                    Projection = projection,
+                    DepthSize = new Vector2(depthTexture->AllocatedWidth, depthTexture->AllocatedHeight),
+                    StencilKeepMask = StencilKeepMask,
+                    HasStencil = stencilSrv != null ? 1u : 0u,
+                    SeeThroughUvScale = seeThroughScale,
+                    HasSeeThrough = seeThroughSrv != null ? 1u : 0u,
+                    ScreenSize = new Vector2(rtDesc.Width, rtDesc.Height),
+                    RectCount = (uint)_uiRectCount | (KeepGameWindows ? 0u : 0x10000u),
+                    EdgeRadius = (uint)Math.Clamp(EdgeRadius, 0, 4),
+                    SeeThroughMax = projection == Vector4.Zero ? 0f : SeeThroughMax,
+                    BgShift = injectedNow && hasScene && MeasuredCount > 0
+                        ? new Vector4(PaintColor - MeasuredBackground, 1f)
+                        : new Vector4(0, 0, 0, injectedNow && hasScene ? 1f : 0f),
+                    HasScene = hasScene ? 1u : 0u,
+                    FringeRadius = (uint)Math.Clamp(FringeRadius, 0, 64),
+                    CharRectCount = (uint)_charRectCount,
+                    KeepCharacters = KeepCharacters ? 1u : 0u,
+                    CapCount = (uint)_capCount,
+                    CapScale = (uint)Math.Max(1, _capScale),
+                    CapWeight = s_normalShot ? 1f / 16f : 1f / CapAverageFrames,
+                    CapPhase = (uint)Math.Max(0, _capPhase - 1),
+                };
+                for(int c = 0; c < MaxCapColors; c++)
+                {
+                    prm.CapBack[c * 4] = _capBack[c].X;
+                    prm.CapBack[c * 4 + 1] = _capBack[c].Y;
+                    prm.CapBack[c * 4 + 2] = _capBack[c].Z;
+                    prm.CapBack[c * 4 + 3] = _capBack[c] == Vector3.Zero ? 0f : 1f;
+                }
+                for(int r = 0; r < _uiRectCount * 4; r++)
+                    prm.Rects[r] = _uiRects[r] * ((r & 1) == 0 ? uiToPxX : uiToPxY);
+                for(int r = 0; r < _charRectCount * 4; r++)
+                    prm.CharRects[r] = _charRects[r] * ((r & 1) == 0 ? uiToPxX : uiToPxY);
+                *(Params*)mapped.pData = prm;
+                _context->Unmap((ID3D11Resource*)_cb, 0);
+            }
+
+            // Pipeline
+            var viewport = new D3D11_VIEWPORT(0, 0, rtDesc.Width, rtDesc.Height);
+            _context->RSSetViewports(1, &viewport);
+            _context->RSSetState(_rasterizer);
+            _context->IASetInputLayout(null);
+            _context->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY.D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            _context->VSSetShader(_vs, null, 0);
+            _context->PSSetShader(_ps, null, 0);
+            var cb = _cb;
+            _context->PSSetConstantBuffers(0, 1, &cb);
+            var sampler = _sampler;
+            _context->PSSetSamplers(0, 1, &sampler);
+            _context->PSSetShaderResources(0, 1, &depthSrv);
+            var sceneSrv = hasScene ? _sceneCopySrv : null;
+            _context->PSSetShaderResources(1, 1, &sceneSrv);
+            _context->PSSetShaderResources(2, 1, &stencilSrv);
+            _context->PSSetShaderResources(3, 1, &seeThroughSrv);
+            _context->OMSetBlendState(_blend, null, 0xffffffff);
+            _context->OMSetDepthStencilState(null, 0);
+            _context->OMSetRenderTargets(1, &rtv, null);
+
+            // (A normal screenshot with the BillyDrop off only needs the capture steps.)
+            if(!_captureOnly)
+                _context->Draw(3, 0);
+
+            // Measure the background the game drew (reads the screen copy, not what we painted).
+            if(hasScene && _psMeasure != null && _measureRtv != null)
+            {
+                var measureRtv = _measureRtv;
+                var one = new D3D11_VIEWPORT(0, 0, 1, 1);
+                _context->RSSetViewports(1, &one);
+                _context->OMSetBlendState(null, null, 0xffffffff);
+                _context->OMSetRenderTargets(1, &measureRtv, null);
+                _context->PSSetShader(_psMeasure, null, 0);
+                _context->Draw(3, 0);
+                _context->OMSetRenderTargets(1, &rtv, null);
+
+                // Copy into one staging texture, read the other (from a frame ago) without waiting.
+                var write = (_measureFrame & 1) == 0 ? _measureStaging0 : _measureStaging1;
+                var read = (_measureFrame & 1) == 0 ? _measureStaging1 : _measureStaging0;
+                _context->CopyResource((ID3D11Resource*)write, (ID3D11Resource*)_measureTex);
+                if(_measureFrame > 0)
+                {
+                    D3D11_MAPPED_SUBRESOURCE m;
+                    if(_context->Map((ID3D11Resource*)read, 0, D3D11_MAP.D3D11_MAP_READ, 0x100000 /* don't wait */, &m).SUCCEEDED)
+                    {
+                        var v = *(Vector4*)m.pData;
+                        _context->Unmap((ID3D11Resource*)read, 0);
+                        if(v.W >= 8)
+                        {
+                            MeasuredBackground = new Vector3(v.X, v.Y, v.Z);
+                            MeasuredCount = v.W;
+                            MeasuredVersion++;
+                        }
+                    }
+                }
+                _measureFrame++;
+            }
+
+            if(hasScene)
+                s_lastBackW = (int)rtDesc.Width;
+                s_lastBackH = (int)rtDesc.Height;
+                StepCapture(rtDesc, injectedNow);
+
+            // Unbind what we bound; Dalamud's reset callback restores the rest.
+            _context->PSSetShaderResources(0, 1, &nullSrv);
+            _context->PSSetShaderResources(1, 1, &nullSrv);
+            _context->PSSetShaderResources(2, 1, &nullSrv);
+            _context->PSSetShaderResources(3, 1, &nullSrv);
+            _context->OMSetRenderTargets(1, &rtv, dsv);
+
+            Status = "Running.";
+        }
+        finally
+        {
+            rtResource->Release();
+            rtv->Release();
+            if(dsv != null) dsv->Release();
+        }
+    }
+
+    // ---------- Transparent screenshot ----------
+
+    private void StepCapture(D3D11_TEXTURE2D_DESC rtDesc, bool injectedNow)
+    {
+        if(_capPhase == 0)
+        {
+            if(!CaptureRequested)
+                return;
+
+            if(s_newCapture)
+            {
+                s_newCapture = false;
+                _fpFrame = 0; _fpLast = null; _fpStable = 0; _fpWaited = 0;
+            }
+
+            // 1) Waiting for Custom Resolution to switch the game to the chosen size.
+            if(s_expectW > 0)
+            {
+                bool sized = rtDesc.Width == s_expectW && rtDesc.Height == s_expectH;
+                if(!sized)
+                {
+                    s_resizeWait++;
+                    if(s_stageTimer.Elapsed.TotalSeconds < 25)
+                    {
+                        CaptureStatus = $"Switching to {s_expectW}x{s_expectH}...";
+                        CaptureStage = $"Switching to {s_expectW}x{s_expectH}";
+                        CaptureProgress = 0.02f;
+                        return;
+                    }
+                    Brio.Log.Warning($"[BillyBrio] Custom Resolution didn't switch to {s_expectW}x{s_expectH}; taking the shot at {rtDesc.Width}x{rtDesc.Height}.");
+                    s_expectW = s_expectH = 0;
+                    s_forceScale = 0;
+                }
+            }
+
+            // 2) The background painting may need a few frames to start (if it was just switched on).
+            if((!injectedNow && !s_normalShot) || _psMatte == null || _psAccum == null || _psPhase == null || _psFingerprint == null || _psOpaque == null || _blendAdd == null)
+            {
+                if(++s_captureWait < 240 || s_stageTimer.Elapsed.TotalSeconds < 10)
+                    return;
+                CaptureRequested = false;
+                FinishCapture("Couldn't take the transparent screenshot: the background painting didn't start (are you in GPose?).", false);
+                return;
+            }
+
+            // 3) Wait until the picture stops changing: ReShade reloading its effects after a
+            //    size change, its loading circle, the freeze settling... (up to about a minute).
+            if(!EnsureFingerprint())
+            {
+                CaptureRequested = false;
+                FinishCapture("Couldn't take the transparent screenshot (out of video memory?).", false);
+                return;
+            }
+            bool stable = StepFingerprint();
+            if(_fpWaited == 0)
+                s_phaseTimer.Restart();
+            _fpWaited++;
+            if(!stable && s_phaseTimer.Elapsed.TotalSeconds < 45)
+            {
+                CaptureStatus = "Waiting for ReShade and the game to settle...";
+                CaptureStage = "Waiting for ReShade and the game to settle";
+                CaptureProgress = 0.05f;
+                return;
+            }
+
+            CaptureRequested = false;
+            if(!EnsureCaptureTextures(rtDesc))
+            {
+                FinishCapture("Couldn't take the transparent screenshot: not enough video memory at this size. Try a smaller PNG size or turn off double size.", false);
+                return;
+            }
+
+            _capSrcW = rtDesc.Width;
+            _capSrcH = rtDesc.Height;
+            float* zero = stackalloc float[4];
+            zero[0] = 0; zero[1] = 0; zero[2] = 0; zero[3] = 0;
+            _context->ClearRenderTargetView(_capSumA.Rtv, zero);
+            _context->ClearRenderTargetView(_capSumB.Rtv, zero);
+            _context->ClearRenderTargetView(_capBrightPic.Rtv, zero);
+
+            _capPhase = 1;
+            _capFrames = 0;
+            _capStrip = 0;
+            Array.Clear(_capBack);
+            if(!s_normalShot)
+            {
+                PickCaptureColors(_capCount);
+                CaptureOverrideLinear = _captureColors[0];
+            }
+            CaptureStatus = "Taking it... hold still!";
+            return;
+        }
+
+        // The game changed size in the middle (e.g. Custom Resolution turned itself off
+        // because the game got too slow): the shots wouldn't line up, so stop.
+        if(rtDesc.Width != _capSrcW || rtDesc.Height != _capSrcH)
+        {
+            _capPhase = 0;
+            CaptureOverrideLinear = null;
+            FinishCapture("The transparent screenshot stopped: the game changed size in the middle (Custom Resolution may have switched itself off because the game got too slow). Try a smaller PNG size, or turn off double size.", false);
+            return;
+        }
+
+        // Normal screenshot: average a bunch of frames (smooth, no shimmer), shrink if
+        // double size, done. No color changes at all.
+        if(s_normalShot)
+        {
+            const int normalFrames = 16;
+            if(_capFrames == 0)
+            {
+                float* clear0 = stackalloc float[4];
+                clear0[0] = 0; clear0[1] = 0; clear0[2] = 0; clear0[3] = 0;
+                _context->ClearRenderTargetView(_capAvg.Rtv, clear0);
+            }
+            if(_capFrames < normalFrames)
+                DrawCapturePass(_psAccum, _capAvg.Rtv, null, null, 0, 1, matte: false, sceneInput: true);
+            else
+                DrawCapturePass(_psOpaque, _capOutRtv, null, null, _capFrames - normalFrames, CapStrips, matte: true, avgInput: true);
+            _capFrames++;
+            CaptureStatus = $"Taking it... {Math.Min(99, _capFrames * 100 / (normalFrames + CapStrips))}% (hold still!)";
+            CaptureProgress = 0.08f + 0.9f * _capFrames / (normalFrames + CapStrips);
+            CaptureStage = "Taking it";
+            if(_capFrames < normalFrames + CapStrips)
+                return;
+            _capPhase = 0;
+            SaveCapture();
+            return;
+        }
+
+        int perPhase = CapSettleFrames + CapAverageFrames + CapStrips;
+        int total = _capCount * perPhase + CapStrips;
+
+        // All colors done: the final step, a slice per frame, then save.
+        if(_capPhase > _capCount)
+        {
+            DrawCapturePass(_psMatte, _capOutRtv, null, null, _capStrip, CapStrips, matte: true);
+            _capStrip++;
+            CaptureStatus = $"Taking it... {Math.Min(99, (_capCount * perPhase + _capStrip) * 100 / total)}% (hold still!)";
+            CaptureProgress = 0.08f + 0.9f * (_capCount * perPhase + _capStrip) / total;
+            CaptureStage = "Finishing up";
+            if(_capStrip < CapStrips)
+                return;
+            _capPhase = 0;
+            SaveCapture();
+            return;
+        }
+
+        int k = _capPhase - 1;
+
+        // What the game shows as the background behind this color (used where the
+        // screenshot can't see any background nearby, e.g. in the middle of your body).
+        if(_capFrames >= 4 && _capFrames < CapSettleFrames && MeasuredCount > 0)
+            _capBack[k] = MeasuredBackground;
+
+        // After a color change the game (and ReShade effects that blend frames over time)
+        // need a moment: wait until the picture stops changing before using it.
+        if(_capFrames == 0)
+        {
+            _fpFrame = 0; _fpLast = null; _fpStable = 0;
+            s_phaseTimer.Restart();
+        }
+        if(_capFrames < CapSettleFrames)
+        {
+            StepFingerprint();
+            if(_capFrames == CapSettleFrames - 1 && _fpStable < 6 && s_phaseTimer.Elapsed.TotalSeconds < 6)
+            {
+                CaptureStage = $"Taking it: color {k + 1} of {_capCount} (settling)";
+                return; // hold here until it's still
+            }
+        }
+
+        if(_capFrames == CapSettleFrames)
+        {
+            float* clear = stackalloc float[4];
+            clear[0] = 0; clear[1] = 0; clear[2] = 0; clear[3] = 0;
+            _context->ClearRenderTargetView(_capAvg.Rtv, clear);
+        }
+
+        if(_capFrames >= CapSettleFrames && _capFrames < CapSettleFrames + CapAverageFrames)
+        {
+            // Add this frame into the average for this color.
+            DrawCapturePass(_psAccum, _capAvg.Rtv, null, null, 0, 1, matte: false, sceneInput: true);
+        }
+        else if(_capFrames >= CapSettleFrames + CapAverageFrames)
+        {
+            // Add this color into the running averages, a slice per frame. The background
+            // is back to your color meanwhile (so the screen doesn't stay on a test color).
+            if(_capFrames == CapSettleFrames + CapAverageFrames)
+                CaptureOverrideLinear = _capPhase < _capCount ? _captureColors[_capPhase] : null;
+            int strip = _capFrames - (CapSettleFrames + CapAverageFrames);
+            DrawCapturePass(_psPhase, _capSumA.Rtv, _capSumB.Rtv, _capBrightPic.Rtv, strip, CapStrips, matte: false, avgInput: true);
+        }
+
+        int done = k * perPhase + _capFrames;
+        CaptureStatus = $"Taking it... {Math.Min(99, done * 100 / Math.Max(1, total))}% (hold still!)";
+        CaptureProgress = 0.08f + 0.9f * done / Math.Max(1, total);
+        CaptureStage = $"Taking it: color {k + 1} of {_capCount}";
+
+        if(++_capFrames < perPhase)
+            return;
+
+        // Next color (it was already switched on above), or the final step.
+        _capPhase++;
+        _capFrames = 0;
+        _capStrip = 0;
+        if(_capPhase > _capCount)
+            CaptureOverrideLinear = null;
+    }
+
+    /// <summary>
+    /// Draws one capture step into the given target(s), optionally only one horizontal slice
+    /// of it (so the heavy steps are spread over several frames).
+    /// </summary>
+    private void DrawCapturePass(ID3D11PixelShader* ps, ID3D11RenderTargetView* rt0, ID3D11RenderTargetView* rt1, ID3D11RenderTargetView* rt2,
+        int strip, int strips, bool matte, bool sceneInput = false, bool avgInput = false)
+    {
+        ID3D11RenderTargetView* oldRtv = null; ID3D11DepthStencilView* oldDsv = null;
+        _context->OMGetRenderTargets(1, &oldRtv, &oldDsv);
+
+        float sliceH = (float)_capH / strips;
+        var vp = new D3D11_VIEWPORT(0, 0, _capW, _capH);
+        _context->RSSetViewports(1, &vp);
+        // Only this slice: a scissor-free trick, the fullscreen triangle is drawn into a
+        // viewport covering just the slice's rows (pixel positions stay screen positions).
+        vp = new D3D11_VIEWPORT(0, sliceH * strip, _capW, sliceH);
+        _context->RSSetViewports(1, &vp);
+
+        _context->OMSetBlendState(matte ? null : _blendAdd, null, 0xffffffff);
+        var rts = stackalloc ID3D11RenderTargetView*[3];
+        rts[0] = rt0; rts[1] = rt1; rts[2] = rt2;
+        uint count = rt2 != null ? 3u : rt1 != null ? 2u : 1u;
+        _context->OMSetRenderTargets(count, rts, null);
+
+        if(sceneInput)
+        {
+            var sceneSrv = _sceneCopySrv;
+            _context->PSSetShaderResources(1, 1, &sceneSrv);
+        }
+        if(avgInput)
+        {
+            var avg = _capAvg.Srv;
+            _context->PSSetShaderResources(5, 1, &avg);
+        }
+        if(matte)
+        {
+            var a = _capSumA.Srv; var b = _capSumB.Srv; var c = _capBrightPic.Srv;
+            _context->PSSetShaderResources(6, 1, &a);
+            _context->PSSetShaderResources(7, 1, &b);
+            _context->PSSetShaderResources(8, 1, &c);
+        }
+
+        _context->PSSetShader(ps, null, 0);
+        _context->Draw(3, 0);
+
+        ID3D11ShaderResourceView* none = null;
+        if(avgInput) _context->PSSetShaderResources(5, 1, &none);
+        if(matte)
+        {
+            _context->PSSetShaderResources(6, 1, &none);
+            _context->PSSetShaderResources(7, 1, &none);
+            _context->PSSetShaderResources(8, 1, &none);
+        }
+        _context->OMSetRenderTargets(1, &oldRtv, oldDsv);
+        if(oldRtv != null) oldRtv->Release();
+        if(oldDsv != null) oldDsv->Release();
+    }
+
+    private void SaveCapture()
+    {
+        try
+        {
+            // Read it back (this one waits, once).
+            _context->CopyResource((ID3D11Resource*)_capStaging, (ID3D11Resource*)_capOut);
+            D3D11_MAPPED_SUBRESOURCE m;
+            if(_context->Map((ID3D11Resource*)_capStaging, 0, D3D11_MAP.D3D11_MAP_READ, 0, &m).FAILED)
+            {
+                FinishCapture("Couldn't read the screenshot back.", false);
+                return;
+            }
+
+            int w = (int)_capW, h = (int)_capH;
+            var pixels = new byte[w * h * 4];
+            for(int y = 0; y < h; y++)
+                Marshal.Copy((nint)((byte*)m.pData + y * m.RowPitch), pixels, y * w * 4, w * 4);
+            _context->Unmap((ID3D11Resource*)_capStaging, 0);
+
+            // A character that came out pure black means the game couldn't draw it properly at
+            // this size (usually out of video memory): say so instead of saving a silhouette.
+            if(!s_normalShot)
+            {
+                long solid = 0, black = 0;
+                for(int n = 0; n < pixels.Length; n += 4 * 7)
+                {
+                    if(pixels[n + 3] < 230) continue;
+                    solid++;
+                    if(pixels[n] < 6 && pixels[n + 1] < 6 && pixels[n + 2] < 6) black++;
+                }
+                if(solid > 2000 && black > solid * 0.9)
+                {
+                    CustomResolutionLink.Restore();
+                    global::Brio.Game.GPose.GameWindowHider.CaptureHideAll = false;
+                    ReleaseCaptureTextures();
+                    FinishCapture("The screenshot came out as a black silhouette: the game couldn't draw your character at this size (usually not enough video memory). Try a smaller size or turn off double size.", false);
+                    return;
+                }
+            }
+
+            // Done: put Custom Resolution and the HUD back right away and free the big pictures.
+            CustomResolutionLink.Restore();
+            global::Brio.Game.GPose.GameWindowHider.CaptureHideAll = false;
+            ReleaseCaptureTextures();
+
+            var folder = TransparentPngFolder;
+            var path = System.IO.Path.Combine(folder, $"BillyBrio_{(s_normalShot ? "Screenshot" : "Transparent")}_{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.png");
+            CaptureStatus = "Saving...";
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                try
+                {
+                    System.IO.Directory.CreateDirectory(folder);
+                    PngWriter.Write(path, w, h, pixels);
+                    Brio.Log.Info($"[FlatBG] Transparent screenshot saved: {path}");
+                    FinishCapture($"{(s_normalShot ? "Screenshot" : "Transparent screenshot")} saved to {path}", true);
+                }
+                catch(Exception ex)
+                {
+                    FinishCapture($"Couldn't save the screenshot: {ex.Message}", false);
+                }
+            });
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Error(ex, "[FlatBG] Transparent screenshot failed.");
+            FinishCapture($"Couldn't take the transparent screenshot: {ex.Message}", false);
+        }
+    }
+
+    // ---------- Waiting for the picture to settle ----------
+
+    private bool EnsureFingerprint()
+    {
+        if(_fpPic.Tex != null)
+            return true;
+        if(!CreatePic(64, 36, DXGI_FORMAT.DXGI_FORMAT_R16G16B16A16_FLOAT, out _fpPic))
+            return false;
+        var sd = new D3D11_TEXTURE2D_DESC
+        {
+            Width = 64, Height = 36, MipLevels = 1, ArraySize = 1,
+            Format = DXGI_FORMAT.DXGI_FORMAT_R16G16B16A16_FLOAT,
+            SampleDesc = new DXGI_SAMPLE_DESC { Count = 1, Quality = 0 },
+            Usage = D3D11_USAGE.D3D11_USAGE_STAGING,
+            CPUAccessFlags = (uint)D3D11_CPU_ACCESS_FLAG.D3D11_CPU_ACCESS_READ,
+        };
+        ID3D11Texture2D* s0; ID3D11Texture2D* s1;
+        if(_device->CreateTexture2D(&sd, null, &s0).FAILED) return false;
+        _fpStaging0 = s0;
+        if(_device->CreateTexture2D(&sd, null, &s1).FAILED) return false;
+        _fpStaging1 = s1;
+        _fpFrame = 0; _fpLast = null; _fpStable = 0; _fpWaited = 0;
+        return true;
+    }
+
+    /// <summary>Draws this frame's fingerprint and compares the last one read back. True once stable.</summary>
+    private bool StepFingerprint()
+    {
+        ID3D11RenderTargetView* oldRtv = null; ID3D11DepthStencilView* oldDsv = null;
+        _context->OMGetRenderTargets(1, &oldRtv, &oldDsv);
+        var vp = new D3D11_VIEWPORT(0, 0, 64, 36);
+        _context->RSSetViewports(1, &vp);
+        _context->OMSetBlendState(null, null, 0xffffffff);
+        var rtv = _fpPic.Rtv;
+        _context->OMSetRenderTargets(1, &rtv, null);
+        var sceneSrv = _sceneCopySrv;
+        _context->PSSetShaderResources(1, 1, &sceneSrv);
+        _context->PSSetShader(_psFingerprint, null, 0);
+        _context->Draw(3, 0);
+        _context->OMSetRenderTargets(1, &oldRtv, oldDsv);
+        if(oldRtv != null) oldRtv->Release();
+        if(oldDsv != null) oldDsv->Release();
+
+        var write = (_fpFrame & 1) == 0 ? _fpStaging0 : _fpStaging1;
+        var read = (_fpFrame & 1) == 0 ? _fpStaging1 : _fpStaging0;
+        _context->CopyResource((ID3D11Resource*)write, (ID3D11Resource*)_fpPic.Tex);
+        bool first = _fpFrame == 0;
+        _fpFrame++;
+        if(first)
+            return false;
+
+        D3D11_MAPPED_SUBRESOURCE m;
+        if(_context->Map((ID3D11Resource*)read, 0, D3D11_MAP.D3D11_MAP_READ, 0x100000 /* don't wait */, &m).FAILED)
+            return false;
+        var now = new float[64 * 36 * 3];
+        for(int y = 0; y < 36; y++)
+        {
+            var row = (Half*)((byte*)m.pData + y * m.RowPitch);
+            for(int x = 0; x < 64; x++)
+            {
+                now[(y * 64 + x) * 3] = (float)row[x * 4];
+                now[(y * 64 + x) * 3 + 1] = (float)row[x * 4 + 1];
+                now[(y * 64 + x) * 3 + 2] = (float)row[x * 4 + 2];
+            }
+        }
+        _context->Unmap((ID3D11Resource*)read, 0);
+
+        float maxDiff = float.MaxValue;
+        if(_fpLast != null)
+        {
+            maxDiff = 0;
+            for(int n = 0; n < now.Length; n++)
+                maxDiff = MathF.Max(maxDiff, MathF.Abs(now[n] - _fpLast[n]));
+        }
+        _fpLast = now;
+
+        // Still for about half a second (30 checks in a row), and at least a second overall.
+        _fpStable = maxDiff < 0.006f ? _fpStable + 1 : 0;
+        return _fpStable >= 30 && _fpWaited >= 60;
+    }
+
+    private bool CreatePic(uint w, uint h, DXGI_FORMAT format, out CapPic pic)
+    {
+        pic = default;
+        var desc = new D3D11_TEXTURE2D_DESC
+        {
+            Width = w, Height = h, MipLevels = 1, ArraySize = 1,
+            Format = format,
+            SampleDesc = new DXGI_SAMPLE_DESC { Count = 1, Quality = 0 },
+            Usage = D3D11_USAGE.D3D11_USAGE_DEFAULT,
+            BindFlags = (uint)(D3D11_BIND_FLAG.D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_FLAG.D3D11_BIND_RENDER_TARGET),
+        };
+        ID3D11Texture2D* t; ID3D11RenderTargetView* r; ID3D11ShaderResourceView* v;
+        if(_device->CreateTexture2D(&desc, null, &t).FAILED) return false;
+        pic.Tex = t;
+        if(_device->CreateRenderTargetView((ID3D11Resource*)t, null, &r).FAILED) { ReleasePic(ref pic); return false; }
+        pic.Rtv = r;
+        if(_device->CreateShaderResourceView((ID3D11Resource*)t, null, &v).FAILED) { ReleasePic(ref pic); return false; }
+        pic.Srv = v;
+        return true;
+    }
+
+    private static void ReleasePic(ref CapPic pic)
+    {
+        if(pic.Srv != null) pic.Srv->Release();
+        if(pic.Rtv != null) pic.Rtv->Release();
+        if(pic.Tex != null) pic.Tex->Release();
+        pic = default;
+    }
+
+    private void ReleaseFingerprint()
+    {
+        ReleasePic(ref _fpPic);
+        if(_fpStaging0 != null) _fpStaging0->Release();
+        if(_fpStaging1 != null) _fpStaging1->Release();
+        _fpStaging0 = null; _fpStaging1 = null;
+        _fpLast = null;
+    }
+
+    private bool EnsureCaptureTextures(D3D11_TEXTURE2D_DESC rtDesc)
+    {
+        // Big shots (wider than 4K, or when double size is used) are shrunk to half size,
+        // each pixel averaging a 2x2 block: smooth, supersampled edges.
+        bool shrink = global::Brio.Config.ConfigurationService.Instance?.Configuration.Interface.ShrinkBigTransparentPngs ?? true;
+        int scale = s_forceScale > 0 ? s_forceScale : (shrink && rtDesc.Width > 3840 ? 2 : 1);
+        uint outW = rtDesc.Width / (uint)scale, outH = rtDesc.Height / (uint)scale;
+
+        ReleaseCaptureTextures();
+        _capScale = scale;
+        _capCount = MaxCapColors; // one color at a time now, so all 12 always fit
+
+        if(!CreatePic(outW, outH, DXGI_FORMAT.DXGI_FORMAT_R16G16B16A16_FLOAT, out _capAvg)
+            || !CreatePic(outW, outH, DXGI_FORMAT.DXGI_FORMAT_R32G32B32A32_FLOAT, out _capSumA)
+            || !CreatePic(outW, outH, DXGI_FORMAT.DXGI_FORMAT_R32G32B32A32_FLOAT, out _capSumB)
+            || !CreatePic(outW, outH, DXGI_FORMAT.DXGI_FORMAT_R16_FLOAT, out _capBrightPic))
+        {
+            ReleaseCaptureTextures();
+            return false;
+        }
+
+        var outDesc = new D3D11_TEXTURE2D_DESC
+        {
+            Width = outW, Height = outH, MipLevels = 1, ArraySize = 1,
+            Format = DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM,
+            SampleDesc = new DXGI_SAMPLE_DESC { Count = 1, Quality = 0 },
+            Usage = D3D11_USAGE.D3D11_USAGE_DEFAULT,
+            BindFlags = (uint)D3D11_BIND_FLAG.D3D11_BIND_RENDER_TARGET,
+        };
+        ID3D11Texture2D* o;
+        if(_device->CreateTexture2D(&outDesc, null, &o).FAILED) { ReleaseCaptureTextures(); return false; }
+        _capOut = o;
+        ID3D11RenderTargetView* ortv;
+        if(_device->CreateRenderTargetView((ID3D11Resource*)o, null, &ortv).FAILED) { ReleaseCaptureTextures(); return false; }
+        _capOutRtv = ortv;
+
+        var stagingDesc = outDesc;
+        stagingDesc.Usage = D3D11_USAGE.D3D11_USAGE_STAGING;
+        stagingDesc.BindFlags = 0;
+        stagingDesc.CPUAccessFlags = (uint)D3D11_CPU_ACCESS_FLAG.D3D11_CPU_ACCESS_READ;
+        ID3D11Texture2D* st;
+        if(_device->CreateTexture2D(&stagingDesc, null, &st).FAILED) { ReleaseCaptureTextures(); return false; }
+        _capStaging = st;
+
+        _capW = outW;
+        _capH = outH;
+        return true;
+    }
+
+    private void ReleaseCaptureTextures()
+    {
+        ReleasePic(ref _capAvg);
+        ReleasePic(ref _capSumA);
+        ReleasePic(ref _capSumB);
+        ReleasePic(ref _capBrightPic);
+        if(_capOutRtv != null) _capOutRtv->Release();
+        if(_capOut != null) _capOut->Release();
+        if(_capStaging != null) _capStaging->Release();
+        _capOutRtv = null; _capOut = null; _capStaging = null;
+        _capW = _capH = 0;
+    }
+
+    // ---------- Setup ----------
+
+    private bool Initialize()
+    {
+        try
+        {
+            var handle = _pluginInterface.UiBuilder.DeviceHandle;
+            if(handle == 0)
+            {
+                Status = "No graphics device yet.";
+                return false;
+            }
+
+            _device = (ID3D11Device*)handle;
+            _device->AddRef();
+
+            ID3D11DeviceContext* context;
+            _device->GetImmediateContext(&context);
+            _context = context;
+
+            var vsCode = Compile("VSMain", "vs_5_0");
+            var psCode = Compile("PSMain", "ps_5_0");
+            if(vsCode == null || psCode == null)
+                return Fail("Couldn't compile the background shader (see log).");
+
+            ID3D11VertexShader* vs;
+            ID3D11PixelShader* ps;
+            if(_device->CreateVertexShader(vsCode->GetBufferPointer(), vsCode->GetBufferSize(), null, &vs).FAILED)
+                return Fail("Couldn't create the vertex shader.");
+            if(_device->CreatePixelShader(psCode->GetBufferPointer(), psCode->GetBufferSize(), null, &ps).FAILED)
+                return Fail("Couldn't create the pixel shader.");
+            vsCode->Release();
+            psCode->Release();
+            _vs = vs;
+            _ps = ps;
+
+            var accumCode = Compile("PSAccum", "ps_5_0");
+            if(accumCode != null)
+            {
+                ID3D11PixelShader* psAccum;
+                if(_device->CreatePixelShader(accumCode->GetBufferPointer(), accumCode->GetBufferSize(), null, &psAccum).SUCCEEDED)
+                    _psAccum = psAccum;
+                accumCode->Release();
+            }
+
+            var phaseCode = Compile("PSPhase", "ps_5_0");
+            if(phaseCode != null)
+            {
+                ID3D11PixelShader* psPhase;
+                if(_device->CreatePixelShader(phaseCode->GetBufferPointer(), phaseCode->GetBufferSize(), null, &psPhase).SUCCEEDED)
+                    _psPhase = psPhase;
+                phaseCode->Release();
+            }
+            var opaqueCode = Compile("PSOpaque", "ps_5_0");
+            if(opaqueCode != null)
+            {
+                ID3D11PixelShader* psOpaque;
+                if(_device->CreatePixelShader(opaqueCode->GetBufferPointer(), opaqueCode->GetBufferSize(), null, &psOpaque).SUCCEEDED)
+                    _psOpaque = psOpaque;
+                opaqueCode->Release();
+            }
+            var fpCode = Compile("PSFingerprint", "ps_5_0");
+            if(fpCode != null)
+            {
+                ID3D11PixelShader* psFp;
+                if(_device->CreatePixelShader(fpCode->GetBufferPointer(), fpCode->GetBufferSize(), null, &psFp).SUCCEEDED)
+                    _psFingerprint = psFp;
+                fpCode->Release();
+            }
+
+            var matteCode = Compile("PSMatte", "ps_5_0");
+            if(matteCode != null)
+            {
+                ID3D11PixelShader* psMatte;
+                if(_device->CreatePixelShader(matteCode->GetBufferPointer(), matteCode->GetBufferSize(), null, &psMatte).SUCCEEDED)
+                    _psMatte = psMatte;
+                matteCode->Release();
+            }
+
+            // The background meter (a 1x1 float picture plus two copies the CPU can read).
+            var measureCode = Compile("PSMeasure", "ps_5_0");
+            if(measureCode != null)
+            {
+                ID3D11PixelShader* psMeasure;
+                if(_device->CreatePixelShader(measureCode->GetBufferPointer(), measureCode->GetBufferSize(), null, &psMeasure).SUCCEEDED)
+                    _psMeasure = psMeasure;
+                measureCode->Release();
+
+                var texDesc = new D3D11_TEXTURE2D_DESC
+                {
+                    Width = 1, Height = 1, MipLevels = 1, ArraySize = 1,
+                    Format = DXGI_FORMAT.DXGI_FORMAT_R32G32B32A32_FLOAT,
+                    SampleDesc = new DXGI_SAMPLE_DESC { Count = 1, Quality = 0 },
+                    Usage = D3D11_USAGE.D3D11_USAGE_DEFAULT,
+                    BindFlags = (uint)D3D11_BIND_FLAG.D3D11_BIND_RENDER_TARGET,
+                };
+                ID3D11Texture2D* measureTex;
+                if(_device->CreateTexture2D(&texDesc, null, &measureTex).SUCCEEDED)
+                {
+                    _measureTex = measureTex;
+                    ID3D11RenderTargetView* measureRtv;
+                    if(_device->CreateRenderTargetView((ID3D11Resource*)measureTex, null, &measureRtv).SUCCEEDED)
+                        _measureRtv = measureRtv;
+
+                    texDesc.Usage = D3D11_USAGE.D3D11_USAGE_STAGING;
+                    texDesc.BindFlags = 0;
+                    texDesc.CPUAccessFlags = (uint)D3D11_CPU_ACCESS_FLAG.D3D11_CPU_ACCESS_READ;
+                    ID3D11Texture2D* s0;
+                    ID3D11Texture2D* s1;
+                    if(_device->CreateTexture2D(&texDesc, null, &s0).SUCCEEDED) _measureStaging0 = s0;
+                    if(_device->CreateTexture2D(&texDesc, null, &s1).SUCCEEDED) _measureStaging1 = s1;
+                    if(_measureStaging0 == null || _measureStaging1 == null)
+                    {
+                        if(_measureRtv != null) { _measureRtv->Release(); _measureRtv = null; }
+                    }
+                }
+            }
+
+            var cbDesc = new D3D11_BUFFER_DESC
+            {
+                ByteWidth = (uint)((sizeof(Params) + 15) & ~15),
+                Usage = D3D11_USAGE.D3D11_USAGE_DYNAMIC,
+                BindFlags = (uint)D3D11_BIND_FLAG.D3D11_BIND_CONSTANT_BUFFER,
+                CPUAccessFlags = (uint)D3D11_CPU_ACCESS_FLAG.D3D11_CPU_ACCESS_WRITE,
+            };
+            ID3D11Buffer* cb;
+            if(_device->CreateBuffer(&cbDesc, null, &cb).FAILED)
+                return Fail("Couldn't create the constant buffer.");
+            _cb = cb;
+
+            var samplerDesc = new D3D11_SAMPLER_DESC
+            {
+                Filter = D3D11_FILTER.D3D11_FILTER_MIN_MAG_MIP_POINT,
+                AddressU = D3D11_TEXTURE_ADDRESS_MODE.D3D11_TEXTURE_ADDRESS_CLAMP,
+                AddressV = D3D11_TEXTURE_ADDRESS_MODE.D3D11_TEXTURE_ADDRESS_CLAMP,
+                AddressW = D3D11_TEXTURE_ADDRESS_MODE.D3D11_TEXTURE_ADDRESS_CLAMP,
+                ComparisonFunc = D3D11_COMPARISON_FUNC.D3D11_COMPARISON_NEVER,
+                MaxLOD = float.MaxValue,
+            };
+            ID3D11SamplerState* sampler;
+            if(_device->CreateSamplerState(&samplerDesc, &sampler).FAILED)
+                return Fail("Couldn't create the sampler.");
+            _sampler = sampler;
+
+            var rasterDesc = new D3D11_RASTERIZER_DESC
+            {
+                FillMode = D3D11_FILL_MODE.D3D11_FILL_SOLID,
+                CullMode = D3D11_CULL_MODE.D3D11_CULL_NONE,
+                DepthClipEnable = true,
+            };
+            ID3D11RasterizerState* rasterizer;
+            if(_device->CreateRasterizerState(&rasterDesc, &rasterizer).FAILED)
+                return Fail("Couldn't create the rasterizer state.");
+            _rasterizer = rasterizer;
+
+            // Alpha blending, so character edges can be mixed with the color.
+            var blendDesc = new D3D11_BLEND_DESC();
+            blendDesc.RenderTarget[0].BlendEnable = true;
+            blendDesc.RenderTarget[0].SrcBlend = D3D11_BLEND.D3D11_BLEND_SRC_ALPHA;
+            blendDesc.RenderTarget[0].DestBlend = D3D11_BLEND.D3D11_BLEND_INV_SRC_ALPHA;
+            blendDesc.RenderTarget[0].BlendOp = D3D11_BLEND_OP.D3D11_BLEND_OP_ADD;
+            blendDesc.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND.D3D11_BLEND_ZERO;
+            blendDesc.RenderTarget[0].DestBlendAlpha = D3D11_BLEND.D3D11_BLEND_ONE;
+            blendDesc.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP.D3D11_BLEND_OP_ADD;
+            blendDesc.RenderTarget[0].RenderTargetWriteMask = (byte)D3D11_COLOR_WRITE_ENABLE.D3D11_COLOR_WRITE_ENABLE_ALL;
+            ID3D11BlendState* blend;
+            if(_device->CreateBlendState(&blendDesc, &blend).FAILED)
+                return Fail("Couldn't create the blend state.");
+            _blend = blend;
+
+            // Adding frames together (transparent screenshot averaging).
+            var addDesc = new D3D11_BLEND_DESC();
+            addDesc.RenderTarget[0].BlendEnable = true;
+            addDesc.RenderTarget[0].SrcBlend = D3D11_BLEND.D3D11_BLEND_ONE;
+            addDesc.RenderTarget[0].DestBlend = D3D11_BLEND.D3D11_BLEND_ONE;
+            addDesc.RenderTarget[0].BlendOp = D3D11_BLEND_OP.D3D11_BLEND_OP_ADD;
+            addDesc.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND.D3D11_BLEND_ONE;
+            addDesc.RenderTarget[0].DestBlendAlpha = D3D11_BLEND.D3D11_BLEND_ONE;
+            addDesc.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP.D3D11_BLEND_OP_ADD;
+            addDesc.RenderTarget[0].RenderTargetWriteMask = (byte)D3D11_COLOR_WRITE_ENABLE.D3D11_COLOR_WRITE_ENABLE_ALL;
+            ID3D11BlendState* blendAdd;
+            if(_device->CreateBlendState(&addDesc, &blendAdd).SUCCEEDED)
+                _blendAdd = blendAdd;
+
+            Status = "Ready.";
+            Brio.Log.Info("[FlatBG] Built-in background pass ready.");
+            return true;
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Error(ex, "[FlatBG] Couldn't set up the built-in background pass.");
+            return Fail($"Setup error: {ex.Message}");
+        }
+    }
+
+    private bool Fail(string message)
+    {
+        _initFailed = true;
+        Status = message;
+        Brio.Log.Error($"[FlatBG] {message}");
+        return false;
+    }
+
+    private ID3DBlob* Compile(string entry, string target)
+    {
+        var source = Encoding.ASCII.GetBytes(ShaderSource);
+        var entryBytes = Encoding.ASCII.GetBytes(entry + "\0");
+        var targetBytes = Encoding.ASCII.GetBytes(target + "\0");
+        var nameBytes = Encoding.ASCII.GetBytes("BrioFlatBackground\0");
+
+        ID3DBlob* code = null;
+        ID3DBlob* errors = null;
+
+        fixed(byte* src = source)
+        fixed(byte* e = entryBytes)
+        fixed(byte* t = targetBytes)
+        fixed(byte* n = nameBytes)
+        {
+            var hr = DirectX.D3DCompile(src, (nuint)source.Length, (sbyte*)n, null, null, (sbyte*)e, (sbyte*)t, 0, 0, &code, &errors);
+            if(hr.FAILED)
+            {
+                var message = errors != null
+                    ? Marshal.PtrToStringAnsi((nint)errors->GetBufferPointer(), (int)errors->GetBufferSize())
+                    : $"HRESULT 0x{hr.Value:X8}";
+                Brio.Log.Error($"[FlatBG] Shader compile error ({entry}): {message}");
+                if(errors != null) errors->Release();
+                if(code != null) code->Release();
+                return null;
+            }
+        }
+
+        if(errors != null) errors->Release();
+        return code;
+    }
+
+    /// <summary>A view of the depth buffer's stencil bits, made once per depth texture.</summary>
+    private ID3D11ShaderResourceView* GetStencilSrv(ID3D11ShaderResourceView* depthSrv)
+    {
+        ID3D11Resource* resource = null;
+        depthSrv->GetResource(&resource);
+        if(resource == null)
+            return null;
+
+        try
+        {
+            if((nint)resource == _stencilResource)
+                return _stencilSrv;
+
+            if(_stencilSrv != null) { _stencilSrv->Release(); _stencilSrv = null; }
+            _stencilResource = (nint)resource;
+
+            D3D11_TEXTURE2D_DESC desc;
+            ((ID3D11Texture2D*)resource)->GetDesc(&desc);
+
+            DXGI_FORMAT stencilFormat = desc.Format switch
+            {
+                DXGI_FORMAT.DXGI_FORMAT_R24G8_TYPELESS => DXGI_FORMAT.DXGI_FORMAT_X24_TYPELESS_G8_UINT,
+                DXGI_FORMAT.DXGI_FORMAT_R32G8X24_TYPELESS => DXGI_FORMAT.DXGI_FORMAT_X32_TYPELESS_G8X24_UINT,
+                _ => DXGI_FORMAT.DXGI_FORMAT_UNKNOWN,
+            };
+
+            if(stencilFormat == DXGI_FORMAT.DXGI_FORMAT_UNKNOWN || desc.SampleDesc.Count > 1)
+            {
+                StencilInfo = $"no stencil in depth format {desc.Format}, samples {desc.SampleDesc.Count}";
+                Brio.Log.Info($"[FlatBG] Stencil: {StencilInfo}.");
+                return null;
+            }
+
+            var srvDesc = new D3D11_SHADER_RESOURCE_VIEW_DESC
+            {
+                Format = stencilFormat,
+                ViewDimension = D3D_SRV_DIMENSION.D3D11_SRV_DIMENSION_TEXTURE2D,
+            };
+            srvDesc.Texture2D.MipLevels = 1;
+
+            ID3D11ShaderResourceView* srv;
+            if(_device->CreateShaderResourceView(resource, &srvDesc, &srv).FAILED)
+            {
+                StencilInfo = $"couldn't read stencil (format {desc.Format})";
+                Brio.Log.Info($"[FlatBG] Stencil: {StencilInfo}.");
+                return null;
+            }
+
+            _stencilSrv = srv;
+            StencilInfo = $"depth format {desc.Format}";
+            Brio.Log.Info($"[FlatBG] Stencil available ({StencilInfo}, {desc.Width}x{desc.Height}).");
+            return _stencilSrv;
+        }
+        finally
+        {
+            resource->Release();
+        }
+    }
+
+    private bool EnsureSceneCopy(D3D11_TEXTURE2D_DESC rtDesc)
+    {
+        if(_sceneCopy != null && _sceneW == rtDesc.Width && _sceneH == rtDesc.Height && _sceneFormat == (int)rtDesc.Format)
+            return true;
+
+        ReleaseSceneCopy();
+
+        var desc = new D3D11_TEXTURE2D_DESC
+        {
+            Width = rtDesc.Width,
+            Height = rtDesc.Height,
+            MipLevels = 1,
+            ArraySize = 1,
+            Format = rtDesc.Format,
+            SampleDesc = new DXGI_SAMPLE_DESC { Count = 1, Quality = 0 },
+            Usage = D3D11_USAGE.D3D11_USAGE_DEFAULT,
+            BindFlags = (uint)D3D11_BIND_FLAG.D3D11_BIND_SHADER_RESOURCE,
+        };
+
+        ID3D11Texture2D* texture;
+        if(_device->CreateTexture2D(&desc, null, &texture).FAILED)
+        {
+            Status = $"Couldn't copy the screen (format {rtDesc.Format}).";
+            return false;
+        }
+
+        var srvDesc = new D3D11_SHADER_RESOURCE_VIEW_DESC
+        {
+            Format = TypedFormat(rtDesc.Format),
+            ViewDimension = D3D_SRV_DIMENSION.D3D11_SRV_DIMENSION_TEXTURE2D,
+        };
+        srvDesc.Texture2D.MipLevels = 1;
+
+        ID3D11ShaderResourceView* srv;
+        if(_device->CreateShaderResourceView((ID3D11Resource*)texture, &srvDesc, &srv).FAILED)
+        {
+            texture->Release();
+            Status = $"Couldn't read the screen copy (format {rtDesc.Format}).";
+            return false;
+        }
+
+        _sceneCopy = texture;
+        _sceneCopySrv = srv;
+        _sceneW = rtDesc.Width;
+        _sceneH = rtDesc.Height;
+        _sceneFormat = (int)rtDesc.Format;
+        return true;
+    }
+
+    private static DXGI_FORMAT TypedFormat(DXGI_FORMAT format) => format switch
+    {
+        DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_TYPELESS => DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM,
+        DXGI_FORMAT.DXGI_FORMAT_B8G8R8A8_TYPELESS => DXGI_FORMAT.DXGI_FORMAT_B8G8R8A8_UNORM,
+        DXGI_FORMAT.DXGI_FORMAT_R10G10B10A2_TYPELESS => DXGI_FORMAT.DXGI_FORMAT_R10G10B10A2_UNORM,
+        DXGI_FORMAT.DXGI_FORMAT_R16G16B16A16_TYPELESS => DXGI_FORMAT.DXGI_FORMAT_R16G16B16A16_FLOAT,
+        _ => format,
+    };
+
+    private void ReleaseSceneCopy()
+    {
+        if(_sceneCopySrv != null) { _sceneCopySrv->Release(); _sceneCopySrv = null; }
+        if(_sceneCopy != null) { _sceneCopy->Release(); _sceneCopy = null; }
+    }
+
+    /// <summary>Lets you try again after changing a troubleshooting option.</summary>
+    public void Retry()
+    {
+        _initFailed = false;
+        _hasLoggedDepth = false;
+        Status = "Retrying...";
+    }
+
+    public void Dispose()
+    {
+        _pluginInterface.UiBuilder.Draw -= OnDraw;
+
+        ReleaseSceneCopy();
+        if(_stencilSrv != null) _stencilSrv->Release();
+        _stencilSrv = null;
+        if(_rasterizer != null) _rasterizer->Release();
+        if(_blend != null) _blend->Release();
+        _blend = null;
+        if(_psMeasure != null) _psMeasure->Release();
+        if(_psMatte != null) _psMatte->Release();
+        _psMatte = null;
+        if(_psAccum != null) _psAccum->Release();
+        _psAccum = null;
+        if(_psPhase != null) _psPhase->Release();
+        _psPhase = null;
+        if(_psFingerprint != null) _psFingerprint->Release();
+        _psFingerprint = null;
+        if(_psOpaque != null) _psOpaque->Release();
+        _psOpaque = null;
+        ReleaseFingerprint();
+        if(_blendAdd != null) _blendAdd->Release();
+        _blendAdd = null;
+        ReleaseCaptureTextures();
+        if(_measureRtv != null) _measureRtv->Release();
+        if(_measureTex != null) _measureTex->Release();
+        if(_measureStaging0 != null) _measureStaging0->Release();
+        if(_measureStaging1 != null) _measureStaging1->Release();
+        _psMeasure = null; _measureRtv = null; _measureTex = null; _measureStaging0 = null; _measureStaging1 = null;
+        if(_sampler != null) _sampler->Release();
+        if(_cb != null) _cb->Release();
+        if(_ps != null) _ps->Release();
+        if(_vs != null) _vs->Release();
+        if(_context != null) _context->Release();
+        if(_device != null) _device->Release();
+        _rasterizer = null; _sampler = null; _cb = null; _ps = null; _vs = null; _context = null; _device = null;
+
+        if(Instance == this)
+            Instance = null;
+    }
+}

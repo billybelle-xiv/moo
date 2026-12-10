@@ -1,4 +1,4 @@
-﻿using Dalamud.IoC;
+using Dalamud.IoC;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
 
@@ -18,6 +18,7 @@ public class DalamudPluginService
     [PluginService] public IToastGui ToastGui { get; private set; } = null!;
     [PluginService] public ITargetManager TargetManager { get; private set; } = null!;
     [PluginService] public ITextureProvider TextureProvider { get; private set; } = null!;
+    [PluginService] public ITextureReadbackProvider TextureReadbackProvider { get; private set; } = null!;
     [PluginService] public IPluginLog Log { get; private set; } = null!;
     [PluginService] public IChatGui ChatGui { get; private set; } = null!;
     [PluginService] public IKeyState KeyState { get; private set; } = null!;
@@ -25,6 +26,7 @@ public class DalamudPluginService
     [PluginService] public IGameGui GameGui { get; private set; } = null!;
     [PluginService] public IGameConfig GameConfig { get; private set; } = null!;
     [PluginService] public INotificationManager NotificationManager { get; private set; } = null!;
+    [PluginService] public IAddonLifecycle AddonLifecycle { get; private set; } = null!;
 
     public DalamudPluginService(IDalamudPluginInterface pluginInterface)
     {

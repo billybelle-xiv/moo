@@ -77,7 +77,7 @@ public class ModelPosingCapability : ActorCharacterCapability, ITransformable
         ResetTransform();
     }
 
-    public void ImportModelPose(PoseData poseFile, PoseImporterOptions options, bool isLoadingAsScene, bool applyModelTransform)
+    public void ImportModelPose(PoseData poseFile, PoseImporterOptions options, bool isLoadingAsScene, bool applyModelTransform, bool forceAbsolutePosition = false)
     {
         if(applyModelTransform)
         {
@@ -85,7 +85,7 @@ public class ModelPosingCapability : ActorCharacterCapability, ITransformable
             {
                 Transform = new Transform
                 {
-                    Position = ConfigurationService.Instance.Configuration.Import.PositionTransformType switch
+                    Position = (forceAbsolutePosition ? ScenePoseTransformType.Absolute : ConfigurationService.Instance.Configuration.Import.PositionTransformType) switch
                     {
                         ScenePoseTransformType.Difference => Transform.Position + poseFile.ModelDifference.Position,
                         ScenePoseTransformType.Absolute => poseFile.ModelAbsoluteValues.Position,

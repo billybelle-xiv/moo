@@ -102,6 +102,10 @@ public partial class EntityManager : MediatorSubscriberBase
         RefreshDebugEntity();
         RefreshTimelineEntity();
 
+        // BillyDrop (the solid color backdrop) sits at the very top of the list.
+        var billydropEntity = ActivatorUtilities.CreateInstance<BillydropEntity>(_serviceProvider);
+        AttachEntity(billydropEntity, _worldEntity);
+
         var environmentEntity = ActivatorUtilities.CreateInstance<EnvironmentContainerEntity>(_serviceProvider);
         AttachEntity(environmentEntity, _worldEntity);
 

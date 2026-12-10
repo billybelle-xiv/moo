@@ -1,4 +1,4 @@
-﻿using Brio.Capabilities.Camera;
+using Brio.Capabilities.Camera;
 using Brio.Capabilities.Timeline;
 using Brio.Config;
 using Brio.Core;
@@ -63,7 +63,7 @@ public class CameraEntity(IServiceProvider provider, int cameraID, CameraType ca
 
     public override bool IsWidgetBodyHidden => (ConfigurationService.Instance.Configuration.Posing.IfCameraWindowisOpenDontUseSceneManager && UIManager.IsCameraWindowOpen);
 
-    public CameraType CameraType { get; private set; } = cameraType;
+    public CameraType CameraType { get; set; } = cameraType;
 
     public bool IsDefaultCamera => CameraID == 0;
 

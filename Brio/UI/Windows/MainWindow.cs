@@ -1,4 +1,4 @@
-﻿using Brio.Config;
+using Brio.Config;
 using Brio.Entities;
 using Brio.Entities.Core;
 using Brio.Game.Core;
@@ -24,6 +24,7 @@ public class MainWindow : Window, IDisposable
 {
     private readonly SettingsWindow _settingsWindow;
     private readonly UpdateWindow _infoWindow;
+    private readonly BillyBrioWindow _billyBrioWindow;
     private readonly LibraryWindow _libraryWindow;
     private readonly ConfigurationService _configurationService;
     private readonly EntityManager _entityManager;
@@ -42,6 +43,7 @@ public class MainWindow : Window, IDisposable
         ConfigurationService configService,
         SettingsWindow settingsWindow,
         UpdateWindow infoWindow,
+        BillyBrioWindow billyBrioWindow,
         LibraryWindow libraryWindow,
         EntityManager entityManager,
         SceneService sceneService,
@@ -52,7 +54,7 @@ public class MainWindow : Window, IDisposable
         EntitySectionWindow entitySectionWindow,
         ProjectSystem projectSystem
         )
-        : base($" {Brio.Name} [{configService.Version}]###brio_main_window", ImGuiWindowFlags.AlwaysAutoResize)
+        : base($" {Brio.Name} [{configService.Version}]###brio_main_window", ImGuiWindowFlags.None)
     //: base($" {Brio.Name} [0.8.0.0]###brio_main_window", ImGuiWindowFlags.AlwaysAutoResize)
     {
         Namespace = "brio_main_namespace";
@@ -61,6 +63,7 @@ public class MainWindow : Window, IDisposable
         _settingsWindow = settingsWindow;
         _libraryWindow = libraryWindow;
         _infoWindow = infoWindow;
+        _billyBrioWindow = billyBrioWindow;
         _entityManager = entityManager;
         _gPoseService = gPoseService;
         _entitySelector = new(_entityManager, _gPoseService);
@@ -74,36 +77,25 @@ public class MainWindow : Window, IDisposable
         RespectCloseHotkey = false;
         AllowBackgroundBlur = false;
 
+        // Resizable: drag any edge or corner. Starts at Brio's usual size.
         SizeConstraints = new WindowSizeConstraints
         {
-            MaximumSize = new Vector2(280, MaxHeight),
-            MinimumSize = new Vector2(280, 200)
+            MinimumSize = new Vector2(280, 200),
+            MaximumSize = new Vector2(1600, 4000)
         };
+        Size = new Vector2(300, 600);
+        SizeCondition = ImGuiCond.FirstUseEver;
+    }
+
+    public override void OnOpen()
+    {
+        base.OnOpen();
+        _billyBrioWindow.ShowIfNeeded();
     }
 
     public override void Draw()
     {
         ImBrio.BlurWindow(ImGuiWindowFlags.None);
-
-        bool hasScrollbar = ImGui.GetScrollMaxY() > 0;
-        if(hasScrollbar)
-        {
-            var style = ImGui.GetStyle();
-
-            SizeConstraints = new WindowSizeConstraints
-            {
-                MaximumSize = new Vector2(280 + style.ScrollbarSize, MaxHeight),
-                MinimumSize = new Vector2(280 + style.ScrollbarSize, 200)
-            };
-        }
-        else if(hasScrollbar is false)
-        {
-            SizeConstraints = new WindowSizeConstraints
-            {
-                MaximumSize = new Vector2(280, MaxHeight),
-                MinimumSize = new Vector2(280, 200)
-            };
-        }
 
         //
 
@@ -139,6 +131,42 @@ public class MainWindow : Window, IDisposable
                 {
                     SpawnMenu.OpenUnifiedSpawnMenu();
                 }
+
+            // BillyBrio: transparent screenshot, right next to Spawn.
+            ImGui.SameLine();
+            using(ImRaii.Disabled(_gPoseService.IsGPosing == false || global::Brio.Game.World.FlatBackgroundRenderer.IsCapturing))
+                if(ImBrio.FontIconButton("billybrio_transparent_png",
+                    global::Brio.Game.World.FlatBackgroundRenderer.NormalScreenshotMode ? FontAwesomeIcon.Camera : FontAwesomeIcon.FileImage,
+                    global::Brio.Game.World.FlatBackgroundRenderer.NormalScreenshotMode
+                        ? "Take a screenshot\nExactly what's on screen, ReShade included: many frames averaged for an extra clean shot,\nat the size you picked (with Custom Resolution). Motion, physics and the HUD are handled for you.\nRight-click: transparent or normal, size, and where they're saved."
+                        : "Save transparent PNG\nYour characters and props with no background at all (hair strands and soft edges included),\nready to drop into Photoshop. Motion and physics are frozen for you while it works.\nRight-click: transparent or normal, size, and where they're saved.\n\nThe HUD is hidden for you too. The screen flashes through a few colors for a few seconds."))
+                {
+                    global::Brio.Game.World.FlatBackgroundRenderer.RequestCapture();
+                }
+            if(ImGui.IsItemClicked(ImGuiMouseButton.Right))
+                ImGui.OpenPopup("billybrio_png_popup");
+            using(var pngPopup = ImRaii.Popup("billybrio_png_popup"))
+            {
+                if(pngPopup.Success)
+                    global::Brio.Game.World.FlatBackgroundRenderer.DrawPngFolderControls();
+            }
+
+            // BillyDrop: a color square showing the backdrop color. Click = on/off,
+            // right-click = quick color and options.
+            ImGui.SameLine();
+            DrawBillydropSwatch();
+
+            // Optional helper plugin: a small, quiet hint until it's installed.
+            if(!global::Brio.Game.World.CustomResolutionLink.IsInstalled)
+            {
+                ImGui.SameLine();
+                using(ImRaii.PushColor(ImGuiCol.Text, ImGui.GetColorU32(ImGuiCol.TextDisabled)))
+                    if(ImBrio.FontIconButton("billybrio_get_cres", FontAwesomeIcon.Expand,
+                        "Optional: get Custom Resolution (free plugin by 0x0ade)\nBillyBrio uses it to render transparent PNGs at double size for super smooth edges.\nClick to open the plugin installer.", bordered: false))
+                    {
+                        global::Brio.Game.World.CustomResolutionLink.OpenInstaller();
+                    }
+            }
 
             ImBrio.VerticalSeparator(24, 1);
 
@@ -206,10 +234,34 @@ public class MainWindow : Window, IDisposable
         }
     }
 
+    private void DrawClearSceneConfirm()
+    {
+        using var popup = ImRaii.Popup("brio_clear_scene_confirm");
+        if(!popup.Success)
+            return;
+
+        ImGui.Text("Clear the scene?");
+        ImGui.TextDisabled("Removes every actor, camera, light and prop Brio added.");
+        ImGui.TextDisabled("Your own character stays. Unsaved changes are lost.");
+
+        ImGui.Spacing();
+
+        if(ImBrio.Button("Clear", FontAwesomeIcon.Broom, new Vector2(110, 0), centerTest: true))
+        {
+            _sceneService.ClearScene();
+            ImGui.CloseCurrentPopup();
+        }
+
+        ImGui.SameLine();
+        if(ImBrio.Button("Cancel", FontAwesomeIcon.Times, new Vector2(110, 0), centerTest: true))
+            ImGui.CloseCurrentPopup();
+    }
+
     private void DrawHeaderButtons()
     {
         float buttonWidths = 25;
-        float line1FinalWidth = ImBrio.GetRemainingWidth() - (((buttonWidths * 2) * ImGuiHelpers.GlobalScale) + (ImGui.GetStyle().ItemSpacing.X * 2) + ImGui.GetStyle().WindowBorderSize);
+        // Room for three small icon buttons now: Clear Scene, Info and Settings.
+        float line1FinalWidth = ImBrio.GetRemainingWidth() - (((buttonWidths * 3) * ImGuiHelpers.GlobalScale) + (ImGui.GetStyle().ItemSpacing.X * 3) + ImGui.GetStyle().WindowBorderSize);
 
         float line1Width = (line1FinalWidth / 2) - 3;
 
@@ -229,14 +281,24 @@ public class MainWindow : Window, IDisposable
             ImGui.SameLine();
             if(ImBrio.Button("Library", FontAwesomeIcon.BookBookmark, new Vector2(line1Width, 0), centerTest: true))
                 _libraryWindow.Toggle();
+
+            // Clear Scene: a fresh start for a new project, with a quick confirm.
+            ImGui.SameLine();
+            if(ImBrio.FontIconButton(FontAwesomeIcon.Broom, new(buttonWidths, 0)))
+                ImGui.OpenPopup("brio_clear_scene_confirm");
+
+            if(ImGui.IsItemHovered())
+                ImGui.SetTooltip("Clear Scene\nRemoves every actor, camera, light and prop Brio added.\nYour own character stays.");
+
+            DrawClearSceneConfirm();
         }
 
         ImGui.SameLine();
         if(ImBrio.FontIconButton(FontAwesomeIcon.InfoCircle, new(buttonWidths, 0)))
-            _infoWindow.Toggle();
+            _billyBrioWindow.ToggleWhatsNew();
 
         if(ImGui.IsItemHovered())
-            ImGui.SetTooltip("Information & Changelog");
+            ImGui.SetTooltip("What's new & everything BillyBrio adds");
 
         ImGui.SameLine();
         if(ImBrio.FontIconButton(FontAwesomeIcon.Cog, new(buttonWidths, 0)))
@@ -261,5 +323,46 @@ public class MainWindow : Window, IDisposable
     public void Dispose()
     {
         GC.SuppressFinalize(this);
+    }
+
+    private void DrawBillydropSwatch()
+    {
+        var service = global::Brio.Game.World.FlatBackgroundService.Instance;
+        if(service is null)
+            return;
+        var st = service.Settings;
+        float size = ImGui.GetFrameHeight();
+        var pos = ImGui.GetCursorScreenPos();
+
+        using(ImRaii.Disabled(_gPoseService.IsGPosing == false))
+        {
+            var c = st.Color;
+            var swatch = st.Enabled ? new Vector4(c, 1f) : new Vector4(c, 0.35f);
+            if(ImGui.ColorButton("###billydrop_swatch", swatch,
+                ImGuiColorEditFlags.NoTooltip | ImGuiColorEditFlags.AlphaPreview | ImGuiColorEditFlags.NoDragDrop,
+                new Vector2(size, size)))
+            {
+                st.Enabled = !st.Enabled;
+            }
+            if(ImGui.IsItemClicked(ImGuiMouseButton.Right))
+                ImGui.OpenPopup("billydrop_quick_popup");
+            ImBrio.AttachToolTip(st.Enabled
+                ? "BillyDrop is on\nClick: turn it off\nRight-click: change the color"
+                : "BillyDrop (solid color backdrop)\nClick: turn it on\nRight-click: change the color");
+
+            // A slash across the square while it's off.
+            if(!st.Enabled)
+            {
+                var dl = ImGui.GetWindowDrawList();
+                dl.AddLine(new Vector2(pos.X + 3, pos.Y + size - 3), new Vector2(pos.X + size - 3, pos.Y + 3),
+                    ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 0.85f)), 2f);
+            }
+        }
+
+        using(var popup = ImRaii.Popup("billydrop_quick_popup"))
+        {
+            if(popup.Success)
+                global::Brio.UI.Widgets.World.BillydropWidget.DrawQuickPopup();
+        }
     }
 }

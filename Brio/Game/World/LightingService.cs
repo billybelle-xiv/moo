@@ -474,6 +474,9 @@ public unsafe class LightingService : MediatorSubscriberBase
            if(!string.IsNullOrEmpty(dto.FriendlyName) && entity is LightEntity lightEntity)
                lightEntity.RawName = dto.FriendlyName;
 
+           if(dto.IsTransformFrozen && entity.TryGetCapability<global::Brio.Capabilities.World.LightTransformCapability>(out var lightTransform))
+               lightTransform.IsTransformFrozen = true;
+
            if(folder is not null)
                _entityManager.MoveEntity(entity, folder);
        });

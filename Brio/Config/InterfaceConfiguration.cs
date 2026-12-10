@@ -1,4 +1,4 @@
-﻿namespace Brio.Config;
+namespace Brio.Config;
 
 public class InterfaceConfiguration
 {
@@ -6,6 +6,26 @@ public class InterfaceConfiguration
     public bool ShowInGPose { get; set; } = true;
     public bool ShowInCutscene { get; set; } = false;
     public bool ShowWhenUIHidden { get; set; } = false;
+
+    // BillyBrio: hide the game's own windows in GPose (only BillyBrio's stay on screen)
+    public bool HideGameWindowsInGPose { get; set; } = false;
+    public bool ScrollChangesCameraSpeed { get; set; } = true; // free cam: mouse wheel = movement speed
+    public float ScrollCameraSpeedStep { get; set; } = 15f;     // percent per wheel notch
+    public string TransparentPngFolder { get; set; } = string.Empty;
+    public bool ShrinkBigTransparentPngs { get; set; } = true; // > 4K wide: save at half size (supersampled)
+    public int ScreenshotMode { get; set; } = 0;                 // 0 = transparent background, 1 = normal screenshot
+    public bool SupersampleTransparentPngs { get; set; } = true; // render at 2x the PNG size, then shrink
+    public int TransparentPngResolution { get; set; } = 3;     // 0 = screen size, 1 = 1080p, 2 = 1440p, 3 = 4K (needs Custom Resolution) // empty = Pictures\BillyBrio
+    public bool KeepChatWhenHidingGameWindows { get; set; } = false;
+
+    // BillyBrio: hide people and things out in the world while in GPose
+    public bool HideOverworldInGPose { get; set; } = false;
+    public bool HidePlayers { get; set; } = true;
+    public bool HideNpcs { get; set; } = true;
+    public bool HideMonsters { get; set; } = true;
+    public bool HideCompanions { get; set; } = true;   // minions, mounts, fashion accessories
+    public bool HideObjects { get; set; } = true;      // aetherytes, gathering points, other clickable objects
+    public bool HideStrayModels { get; set; } = true;  // weapons/props left floating with no owner
     public bool CensorActorNames { get; set; } = true;
 
     // Transform Movement Speed
@@ -19,4 +39,10 @@ public class InterfaceConfiguration
 
     // Free Camera Mouse Sensitivity
     public float DefaultFreeCameraMouseSensitivity { get; set; } = 0.1f;
+
+    // The default camera starts as a free camera when you enter GPose or clear the scene.
+    public bool DefaultCameraStartsAsFreeCamera { get; set; } = true;
+
+    // Save the game's own GPose settings (sliders, light colors...) with scenes.
+    public bool SaveVanillaGPoseSettings { get; set; } = true;
 }

@@ -1,4 +1,4 @@
-﻿using Brio.Capabilities.Core;
+using Brio.Capabilities.Core;
 using Brio.Entities;
 using Brio.Entities.Actor;
 using Brio.Entities.Core;
@@ -24,6 +24,7 @@ public class ActorContainerCapability : Capability
     public bool CanControlCharacters => _gPoseService.IsGPosing;
 
     public ObjectMonitorService ObjectMonitorService => _objectMonitorService;
+    public ActorSpawnService ActorSpawnService => _actorSpawnService;
     public WorldObjectService WorldObjectService => _worldObjectService;
 
     public ActorContainerCapability(Entity parent, ObjectMonitorService objectMonitorService, EntityManager entityManager, ActorSpawnService actorSpawnService, TargetService targetService, GPoseService gPoseService, WorldObjectService worldObjectService) : base(parent)

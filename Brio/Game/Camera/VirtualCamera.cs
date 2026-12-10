@@ -35,13 +35,17 @@ public unsafe partial class VirtualCamera
     [IgnoreMember] public bool IsActiveCamera { get; set; } = false;
     public bool IsFreeCamera { get; set; } = false;
     public bool IsCutsceneCamera { get; set; } = false;
-    public bool IsPortraitMode { get; private set; } = false;
+    public bool IsPortraitMode { get; set; } = false; // public set so it's saved/loaded with scenes
 
     [IgnoreMember] public int CameraID { get; private set; } = -1;
 
     public Vector3 SpawnPosition = Vector3.Zero;
 
     public Vector3 RealPosition => BrioCamera->GetPosition();
+
+    // Where this camera actually views from. In free cam Brio drives the view
+    // from Position, while the game camera (RealPosition) stays behind.
+    [IgnoreMember] public Vector3 ViewPosition => IsFreeCamera ? Position : RealPosition;
 
     public Vector3 Position = Vector3.Zero;
     public Vector3 PositionOffset = Vector3.Zero;

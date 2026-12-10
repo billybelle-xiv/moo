@@ -1,4 +1,5 @@
-﻿using Brio.Capabilities.Actor;
+using Brio.Capabilities.Actor;
+using Brio.UI.Controls.Editors;
 using Brio.UI.Widgets.Core;
 using Dalamud.Bindings.ImGui;
 using System.Linq;
@@ -68,6 +69,13 @@ public class ActorContainerWidget(ActorContainerCapability capability) : Widget<
                 Capability.WorldObjectService.SpawnStaticVfx("bgcommon/world/common/vfx_for_bg/eff/val_obj001_o.avfx");
             }
 
+            ImGui.EndMenu();
+        }
+
+        if(ImGui.BeginMenu("Nearby Player...###containerwidgetpopup_nearby"))
+        {
+            if(NearbyPlayerPicker.Draw(Capability.ActorSpawnService, Capability.ObjectMonitorService.ObjectTable))
+                ImGui.CloseCurrentPopup();
             ImGui.EndMenu();
         }
 

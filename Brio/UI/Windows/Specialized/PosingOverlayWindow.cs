@@ -14,6 +14,7 @@ using Brio.Game.World.Interop;
 using Brio.Input;
 using Brio.Services;
 using Brio.Services.MediatorMessages;
+using Brio.UI;
 using Brio.UI.Controls.Editors;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Bindings.ImGuizmo;
@@ -40,6 +41,7 @@ public unsafe class PosingOverlayWindow : MediatorWindow
     private readonly GPoseService _gPoseService;
     private readonly LightingService _lightingService;
     private readonly IGameGui _gameGui;
+    private readonly VirtualCameraManager _virtualCameraManager;
 
     private readonly PosingTransformEditor _posingTransformEditor = new();
 
@@ -51,7 +53,7 @@ public unsafe class PosingOverlayWindow : MediatorWindow
 
     private Transform? _trackingTransform;
 
-    public PosingOverlayWindow(EntityManager entityManager, IGameGui gameGui, Mediator mediator, CameraService cameraService, LightingService lightingService, ConfigurationService configService, PosingService posingService, GPoseService gPoseService)
+    public PosingOverlayWindow(EntityManager entityManager, IGameGui gameGui, Mediator mediator, CameraService cameraService, LightingService lightingService, ConfigurationService configService, PosingService posingService, GPoseService gPoseService, VirtualCameraManager virtualCameraManager)
         : base(mediator, "##brio_posing_overlay_window", ImGuiWindowFlags.AlwaysAutoResize, true)
     {
         Namespace = "brio_posing_overlay_namespace";
@@ -65,6 +67,7 @@ public unsafe class PosingOverlayWindow : MediatorWindow
         _gPoseService = gPoseService;
         _lightingService = lightingService;
         _gameGui = gameGui;
+        _virtualCameraManager = virtualCameraManager;
 
         mediator.Subscribe<GposeStateChangedMessage>(this, (state) => OnGPoseStateChanged(state.NewState));
     }
@@ -99,6 +102,27 @@ public unsafe class PosingOverlayWindow : MediatorWindow
             return;
 
         var overlayConfig = _configurationService.Configuration.Posing;
+
+        // Vertical Previewer compatibility: while Portrait Mode is on, remap the
+        // mouse into the game's sideways screen space and move what we draw back
+        // into the shader's upright preview.
+        bool useVerticalPreview = overlayConfig.VerticalPreviewCompat && _virtualCameraManager.CurrentCamera?.IsPortraitMode == true;
+        if(useVerticalPreview)
+            VerticalPreviewMapping.Begin(overlayConfig);
+
+        try
+        {
+            DrawOverlay(overlayConfig);
+        }
+        finally
+        {
+            if(useVerticalPreview)
+                VerticalPreviewMapping.End(overlayConfig);
+        }
+    }
+
+    private void DrawOverlay(PosingConfiguration overlayConfig)
+    {
         var uiState = new OverlayUIState(overlayConfig, _trackingTransform.HasValue, _entityManager.SelectedEntitiesCount > 1);
 
         _clickables.Clear();
@@ -363,7 +387,7 @@ public unsafe class PosingOverlayWindow : MediatorWindow
 
         if(_hoveredIndices.Count != 0)
         {
-            ImGui.SetNextWindowPos(ImGui.GetMousePos() + new Vector2(15, 10), ImGuiCond.Always);
+            ImGui.SetNextWindowPos(VerticalPreviewMapping.RealMousePos + new Vector2(15, 10), ImGuiCond.Always);
             if(ImGui.Begin("gizmo_bone_select_preview", ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoInputs | ImGuiWindowFlags.NoMove))
             {
                 foreach(var idx in _hoveredIndices)
@@ -406,6 +430,11 @@ public unsafe class PosingOverlayWindow : MediatorWindow
 
     private void DrawPopup()
     {
+        // The popup is a normal window, so it needs the real cursor.
+        using var realMouse = VerticalPreviewMapping.UseRealMouse();
+        if(VerticalPreviewMapping.IsActive)
+            ImGui.SetNextWindowPos(VerticalPreviewMapping.RealMousePos, ImGuiCond.Appearing);
+
         using var popup = ImRaii.Popup(BoneSelectPopupName);
         if(!popup.Success)
             return;

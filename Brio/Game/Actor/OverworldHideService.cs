@@ -1,0 +1,517 @@
+using Brio.Game.GPose;
+using Dalamud.Game.ClientState.Objects.Types;
+using Dalamud.Plugin.Services;
+using System;
+using System.Collections.Generic;
+
+namespace Brio.Game.Actor;
+
+/// <summary>
+/// Hides the "real world" characters (other players, NPCs, minions, mounts...)
+/// that stay visible in GPose, so a loaded scene shows only what was saved in it.
+///
+/// These objects belong to the game server, so they're never destroyed, only
+/// hidden. Everything hidden here is shown again when you leave GPose.
+/// </summary>
+public class OverworldHideService : IDisposable
+{
+    private readonly IObjectTable _objectTable;
+    private readonly ActorRedrawService _redrawService;
+    private readonly GPoseService _gPoseService;
+    private readonly IFramework _framework;
+    private readonly global::Brio.Config.ConfigurationService _configService;
+
+    public static OverworldHideService? Instance { get; private set; }
+
+    private readonly List<(int Index, ulong GameObjectId)> _hidden = [];
+
+    public int HiddenCount => _hidden.Count;
+
+    public OverworldHideService(IObjectTable objectTable, ActorRedrawService redrawService, GPoseService gPoseService,
+        IFramework framework, global::Brio.Config.ConfigurationService configService)
+    {
+        Instance = this;
+        _objectTable = objectTable;
+        _redrawService = redrawService;
+        _gPoseService = gPoseService;
+        _framework = framework;
+        _configService = configService;
+
+        _gPoseService.OnGPoseStateChange += OnGPoseStateChange;
+        _framework.Update += OnFrameworkUpdate;
+    }
+
+    /// <summary>
+    /// Every frame: hide what the "Hide people and things" setting asks for, and/or
+    /// everything while the flat background wants it.
+    /// </summary>
+    private void OnFrameworkUpdate(IFramework framework)
+    {
+        var c = _configService.Configuration.Interface;
+        var filter = c.HideOverworldInGPose
+            ? new HideFilter(c.HidePlayers, c.HideNpcs, c.HideMonsters, c.HideCompanions, c.HideObjects, c.HideStrayModels)
+            : HideFilter.None;
+
+        if(global::Brio.Game.World.FlatBackgroundService.Instance?.WantsCreaturesHidden == true)
+            filter = filter.Or(HideFilter.All);
+
+        if(filter.Any && _gPoseService.IsGPosing)
+            SoftHideAll(filter);
+        else if(_hardHidden.Count > 0 || _softHidden.Count > 0 || _strayHidden.Count > 0)
+            SoftRestoreAll();
+    }
+
+    // People and things that walk around: players, NPCs, mobs (incl. pets/chocobos),
+    // minions, mounts, retainers and fashion accessories.
+    // (by number: 8 mount, 9 minion, 10 retainer, 15 fashion accessory, 17 follow mount)
+    private static bool IsLivingThing(IGameObject obj) => obj is ICharacter || (byte)obj.ObjectKind is 8 or 9 or 10 or 15 or 17;
+
+    /// <summary>Hides every visible overworld character. Only works while in GPose.</summary>
+    public int HideAllOverworldCharacters(bool quiet = false)
+    {
+        if(!_gPoseService.IsGPosing)
+            return 0;
+
+        int count = 0;
+
+        // Never hide your own character: Brio spawns every new actor (including
+        // the ones a scene loads) as a copy of it, and copying from a hidden
+        // character breaks things like the saved pose being applied.
+        var localPlayerId = _objectTable.LocalPlayer?.GameObjectId;
+
+        for(int i = ActorTableHelpers.OverworldStart; i <= ActorTableHelpers.OverworldEnd; i++)
+        {
+            var obj = _objectTable[i];
+            if(obj is null || !IsLivingThing(obj))
+                continue;
+
+            if(localPlayerId.HasValue && obj.GameObjectId == localPlayerId.Value)
+                continue;
+
+            // Only touch things that are currently shown, so we only ever
+            // re-show what we hid ourselves.
+            if(!_redrawService.IsDrawing(obj))
+                continue;
+
+            try
+            {
+                _redrawService.DisableDraw(obj);
+                _hidden.Add((i, obj.GameObjectId));
+                count++;
+            }
+            catch(Exception ex)
+            {
+                Brio.Log.Warning(ex, $"Couldn't hide overworld object {i}");
+            }
+        }
+
+        if(!quiet || count > 0)
+            Brio.Log.Info($"Hid {count} overworld characters.");
+        return count;
+    }
+
+    // ---------- Soft hide (flat background) ----------
+    // Turning a character's drawing off makes the game reload it, and for other
+    // players the game keeps turning it back on (they flash). Instead, the flat
+    // background just marks their model invisible every frame, which is instant,
+    // reloads nothing and is easy to undo.
+
+    private readonly Dictionary<int, (ulong GameObjectId, nint DrawObject)> _softHidden = [];
+    private readonly Dictionary<int, ulong> _hardHidden = [];
+
+    /// <summary>Which kinds of things to hide.</summary>
+    public readonly record struct HideFilter(bool Players, bool Npcs, bool Monsters, bool Companions, bool Objects, bool StrayModels)
+    {
+        public bool Any => Players || Npcs || Monsters || Companions || Objects || StrayModels;
+
+        public static readonly HideFilter All = new(true, true, true, true, true, true);
+        public static readonly HideFilter None = new(false, false, false, false, false, false);
+
+        public HideFilter Or(HideFilter o) => new(Players || o.Players, Npcs || o.Npcs, Monsters || o.Monsters,
+            Companions || o.Companions, Objects || o.Objects, StrayModels || o.StrayModels);
+
+        // ObjectKind by number: 1 player, 2 battle NPC (monsters, pets, chocobos), 3 event NPC,
+        // 4 treasure, 5 aetheryte, 6 gathering point, 7 event object, 8 mount, 9 minion,
+        // 10 retainer, 11 area object, 12 housing object, 14 reaction object, 15 fashion
+        // accessory, 16 card stand. 0 and 13 (cutscene actors) are never touched.
+        public bool Wants(byte kind) => kind switch
+        {
+            1 => Players,
+            2 => Monsters,
+            3 or 10 => Npcs,
+            8 or 9 or 15 or 17 => Companions,
+            4 or 5 or 6 or 7 or 11 or 12 or 14 or 16 => Objects,
+            _ => false,
+        };
+    }
+
+    // Things that must stay visible for a while (e.g. someone being copied by Nearby Players).
+    private readonly Dictionary<ulong, DateTime> _exempt = [];
+
+    /// <summary>Shows this object (if hidden) and leaves it alone for a few seconds.</summary>
+    public void Exempt(IGameObject obj, double seconds = 20)
+    {
+        _exempt[obj.GameObjectId] = DateTime.UtcNow.AddSeconds(seconds);
+        for(int i = 0; i < _objectTable.Length; i++)
+        {
+            var o = _objectTable[i];
+            if(o is not null && o.GameObjectId == obj.GameObjectId)
+            {
+                RestoreOne(i);
+                break;
+            }
+        }
+    }
+
+    private bool IsExempt(ulong id)
+    {
+        if(!_exempt.TryGetValue(id, out var until))
+            return false;
+        if(DateTime.UtcNow < until)
+            return true;
+        _exempt.Remove(id);
+        return false;
+    }
+
+    /// <summary>Call every frame: keeps the chosen kinds of overworld things hidden.</summary>
+    public unsafe int SoftHideAll(HideFilter filter)
+    {
+        if(!_gPoseService.IsGPosing || !filter.Any)
+        {
+            SoftRestoreAll();
+            return 0;
+        }
+
+        var localPlayerId = _objectTable.LocalPlayer?.GameObjectId;
+        int length = _objectTable.Length;
+        var wanted = new HashSet<int>();
+
+        for(int i = 0; i < length; i++)
+        {
+            // Skip GPose's own actors (yours and Brio's).
+            if(i >= ActorTableHelpers.OverworldEnd + 1 && i <= ActorTableHelpers.GPoseEnd)
+                continue;
+
+            var obj = _objectTable[i];
+            if(obj is null || !filter.Wants((byte)obj.ObjectKind))
+                continue;
+            if(localPlayerId.HasValue && obj.GameObjectId == localPlayerId.Value)
+                continue;
+            if(IsExempt(obj.GameObjectId))
+                continue;
+
+            var native = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)obj.Address;
+            if(native == null)
+                continue;
+
+            wanted.Add(i);
+
+            // Switch its drawing off completely (body, weapons, emote props, everything it
+            // holds), every frame, so the game never gets to show it again.
+            if(native->RenderFlags == 0)
+            {
+                try
+                {
+                    _redrawService.DisableDraw(obj);
+                    _hardHidden[i] = obj.GameObjectId;
+                }
+                catch(Exception ex)
+                {
+                    Brio.Log.Warning(ex, $"Couldn't hide overworld object {i}");
+                }
+            }
+
+            if(native->DrawObject == null)
+                continue;
+
+            var drawObject = native->DrawObject;
+            if(drawObject->IsVisible)
+                drawObject->IsVisible = false;
+
+            // Weapons and other attached bits are separate models: hide them too.
+            SetChildrenVisible((FFXIVClientStructs.FFXIV.Client.Graphics.Scene.Object*)drawObject, false);
+            SetWeaponsVisible(i, obj, false);
+
+            _softHidden[i] = (obj.GameObjectId, (nint)drawObject);
+        }
+
+        // Bring back anything whose box was just unticked (or that left the list).
+        var toRestore = new List<int>();
+        foreach(var index in _hardHidden.Keys)
+            if(!wanted.Contains(index)) toRestore.Add(index);
+        foreach(var index in _softHidden.Keys)
+            if(!wanted.Contains(index) && !toRestore.Contains(index)) toRestore.Add(index);
+        foreach(var index in toRestore)
+            RestoreOne(index);
+
+        if(filter.StrayModels)
+            HideStrayModels();
+        else
+            RestoreStrayModels();
+
+        return _softHidden.Count;
+    }
+
+    /// <summary>Shows one object this service hid (if it's still the same object).</summary>
+    private unsafe void RestoreOne(int index)
+    {
+        try
+        {
+            var obj = index < _objectTable.Length ? _objectTable[index] : null;
+
+            if(_hardHidden.Remove(index, out var hardId) && obj is not null && obj.GameObjectId == hardId)
+                _redrawService.EnableDraw(obj);
+
+            if(_softHidden.Remove(index, out var soft) && obj is not null && obj.GameObjectId == soft.GameObjectId)
+            {
+                var native = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)obj.Address;
+                if(native != null && native->DrawObject != null && (nint)native->DrawObject == soft.DrawObject)
+                {
+                    native->DrawObject->IsVisible = true;
+                    SetChildrenVisible((FFXIVClientStructs.FFXIV.Client.Graphics.Scene.Object*)native->DrawObject, true);
+                }
+                SetWeaponsVisible(index, obj, true);
+            }
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Warning(ex, $"Couldn't re-show overworld object {index}");
+        }
+    }
+
+    // ---------- Stray models (weapons left floating, models with no owner) ----------
+
+    private readonly HashSet<nint> _strayHidden = [];
+
+    /// <summary>
+    /// Hides every character-type model in the scene that doesn't belong to a GPose actor
+    /// (yours and Brio's): leftover weapons of hidden players, NPC props and so on.
+    /// </summary>
+    private unsafe void HideStrayModels()
+    {
+        var keep = new HashSet<nint>();
+        for(int i = ActorTableHelpers.GPoseStart - 1; i <= ActorTableHelpers.GPoseEnd && i < _objectTable.Length; i++)
+        {
+            var obj = _objectTable[i];
+            if(obj is null)
+                continue;
+            var native = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)obj.Address;
+            if(native == null || native->DrawObject == null)
+                continue;
+            keep.Add((nint)native->DrawObject);
+
+            if(obj is ICharacter character)
+            {
+                foreach(var slot in WeaponSlots)
+                {
+                    try
+                    {
+                        var data = global::Brio.Game.Actor.Extensions.CharacterExtensions.GetWeaponDrawObjectData(character, slot);
+                        if(data != null && data->DrawData.DrawObject != null)
+                            keep.Add((nint)data->DrawData.DrawObject);
+                    }
+                    catch { }
+                }
+            }
+        }
+
+        var world = FFXIVClientStructs.FFXIV.Client.Graphics.Scene.World.Instance();
+        if(world == null)
+            return;
+
+        var stack = new Stack<nint>();
+        var seen = new HashSet<nint>();
+        stack.Push((nint)world);
+        int guard = 0;
+        while(stack.Count > 0 && guard++ < 200000)
+        {
+            var parent = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.Object*)stack.Pop();
+            var first = parent->ChildObject;
+            var obj = first;
+            for(int n = 0; obj != null && n < 100000; n++)
+            {
+                if(!seen.Add((nint)obj))
+                    break;
+
+                if(obj->GetObjectType() == FFXIVClientStructs.FFXIV.Client.Graphics.Scene.ObjectType.CharacterBase)
+                {
+                    if(!keep.Contains((nint)obj))
+                    {
+                        var drawObject = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.DrawObject*)obj;
+                        if(drawObject->IsVisible)
+                            drawObject->IsVisible = false;
+                        _strayHidden.Add((nint)obj);
+                        if(obj->ChildObject != null)
+                            stack.Push((nint)obj);
+                    }
+                    // a kept actor: leave it and everything attached to it alone
+                }
+                else if(obj->ChildObject != null)
+                {
+                    stack.Push((nint)obj);
+                }
+
+                obj = obj->NextSiblingObject;
+                if(obj == first)
+                    break;
+            }
+        }
+    }
+
+    private unsafe void RestoreStrayModels()
+    {
+        if(_strayHidden.Count == 0)
+            return;
+
+        var world = FFXIVClientStructs.FFXIV.Client.Graphics.Scene.World.Instance();
+        if(world != null)
+        {
+            // Only touch objects that are still in the scene.
+            var stack = new Stack<nint>();
+            var seen = new HashSet<nint>();
+            stack.Push((nint)world);
+            int guard = 0;
+            while(stack.Count > 0 && guard++ < 200000)
+            {
+                var parent = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.Object*)stack.Pop();
+                var first = parent->ChildObject;
+                var obj = first;
+                for(int n = 0; obj != null && n < 100000; n++)
+                {
+                    if(!seen.Add((nint)obj))
+                        break;
+                    if(_strayHidden.Contains((nint)obj))
+                        ((FFXIVClientStructs.FFXIV.Client.Graphics.Scene.DrawObject*)obj)->IsVisible = true;
+                    if(obj->ChildObject != null)
+                        stack.Push((nint)obj);
+                    obj = obj->NextSiblingObject;
+                    if(obj == first)
+                        break;
+                }
+            }
+        }
+
+        _strayHidden.Clear();
+    }
+
+    private static readonly global::Brio.Game.Actor.Appearance.ActorEquipSlot[] WeaponSlots =
+    [
+        global::Brio.Game.Actor.Appearance.ActorEquipSlot.MainHand,
+        global::Brio.Game.Actor.Appearance.ActorEquipSlot.OffHand,
+        global::Brio.Game.Actor.Appearance.ActorEquipSlot.Prop,
+    ];
+
+    // Weapons: switched off with the game's own "hide weapon" flag (the same one
+    // Brio's appearance editor uses), remembering how each one was.
+    private readonly Dictionary<(int Index, int Slot), bool> _weaponWasHidden = [];
+
+    private unsafe void SetWeaponsVisible(int index, IGameObject obj, bool visible)
+    {
+        if(obj is not ICharacter character)
+            return;
+
+        for(int s = 0; s < WeaponSlots.Length; s++)
+        {
+            try
+            {
+                var data = global::Brio.Game.Actor.Extensions.CharacterExtensions.GetWeaponDrawObjectData(character, WeaponSlots[s]);
+                if(data == null)
+                    continue;
+
+                var key = (index, s);
+                if(!visible)
+                {
+                    if(!_weaponWasHidden.ContainsKey(key))
+                        _weaponWasHidden[key] = data->IsHidden;
+                    data->IsHidden = true;
+                    if(data->DrawData.DrawObject != null)
+                        ((FFXIVClientStructs.FFXIV.Client.Graphics.Scene.DrawObject*)data->DrawData.DrawObject)->IsVisible = false;
+                }
+                else if(_weaponWasHidden.TryGetValue(key, out var was))
+                {
+                    data->IsHidden = was;
+                    if(!was && data->DrawData.DrawObject != null)
+                        ((FFXIVClientStructs.FFXIV.Client.Graphics.Scene.DrawObject*)data->DrawData.DrawObject)->IsVisible = true;
+                    _weaponWasHidden.Remove(key);
+                }
+            }
+            catch
+            {
+                // no weapon in this slot
+            }
+        }
+    }
+
+    private static unsafe void SetChildrenVisible(FFXIVClientStructs.FFXIV.Client.Graphics.Scene.Object* parent, bool visible)
+    {
+        var first = parent->ChildObject;
+        var child = first;
+        for(int n = 0; child != null && n < 32; n++)
+        {
+            ((FFXIVClientStructs.FFXIV.Client.Graphics.Scene.DrawObject*)child)->IsVisible = visible;
+            child = child->NextSiblingObject;
+            if(child == first)
+                break;
+        }
+    }
+
+    /// <summary>Makes everything <see cref="SoftHideAll"/> hid visible again.</summary>
+    public unsafe void SoftRestoreAll()
+    {
+        var all = new List<int>(_hardHidden.Keys);
+        foreach(var index in _softHidden.Keys)
+            if(!all.Contains(index)) all.Add(index);
+        foreach(var index in all)
+            RestoreOne(index);
+
+        _hardHidden.Clear();
+        _softHidden.Clear();
+        _weaponWasHidden.Clear();
+        RestoreStrayModels();
+    }
+
+    public int SoftHiddenCount => _softHidden.Count;
+
+    /// <summary>Shows everything this service hid.</summary>
+    public void RestoreAll()
+    {
+        if(_hidden.Count == 0)
+            return;
+
+        foreach(var (index, gameObjectId) in _hidden)
+        {
+            try
+            {
+                var obj = _objectTable[index];
+
+                // Make sure the slot still holds the same object before showing it.
+                if(obj is not null && obj.GameObjectId == gameObjectId)
+                    _redrawService.EnableDraw(obj);
+            }
+            catch(Exception ex)
+            {
+                Brio.Log.Warning(ex, $"Couldn't re-show overworld object {index}");
+            }
+        }
+
+        Brio.Log.Info($"Restored {_hidden.Count} overworld characters.");
+        _hidden.Clear();
+    }
+
+    private void OnGPoseStateChange(bool newState)
+    {
+        if(newState == false)
+        {
+            SoftRestoreAll();
+            RestoreAll();
+        }
+    }
+
+    public void Dispose()
+    {
+        _gPoseService.OnGPoseStateChange -= OnGPoseStateChange;
+        _framework.Update -= OnFrameworkUpdate;
+        SoftRestoreAll();
+        RestoreAll();
+    }
+}

@@ -106,11 +106,11 @@ public class ImportSceneModal : Modal
 {
     private readonly SceneService _sceneService;
 
-    private bool _destroyAll = false;
+    private bool _destroyAll = true;
     private bool _useRelativeLightPositions = true;
     private bool _useRelativeWorldObjectPositions = true;
 
-    private SceneImportOptions _importOptions = SceneImportOptions.Default;
+    private SceneImportOptions _importOptions = SceneImportOptions.All;
 
     public ImportSceneModal(SceneService sceneService) : base("Import Scene###import_scene_modal", new(440, 150), ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoDecoration)
     {

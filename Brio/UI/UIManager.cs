@@ -1,4 +1,4 @@
-﻿using Brio.Config;
+using Brio.Config;
 using Brio.Game.GPose;
 using Brio.Input;
 using Brio.IPC;
@@ -27,6 +27,7 @@ public class UIManager : IDisposable
     private readonly SettingsWindow _settingsWindow;
     private readonly ProjectWindow _projectWindow;
     private readonly UpdateWindow _updateWindow;
+    private readonly BillyBrioWindow _billyBrioWindow;
     private readonly AutoSaveWindow _autoSaveWindow;
     private readonly MCDFWindow _mCDFWindow;
     private readonly LibraryWindow _libraryWindow;
@@ -89,6 +90,7 @@ public class UIManager : IDisposable
             MainWindow mainWindow,
             SettingsWindow settingsWindow,
             UpdateWindow updateWindow,
+            BillyBrioWindow billyBrioWindow,
             LibraryWindow libraryWindow,
             ProjectWindow projectWindow,
             ActorAppearanceWindow appearanceWindow,
@@ -125,6 +127,7 @@ public class UIManager : IDisposable
         _settingsWindow = settingsWindow;
         _libraryWindow = libraryWindow;
         _updateWindow = updateWindow;
+        _billyBrioWindow = billyBrioWindow;
         _projectWindow = projectWindow;
         _actorAppearanceWindow = appearanceWindow;
         _actionTimelineWindow = actionTimelineWindow;
@@ -156,6 +159,7 @@ public class UIManager : IDisposable
         _windowSystem.AddWindow(_libraryWindow);
         _windowSystem.AddWindow(_projectWindow);
         _windowSystem.AddWindow(_updateWindow);
+        _windowSystem.AddWindow(_billyBrioWindow);
         _windowSystem.AddWindow(_actorAppearanceWindow);
         _windowSystem.AddWindow(_actionTimelineWindow);
         _windowSystem.AddWindow(_overlayWindow);
@@ -257,13 +261,28 @@ public class UIManager : IDisposable
             _mainWindow.IsOpen = newState;
     }
 
+    // While Flat Background is on, Dalamud must keep calling Draw even with the game
+    // UI hidden (otherwise the background pass stops). Brio's own windows still hide.
+    private bool _keepDrawingWhenHidden;
+
+    public void SetKeepDrawingWhenHidden(bool keep)
+    {
+        if(_keepDrawingWhenHidden == keep)
+            return;
+
+        _keepDrawingWhenHidden = keep;
+        ApplySettings();
+    }
+
     private void ApplySettings()
     {
         BrioStyle.EnableStyle = _configurationService.Configuration.Appearance.EnableBrioStyle;
 
         _pluginInterface.UiBuilder.DisableGposeUiHide = _configurationService.Configuration.Interface.ShowInGPose;
-        _pluginInterface.UiBuilder.DisableAutomaticUiHide = _configurationService.Configuration.Interface.ShowWhenUIHidden;
-        _pluginInterface.UiBuilder.DisableUserUiHide = _configurationService.Configuration.Interface.ShowWhenUIHidden;
+        _pluginInterface.UiBuilder.DisableAutomaticUiHide = _configurationService.Configuration.Interface.ShowWhenUIHidden || _keepDrawingWhenHidden;
+        _pluginInterface.UiBuilder.DisableUserUiHide = _configurationService.Configuration.Interface.ShowWhenUIHidden || _keepDrawingWhenHidden;
+        if(_keepDrawingWhenHidden)
+            _pluginInterface.UiBuilder.DisableGposeUiHide = true;
         _pluginInterface.UiBuilder.DisableCutsceneUiHide = _configurationService.Configuration.Interface.ShowInCutscene;
     }
 
@@ -272,6 +291,13 @@ public class UIManager : IDisposable
         try
         {
             BrioStyle.PushStyle();
+
+            // Hidden UI: Dalamud only kept calling us for the flat background pass,
+            // so Brio's windows stay hidden like normal.
+            if(_keepDrawingWhenHidden && !_configurationService.Configuration.Interface.ShowWhenUIHidden
+                && global::Brio.Game.World.FlatBackgroundRenderer.IsGameUiHidden)
+                return;
+
             _windowSystem.Draw();
             _referenceImageService.DrawWindows();
             FileDialogManager.Draw();
