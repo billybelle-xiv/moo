@@ -226,46 +226,67 @@ struct VSOut2 { float4 pos : SV_Position; float2 uv : TEXCOORD0; };
 // Most of the screen is far from any character. A small map (one pixel per 16x16 block)
 // says which blocks have a character close by, so everywhere else skips the expensive
 // look-around entirely. It's built each frame in two tiny passes (PSTile, PSDilate).
-Texture2D<float> NearTiles : register(t9);
-Texture2D<float> TileMask : register(t10);
+// r = a (close) character is in or near this block, g = background is in or next to it.
+Texture2D<float2> NearTiles : register(t9);
+Texture2D<float2> TileMask : register(t10);
 
 bool MaybeNearCharacter(int2 px)
 {
     if (HasTiles == 0)
         return true;
-    return NearTiles.Load(int3(px / 16, 0)) > 0.5;
+    return NearTiles.Load(int3(px / 16, 0)).r > 0.5;
 }
 
-// One pixel per 16x16 block: is any pixel in the block a (close) character?
+// Inside a character, far from any background (the middle of a face or a dress): the
+// edge blending can't find anything there, so it's skipped.
+bool MaybeNearBackground(int2 px)
+{
+    if (HasTiles == 0)
+        return true;
+    return NearTiles.Load(int3(px / 16, 0)).g > 0.5;
+}
+
+// One pixel per 16x16 block: is any pixel in the block a (close) character (r) / background (g)?
 float4 PSTile(VSOut2 i) : SV_Target
 {
     int2 origin = int2(i.pos.xy) * 16;
-    [loop] for (int y = 0; y < 16; y++)
+    float chara = 0;
+    // Blocks on the screen's edge count as next to background (off-screen reads as background).
+    float back = (origin.x <= 0 || origin.y <= 0 || origin.x + 16 >= (int)ScreenSize.x || origin.y + 16 >= (int)ScreenSize.y) ? 1 : 0;
+    [loop] for (int y = 0; y < 16 && (chara == 0 || back == 0); y++)
     {
-        [loop] for (int x = 0; x < 16; x++)
+        [loop] for (int x = 0; x < 16 && (chara == 0 || back == 0); x++)
         {
-            if (IsCloseCharacter(origin + int2(x, y)))
-                return float4(1, 1, 1, 1);
+            int2 p = origin + int2(x, y);
+            if (chara == 0 && IsCloseCharacter(p))
+                chara = 1;
+            if (back == 0 && IsBackground(p))
+                back = 1;
         }
     }
-    return float4(0, 0, 0, 0);
+    return float4(chara, back, 0, 0);
 }
 
-// Grow the blocks by the farthest distance the look-around reaches (plus a margin).
+// Grow the character blocks by the farthest distance the look-around reaches (plus a
+// margin), and the background blocks by one block (edge blending reaches 4 pixels at most).
 float4 PSDilate(VSOut2 i) : SV_Target
 {
     int2 t = int2(i.pos.xy);
     int reach = max((int)FringeRadius, 8) + 8;
     int R = (reach + 15) / 16 + 1;
+    float chara = 0, back = 0;
     [loop] for (int y = -R; y <= R; y++)
     {
         [loop] for (int x = -R; x <= R; x++)
         {
-            if (TileMask.Load(int3(t + int2(x, y), 0)) > 0.5)
-                return float4(1, 1, 1, 1);
+            float2 m = TileMask.Load(int3(t + int2(x, y), 0));
+            if (m.x > 0.5)
+                chara = 1;
+            if (m.y > 0.5 && abs(x) <= 1 && abs(y) <= 1)
+                back = 1;
         }
     }
-    return float4(0, 0, 0, 0);
+    return float4(chara, back, 0, 0);
 }
 
 float3 SceneAt(int2 px)
@@ -422,6 +443,15 @@ float3 InjectedBackground(int2 px)
     // anything the game drew over the color is kept wherever it is.
     if (!nearChar && (!InMyActorArea(px) || InGameWindow(px)))
         return Color.rgb;
+
+    // Away from the solid hair, a pixel that is just the background the game drew (most of
+    // your actors' box) is plain color: no need to look around it.
+    if (!nearChar)
+    {
+        float3 dg = abs(SceneAt(px) - (Color.rgb - BgShift.rgb));
+        if (max(dg.r, max(dg.g, dg.b)) < 0.012)
+            return Color.rgb;
+    }
 
     // The background the game drew around here (just outside the hair).
     float3 globalBack = Color.rgb - BgShift.rgb; // what the game measured for the background
@@ -720,7 +750,7 @@ float4 PSMain(VSOut i) : SV_Target
     // makes a white outline). Blend them with the new color instead, by how much
     // of their neighbourhood is background.
     int radius = (int)EdgeRadius;
-    if (radius <= 0)
+    if (radius <= 0 || !MaybeNearBackground(px))
         discard;
 
     float covered = 0, total = 0;
@@ -852,12 +882,36 @@ float4 PSMain(VSOut i) : SV_Target
 
         public static void AddCpu(long ticks) => System.Threading.Interlocked.Add(ref s_cpuTicks, ticks);
 
+        private static long s_lastFrame;
+        private static double s_worstThisSecond, s_secondStart;
+        public static double Fps { get; private set; }
+        public static double WorstFrameMs { get; private set; } // slowest frame in the last second (stutters)
+
         /// <summary>Called once a frame: folds this frame's CPU time into a smooth average.</summary>
         public static void EndFrame()
         {
             long ticks = System.Threading.Interlocked.Exchange(ref s_cpuTicks, 0);
             double ms = ticks * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             CpuMs = CpuMs * 0.95 + ms * 0.05;
+
+            long now = System.Diagnostics.Stopwatch.GetTimestamp();
+            if(s_lastFrame != 0)
+            {
+                double frameMs = (now - s_lastFrame) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+                if(frameMs > 0 && frameMs < 2000)
+                {
+                    Fps = Fps <= 0 ? 1000.0 / frameMs : Fps * 0.95 + (1000.0 / frameMs) * 0.05;
+                    s_worstThisSecond = Math.Max(s_worstThisSecond, frameMs);
+                }
+                double secs = now / (double)System.Diagnostics.Stopwatch.Frequency;
+                if(secs - s_secondStart >= 1.0)
+                {
+                    WorstFrameMs = s_worstThisSecond;
+                    s_worstThisSecond = 0;
+                    s_secondStart = secs;
+                }
+            }
+            s_lastFrame = now;
         }
 
         public static void AddGpu(double ms)
@@ -2593,7 +2647,7 @@ float4 PSMain(VSOut i) : SV_Target
         if(_tileMask.Tex != null && _tileW == tw && _tileH == th)
             return true;
         ReleaseTiles();
-        if(!CreatePic(tw, th, DXGI_FORMAT.DXGI_FORMAT_R8_UNORM, out _tileMask) || !CreatePic(tw, th, DXGI_FORMAT.DXGI_FORMAT_R8_UNORM, out _nearTiles))
+        if(!CreatePic(tw, th, DXGI_FORMAT.DXGI_FORMAT_R8G8_UNORM, out _tileMask) || !CreatePic(tw, th, DXGI_FORMAT.DXGI_FORMAT_R8G8_UNORM, out _nearTiles))
         {
             ReleaseTiles();
             return false;

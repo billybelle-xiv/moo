@@ -369,6 +369,7 @@ public class VirtualCameraManager : IDisposable
 
     public Vector3 _forward;
     public Vector2 _lastMousePosition;
+    private double _lastMoveTime;
 
     public unsafe void Update(MouseFrame* mouseFrame)
     {
@@ -500,7 +501,15 @@ public class VirtualCameraManager : IDisposable
         if(CurrentCamera.IsPortraitMode && !_configurationService.Configuration.Posing.VerticalPreviewCompat)
             _lastMousePosition = new Vector2(-_lastMousePosition.Y, _lastMousePosition.X);
 
-        CurrentCamera.Position += _forward * _moveSpeed;
+        // BillyBrio: move by time, not by frame. Brio moved a fixed step every frame, so at a
+        // lower frame rate (big scenes, BillyDrop, Custom Resolution) the camera crawled.
+        // The speed setting still means the same thing: the distance per frame at 60 FPS.
+        double now = System.Diagnostics.Stopwatch.GetTimestamp();
+        float frames60 = _lastMoveTime > 0
+            ? (float)Math.Clamp((now - _lastMoveTime) / System.Diagnostics.Stopwatch.Frequency * 60.0, 0.0, 6.0)
+            : 1f;
+        _lastMoveTime = now;
+        CurrentCamera.Position += _forward * _moveSpeed * frames60;
 
         CurrentCamera.Rotation.X -= _lastMousePosition.X;
         CurrentCamera.Rotation.Y = FreeCamValues.DelimitAngle ? CurrentCamera.Rotation.Y + _lastMousePosition.Y : Math.Clamp(CurrentCamera.Rotation.Y + _lastMousePosition.Y, -1.5f, 1.5f);
