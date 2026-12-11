@@ -75,6 +75,14 @@ guide:
       - "Drag any edge or corner of the main window to resize it."
 
 changelog:
+  - version: "1.0.11"
+    date: "December 10th 2026"
+    tagline: "The last little specks"
+    items:
+      - "Smoothest hair now also averages 16 frames per color instead of 12, smoothing out the last flicker in the thinnest strands (shots take a little longer)."
+      - "Fixed: in thick flyaway hair, the background guess could land on other strands and make a strand pixel look like background (a tiny missing pixel). It now falls back to the measured background color when the guess is clearly off."
+      - "The final tidy-up runs twice, so tiny 2 to 3 pixel clusters are caught too."
+
   - version: "1.0.10"
     date: "December 10th 2026"
     tagline: "Cleaner hair in transparent shots"
