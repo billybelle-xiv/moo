@@ -76,6 +76,13 @@ guide:
       - "Drag any edge or corner of the main window to resize it."
 
 changelog:
+  - version: "1.0.14"
+    date: "December 11th 2026"
+    tagline: "Hunting the choppiness"
+    items:
+      - "Less choppy with BillyDrop: hiding people, strays and the world no longer makes new lists every frame (the .NET memory cleanup that followed could pause the game for a moment)."
+      - "The BillyDrop panel shows a breakdown of BillyBrio's CPU work (hiding, world walk, painting hooks) with the slowest time of each, to find what makes the camera choppy."
+
   - version: "1.0.13"
     date: "December 10th 2026"
     tagline: "Smooth camera again and a better expression library"

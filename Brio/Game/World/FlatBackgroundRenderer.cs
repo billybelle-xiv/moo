@@ -1000,6 +1000,21 @@ float4 PSMain(VSOut i) : SV_Target
 
         public static void AddCpu(long ticks) => System.Threading.Interlocked.Add(ref s_cpuTicks, ticks);
 
+        // A breakdown of BillyBrio's CPU work per frame (smoothed), and the slowest single part.
+        public const int PartHide = 0, PartWorld = 1, PartHooks = 2;
+        public static readonly string[] PartNames = ["Hiding people and strays", "Hide the world (scene walk)", "In-game painting hooks"];
+        private static readonly long[] s_partTicks = new long[3];
+        private static readonly long[] s_partWorst = new long[3];
+        public static readonly double[] PartMs = new double[3];
+        public static readonly double[] PartWorstMs = new double[3];
+        public static long HookCalls, HookCallsShown;
+
+        public static void AddPart(int part, long ticks)
+        {
+            System.Threading.Interlocked.Add(ref s_partTicks[part], ticks);
+            if(ticks > s_partWorst[part]) s_partWorst[part] = ticks;
+        }
+
         private static long s_lastFrame;
         private static double s_worstThisSecond, s_secondStart;
         public static double Fps { get; private set; }
@@ -1011,6 +1026,12 @@ float4 PSMain(VSOut i) : SV_Target
             long ticks = System.Threading.Interlocked.Exchange(ref s_cpuTicks, 0);
             double ms = ticks * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             CpuMs = CpuMs * 0.95 + ms * 0.05;
+            for(int i = 0; i < PartMs.Length; i++)
+            {
+                long pt = System.Threading.Interlocked.Exchange(ref s_partTicks[i], 0);
+                PartMs[i] = PartMs[i] * 0.95 + pt * 1000.0 / System.Diagnostics.Stopwatch.Frequency * 0.05;
+            }
+            HookCallsShown = System.Threading.Interlocked.Exchange(ref HookCalls, 0);
 
             long now = System.Diagnostics.Stopwatch.GetTimestamp();
             if(s_lastFrame != 0)
@@ -1027,6 +1048,11 @@ float4 PSMain(VSOut i) : SV_Target
                     WorstFrameMs = s_worstThisSecond;
                     s_worstThisSecond = 0;
                     s_secondStart = secs;
+                    for(int i = 0; i < PartWorstMs.Length; i++)
+                    {
+                        PartWorstMs[i] = s_partWorst[i] * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+                        s_partWorst[i] = 0;
+                    }
                 }
             }
             s_lastFrame = now;

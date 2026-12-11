@@ -191,7 +191,9 @@ public class FlatBackgroundService : IDisposable
             if(_hidden.Count == 0 || ++_worldWalkFrame >= 8)
             {
                 _worldWalkFrame = 0;
+                long tw = System.Diagnostics.Stopwatch.GetTimestamp();
                 UpdateWorldVisibility();
+                FlatBackgroundRenderer.Perf.AddPart(FlatBackgroundRenderer.Perf.PartWorld, System.Diagnostics.Stopwatch.GetTimestamp() - tw);
             }
         }
 
@@ -658,10 +660,15 @@ public class FlatBackgroundService : IDisposable
     /// grouped inside other objects) and calls <paramref name="visit"/> for every object,
     /// skipping characters and everything attached to them.
     /// </summary>
+    // Reused for every walk (no new big sets every time: less .NET memory cleanup pauses).
+    private static readonly Stack<nint> s_walkStack = new();
+    private static readonly HashSet<nint> s_walkSeen = [];
+    private readonly HashSet<nint> _brioAddresses = [];
+
     private static unsafe void WalkScene(SceneObject* root, Action<nint, ObjectType> visit)
     {
-        var stack = new Stack<nint>();
-        var seen = new HashSet<nint>();
+        var stack = s_walkStack; stack.Clear();
+        var seen = s_walkSeen; seen.Clear();
         stack.Push((nint)root);
         int guard = 0;
 
@@ -726,7 +733,7 @@ public class FlatBackgroundService : IDisposable
 
         // Brio's own props stay (by address, and anything sitting right on one, for furniture parts).
         var brioProps = _worldObjectService.GetSpawnedObjectSpots();
-        var brioAddresses = new HashSet<nint>();
+        var brioAddresses = _brioAddresses; brioAddresses.Clear();
         foreach(var (address, _) in brioProps)
             brioAddresses.Add(address);
 
