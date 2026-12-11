@@ -1213,6 +1213,14 @@ public class SettingsWindow : Window
         }
         ImBrio.AttachToolTip("While you're using a free camera, scroll up to move faster and down to move slower.\nScrolling over a window still scrolls the window.");
 
+        bool steady = _configurationService.Configuration.Interface.SteadyCameraSpeed;
+        if(ImGui.Checkbox("Steady camera speed at any FPS", ref steady))
+        {
+            _configurationService.Configuration.Interface.SteadyCameraSpeed = steady;
+            _configurationService.ApplyChange();
+        }
+        ImBrio.AttachToolTip("On: the free camera covers the same distance per second at any frame rate\n(at a low frame rate each frame then moves further, which can look choppier).\nOff (default): Brio's original small step every frame: slower at a low frame rate, but smoother.");
+
         if(scrollSpeed)
         {
             float step = _configurationService.Configuration.Interface.ScrollCameraSpeedStep;

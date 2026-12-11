@@ -277,10 +277,19 @@ public class ActorDynamicPoseWidget(ActorDynamicPoseCapability capability) : Wid
         else
         {
             int libCount = ExpressionSliders.LibraryCount(skeleton);
-            if(ImGui.Button(libCount > 0 ? "Rebuild expression library###expr_lib_build" : "Build expression library###expr_lib_build"))
-                ExpressionLibraryBuilder.Start(Capability.Actor);
+            const string libTip = "Saves the game's own faces as face sliders you can mix (e.g. 60% smug + 30% sleepy).\nIt works on a temporary copy of this actor (your actor, pose and face aren't touched),\nlooks at each face while it plays and keeps its strongest moment. Neutral faces and duplicates are skipped.\n100% = exactly the game's face. Libraries are per race and gender: build one for each you pose.";
+            ImGui.TextUnformatted(libCount > 0 ? $"Expression library: {libCount} faces" : "Expression library:");
+            if(ImGui.IsItemHovered()) ImGui.SetTooltip(libTip);
+            ImGui.SameLine();
+            if(ImGui.SmallButton("Expressions###expr_lib_build"))
+                ExpressionLibraryBuilder.Start(Capability.Actor, withEmotes: false);
             if(ImGui.IsItemHovered())
-                ImGui.SetTooltip("Saves every one of the game's facial expressions (the Expressions emotes) as a face slider:\nsmug, pout, surprised, sleepy... about 1 second each. Mix them freely (e.g. 60% smug + 30% sleepy).\nThey're measured from the game's straight face, so 100% = exactly the game's expression.\nLibraries are per race and gender: build one with a character of each you pose.\nThe actor's face plays each expression while it builds; it goes back to normal when done.");
+                ImGui.SetTooltip("Build from the game's Expressions (smile, pout, surprised...): about 2 minutes.\n\n" + libTip);
+            ImGui.SameLine();
+            if(ImGui.SmallButton("Expressions + emotes###expr_lib_build_all"))
+                ExpressionLibraryBuilder.Start(Capability.Actor, withEmotes: true);
+            if(ImGui.IsItemHovered())
+                ImGui.SetTooltip("Also the faces in body emotes (/cackle, /slump, /laugh, /panic...): takes a while (several hundred emotes).\n\n" + libTip);
             if(libCount > 0)
             {
                 ImGui.SameLine();
@@ -293,7 +302,9 @@ public class ActorDynamicPoseWidget(ActorDynamicPoseCapability capability) : Wid
         if(savedFaces.Count > 0)
         {
             ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - 110 * ImGuiHelpers.GlobalScale);
-            ImGui.InputTextWithHint("###expr_saved_filter", "Search faces...", ref _savedFilter, 40);
+            ImGui.InputTextWithHint("###expr_saved_filter", "Search saved faces (e.g. smug)...", ref _savedFilter, 40);
+            if(ImGui.IsItemHovered())
+                ImGui.SetTooltip("Shows only the face sliders whose name contains this.");
             ImGui.SameLine();
             ImGui.Checkbox("In use###expr_saved_inuse", ref _savedInUseOnly);
             if(ImGui.IsItemHovered())
@@ -376,8 +387,10 @@ public class ActorDynamicPoseWidget(ActorDynamicPoseCapability capability) : Wid
             }
         }
 
+        ImBrio.VerticalPadding(2);
+        ImGui.TextDisabled("Save this actor's current face as a new slider:");
         ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - 120 * ImGuiHelpers.GlobalScale);
-        ImGui.InputTextWithHint("###expr_saved_name", "Name, e.g. Big Grin", ref _saveFaceName, 40);
+        ImGui.InputTextWithHint("###expr_saved_name", "Name for the new slider", ref _saveFaceName, 40);
         ImGui.SameLine();
         bool canSave = !string.IsNullOrWhiteSpace(_saveFaceName);
         using(ImRaii.Disabled(!canSave))

@@ -301,6 +301,71 @@ public static unsafe class ExpressionSliders
         SavedChanged();
     }
 
+    // The library keeps the strongest moment of each expression (several looks while it plays).
+    private static string? s_candidateName;
+    private static Dictionary<string, float[]>? s_candidateBones;
+    private static float s_candidateStrength;
+    private static ushort s_candidateRace;
+
+    /// <summary>How strongly a face differs from neutral (moves in cm-ish units plus turns).</summary>
+    private static float Strength(Dictionary<string, float[]> bones)
+    {
+        float sum = 0;
+        foreach(var v in bones.Values)
+        {
+            sum += new Vector3(v[0], v[1], v[2]).Length() * 100f;
+            sum += 2f * MathF.Acos(Math.Clamp(MathF.Abs(v[6]), 0f, 1f));
+        }
+        return sum;
+    }
+
+    private static readonly float[] NeutralBone = [0, 0, 0, 0, 0, 0, 1, 1, 1, 1];
+
+    private static bool SameFace(Dictionary<string, float[]> a, Dictionary<string, float[]> b)
+    {
+        foreach(var bone in a.Keys.Union(b.Keys))
+        {
+            float[] va = a.TryGetValue(bone, out var x) ? x : NeutralBone;
+            float[] vb = b.TryGetValue(bone, out var y) ? y : NeutralBone;
+            if(new Vector3(va[0] - vb[0], va[1] - vb[1], va[2] - vb[2]).Length() > 0.0015f)
+                return false;
+            var qa = new Quaternion(va[3], va[4], va[5], va[6]);
+            var qb = new Quaternion(vb[3], vb[4], vb[5], vb[6]);
+            if(2f * MathF.Acos(Math.Clamp(MathF.Abs(Quaternion.Dot(Quaternion.Normalize(qa), Quaternion.Normalize(qb))), 0f, 1f)) > 0.035f) // ~2 degrees
+                return false;
+        }
+        return true;
+    }
+
+    /// <summary>Saves the strongest look of the current library expression (if it's a real, new face).</summary>
+    public static string CommitLibraryFace()
+    {
+        var list = SavedList;
+        var name = s_candidateName;
+        var bones = s_candidateBones;
+        var race = s_candidateRace;
+        var strength = s_candidateStrength;
+        s_candidateName = null; s_candidateBones = null; s_candidateStrength = 0;
+        if(list is null || name is null || bones is null || bones.Count == 0)
+            return "neutral";
+        if(strength < 1.5f)
+            return "neutral";
+        foreach(var other in list.Where(x => x.FromLibrary && x.RaceSexId == race))
+        {
+            var ob = new Dictionary<string, float[]>();
+            foreach(var (k, v) in other.Bones)
+                if(v is { Length: >= 10 }) ob[k] = v;
+            if(SameFace(bones, ob))
+                return $"same as {other.Name}";
+        }
+        if(list.Any(x => x.RaceSexId == race && !x.FromLibrary && string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase)))
+            name += " (game)";
+        list.RemoveAll(x => x.RaceSexId == race && string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase));
+        list.Add(new global::Brio.Config.SavedFaceSlider { Name = name, RaceSexId = race, Bones = bones, FromLibrary = true });
+        SavedChanged();
+        return "saved";
+    }
+
     private static void Capture(Skeleton skeleton, string name, bool library = false)
     {
         var list = SavedList;
@@ -339,17 +404,28 @@ public static unsafe class ExpressionSliders
             }
         }
 
+        if(library)
+        {
+            // Keep only the strongest look so far; CommitLibraryFace saves it.
+            float strength = Strength(bones);
+            if(s_candidateName != name || s_candidateBones is null || strength > s_candidateStrength)
+            {
+                s_candidateName = name;
+                s_candidateBones = bones;
+                s_candidateStrength = strength;
+                s_candidateRace = raceSexId;
+            }
+            return;
+        }
+
         if(bones.Count == 0)
         {
             Brio.Log.Info($"[Expressions] '{name}': the face is neutral, nothing to save.");
             return;
         }
 
-        // A library face never replaces one of your own faces with the same name.
-        if(library && list.Any(s => s.RaceSexId == raceSexId && !s.FromLibrary && string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase)))
-            name += " (game)";
         list.RemoveAll(s => s.RaceSexId == raceSexId && string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase));
-        list.Add(new global::Brio.Config.SavedFaceSlider { Name = name, RaceSexId = raceSexId, Bones = bones, FromLibrary = library });
+        list.Add(new global::Brio.Config.SavedFaceSlider { Name = name, RaceSexId = raceSexId, Bones = bones, FromLibrary = false });
         SavedChanged();
         Brio.Log.Info($"[Expressions] Saved face slider '{name}' ({bones.Count} bones).");
     }

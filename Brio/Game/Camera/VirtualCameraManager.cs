@@ -504,10 +504,12 @@ public class VirtualCameraManager : IDisposable
         // BillyBrio: move by time, not by frame. Brio moved a fixed step every frame, so at a
         // lower frame rate (big scenes, BillyDrop, Custom Resolution) the camera crawled.
         // The speed setting still means the same thing: the distance per frame at 60 FPS.
+        // Optional (off by default): at a low frame rate every frame then jumps further, which
+        // looks choppier, so Brio's original small step per frame is the default.
         double now = System.Diagnostics.Stopwatch.GetTimestamp();
-        float frames60 = _lastMoveTime > 0
-            ? (float)Math.Clamp((now - _lastMoveTime) / System.Diagnostics.Stopwatch.Frequency * 60.0, 0.0, 6.0)
-            : 1f;
+        float frames60 = 1f;
+        if(_configurationService.Configuration.Interface.SteadyCameraSpeed && _lastMoveTime > 0)
+            frames60 = (float)Math.Clamp((now - _lastMoveTime) / System.Diagnostics.Stopwatch.Frequency * 60.0, 0.0, 2.0); // a hitch moves 2 frames' worth at most
         _lastMoveTime = now;
         CurrentCamera.Position += _forward * _moveSpeed * frames60;
 
