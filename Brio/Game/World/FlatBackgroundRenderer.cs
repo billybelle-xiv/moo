@@ -564,6 +564,12 @@ PhaseOut PSPhase(VSOut i)
     float3 I = CapAt(CapAvg, outPx);
     float4 known = CapBack[min(CapPhase, 11)];
     float3 B = RobustMean(v, ok, known.w > 0 ? known.rgb : I);
+    // Around dense flyaways the spots further out can land on other strands, so the guess
+    // turns into hair colour (and the strand here then looks like background: a missing
+    // pixel). The game drew a flat colour back there: if the guess is far from the measured
+    // background, trust the measurement.
+    if (known.w > 0 && length(B - known.rgb) > 0.15)
+        B = known.rgb;
 
     PhaseOut o;
     o.a = float4(I, dot(I, B)) * w;
@@ -1289,6 +1295,7 @@ float4 PSMain(VSOut i) : SV_Target
 
         s_finished = false;
         s_isRetry = isRetry;
+        CapAverageFrames = AllColors ? 16 : 12;
         s_usedDoubleSize = false;
         s_abortRequested = false;
         s_lastStep.Restart();
@@ -1601,7 +1608,7 @@ float4 PSMain(VSOut i) : SV_Target
     // Two backgrounds with the same brightness (so the game's auto-exposure doesn't change
     // between them) but very different colors: green and magenta.
     private const int CapSettleFrames = 8;   // frames to wait after each color change
-    private const int CapAverageFrames = 12; // frames averaged per color
+    private static int CapAverageFrames = 12; // frames averaged per color (16 with Smoothest hair; fixed for each shot)
     private readonly Vector3[] _captureColors = new Vector3[MaxCapColors];
     private readonly Vector3[] _capBack = new Vector3[MaxCapColors];
     private int _capCount = 2;
@@ -2975,14 +2982,22 @@ float4 PSMain(VSOut i) : SV_Target
     {
         if(_psClean == null || _capOutSrv == null || _capClean.Tex == null || s_normalShot)
             return false;
+        // Twice: the second pass catches little 2-3 pixel clusters. Result ends up back in _capOut.
+        CleanPass(_capOutSrv, _capClean.Rtv);
+        CleanPass(_capClean.Srv, _capOutRtv);
+        return false; // the tidied picture is in _capOut again
+    }
+
+    private void CleanPass(ID3D11ShaderResourceView* source, ID3D11RenderTargetView* target)
+    {
         ID3D11RenderTargetView* oldRtv = null; ID3D11DepthStencilView* oldDsv = null;
         _context->OMGetRenderTargets(1, &oldRtv, &oldDsv);
         var vp = new D3D11_VIEWPORT(0, 0, _capW, _capH);
         _context->RSSetViewports(1, &vp);
         _context->OMSetBlendState(null, null, 0xffffffff);
-        var rt = _capClean.Rtv;
+        var rt = target;
         _context->OMSetRenderTargets(1, &rt, null);
-        var srv = _capOutSrv;
+        var srv = source;
         _context->PSSetShaderResources(13, 1, &srv);
         _context->PSSetShader(_psClean, null, 0);
         _context->Draw(3, 0);
@@ -2991,7 +3006,6 @@ float4 PSMain(VSOut i) : SV_Target
         _context->OMSetRenderTargets(1, &oldRtv, oldDsv);
         if(oldRtv != null) oldRtv->Release();
         if(oldDsv != null) oldDsv->Release();
-        return true;
     }
 
     private void ReleaseProbe()
