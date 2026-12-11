@@ -224,22 +224,6 @@ public class BillydropWidget(BillydropCapability capability) : Widget<BillydropC
             s.WorldLight = worldLight / 100f;
         ImBrio.AttachToolTip("Sun, moon and ambient light on your characters.\n0% = off (only your own lights), 100% = normal.");
 
-        if(s.Enabled)
-        {
-            var perf = FlatBackgroundRenderer.Perf.GpuKnown
-                ? $"BillyDrop cost per frame: CPU {FlatBackgroundRenderer.Perf.CpuMs:0.00} ms, GPU {FlatBackgroundRenderer.Perf.GpuMs:0.00} ms"
-                : $"BillyDrop cost per frame: CPU {FlatBackgroundRenderer.Perf.CpuMs:0.00} ms, GPU measuring...";
-            ImGui.TextDisabled(perf);
-            ImBrio.AttachToolTip("How much time BillyDrop itself adds to each frame (smoothed).\nAt 60 FPS a frame has 16.7 ms in total, so anything under about 1 ms is barely noticeable.");
-            ImGui.TextDisabled($"Game: {FlatBackgroundRenderer.Perf.Fps:0} FPS, slowest frame in the last second {FlatBackgroundRenderer.Perf.WorstFrameMs:0} ms");
-            ImBrio.AttachToolTip("Low FPS = everything is slow. A slowest frame much bigger than 1000 / FPS = hitches (choppy).");
-            for(int i = 0; i < FlatBackgroundRenderer.Perf.PartNames.Length; i++)
-                ImGui.TextDisabled($"  {FlatBackgroundRenderer.Perf.PartNames[i]}: {FlatBackgroundRenderer.Perf.PartMs[i]:0.00} ms (worst {FlatBackgroundRenderer.Perf.PartWorstMs[i]:0.0} ms)");
-            ImGui.TextDisabled($"  Game draws passing the hooks: {FlatBackgroundRenderer.Perf.HookCallsShown} this frame");
-            ImGui.TextDisabled($"  Hidden people the game tried to show again: {FlatBackgroundRenderer.Perf.GameReshowsPerSecond}/s");
-            ImBrio.AttachToolTip("BillyBrio's work on the CPU, part by part (average per frame, and the slowest single time in the last second).\nA big 'worst' number points at what makes the camera choppy.");
-        }
-
         // Posing quality: lower 3D resolution while posing, full for screenshots.
         var cfg = global::Brio.Config.ConfigurationService.Instance.Configuration.Interface;
         bool posingOn = cfg.PosingQualityEnabled;

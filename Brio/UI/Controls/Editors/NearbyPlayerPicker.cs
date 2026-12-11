@@ -97,6 +97,19 @@ public static class NearbyPlayerPicker
                                 _ = Task.Run(async () =>
                                 {
                                     await Task.Delay(1500).ConfigureAwait(false); // let the copy finish drawing
+
+                                    // Synced players (Mare and other sync services): Brio never reads their
+                                    // mods, on purpose. Say so once, kindly, and keep the plain copy.
+                                    bool locked;
+                                    try { locked = mcdf.IsLockedBySyncService(source); }
+                                    catch { locked = false; }
+                                    if(locked)
+                                    {
+                                        Brio.Log.Info($"[Nearby] {source.Name.TextValue} is synced through a sync service: their mods aren't copied or saved.");
+                                        Brio.NotifyInfo($"{source.Name.TextValue} is synced through a sync service, so their mods can't be copied. The copy keeps their plain in-game look.");
+                                        return;
+                                    }
+
                                     await mcdf.CopyLiveLookAsync(source, copy).ConfigureAwait(false);
                                     await SaveMcdfForCopy(mcdf, source, copy).ConfigureAwait(false);
                                 });
