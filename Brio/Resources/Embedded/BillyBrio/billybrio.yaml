@@ -48,6 +48,8 @@ guide:
     items:
       - "Expression sliders in the Face Control tab (ported from Ktisis): smile, frown, blink, brows and more."
       - "Emote expression mixer, above the sliders: turn parts of the current emote up or down (Brows, Eyes, Cheeks, Mouth, Jaw). Example: Big Grin with Mouth at 0% keeps the happy eyes without the grin."
+      - "Save face as slider: turn any expression (an emote plus your own face bone tweaks) into your own 0 to 100% slider."
+      - "Only selected bones: limit the Emote expression mixer to the face bones you pick."
       - "Expression slider values are saved with your scenes."
       - "Bone locks are saved with your scenes too."
       - "Reset Pose and Reset Position are separate: reset the bones without moving your character, or move them back without losing the pose."
@@ -73,6 +75,15 @@ guide:
       - "Drag any edge or corner of the main window to resize it."
 
 changelog:
+  - version: "1.0.4"
+    date: "December 10th 2026"
+    tagline: "Saved face sliders"
+    items:
+      - "Save face as slider: play any emote or expression (and pose face bones if you like), give it a name, click Save face. You get your own slider from 0% (neutral) to 100% (that expression), usable with any emote. Saved sliders show up for every character of the same race and gender."
+      - "Emote expression mixer: new Only selected bones button. Select some face bones, click it, and the mixer only changes those (e.g. Big Grin with only the left lip at Mouth 0% for a smirk)."
+      - "Fixed: expression sliders no longer smear the face when you turn the character."
+      - "Fixed: leaving GPose now puts your real weather back right away, instead of keeping the GPose weather until the game's next weather change."
+
   - version: "1.0.3"
     date: "December 10th 2026"
     tagline: "Gentler Face Camera and an expression mixer"

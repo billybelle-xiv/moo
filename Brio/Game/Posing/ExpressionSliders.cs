@@ -101,6 +101,135 @@ public static unsafe class ExpressionSliders
 
     public static void ResetMix(SkeletonPosingCapability posing) => _mix.TryRemove(posing, out _);
 
+    // "Only these bones": limits the mixer to a picked set of face bones (null = whole face).
+    private static readonly ConcurrentDictionary<SkeletonPosingCapability, HashSet<string>> _mixBones = new();
+    public const string MixBonePrefix = "MixBone:";
+
+    public static IReadOnlyCollection<string>? GetMixBones(SkeletonPosingCapability posing)
+        => _mixBones.TryGetValue(posing, out var b) ? b : null;
+
+    public static void SetMixBones(SkeletonPosingCapability posing, IEnumerable<string>? bones)
+    {
+        var set = bones?.Where(b => b.StartsWith("j_f_", StringComparison.Ordinal)).ToHashSet();
+        if(set is null || set.Count == 0)
+            _mixBones.TryRemove(posing, out _);
+        else
+            _mixBones[posing] = set;
+    }
+
+    // ---------- Saved face sliders ("Save face as slider") ----------
+    public const string SavedPrefix = "Saved:";
+
+    private static readonly ConcurrentDictionary<SkeletonPosingCapability, string> _pendingCapture = new();
+    private static List<Brio.Config.SavedFaceSlider>? _savedSource;
+    private static int _savedVersion = -1, _savedBuiltVersion = -2;
+    private static readonly Dictionary<ushort, List<Expression>> _savedByRace = [];
+
+    private static List<Brio.Config.SavedFaceSlider>? SavedList => Brio.Config.ConfigurationService.Instance?.Configuration.Interface.SavedFaceSliders;
+
+    private static void SavedChanged()
+    {
+        _savedVersion++;
+        Brio.Config.ConfigurationService.Instance?.Save();
+    }
+
+    /// <summary>Saved sliders for this character's race/sex (ids start with "Saved:").</summary>
+    public static IReadOnlyList<Expression> GetSavedFor(Skeleton? skeleton)
+    {
+        if(skeleton is null || !TryGetRaceSexAndFace(skeleton, out var raceSexId, out _))
+            return [];
+
+        var list = SavedList;
+        if(list is null)
+            return [];
+
+        if(!ReferenceEquals(list, _savedSource) || _savedBuiltVersion != _savedVersion)
+        {
+            _savedSource = list;
+            _savedBuiltVersion = _savedVersion;
+            _savedByRace.Clear();
+            foreach(var saved in list)
+            {
+                var bones = new Dictionary<string, BoneOffset>();
+                foreach(var (bone, v) in saved.Bones)
+                {
+                    if(v is null || v.Length < 10)
+                        continue;
+                    bones[bone] = new BoneOffset(new Vector3(v[0], v[1], v[2]), Quaternion.Normalize(new Quaternion(v[3], v[4], v[5], v[6])), new Vector3(v[7], v[8], v[9]));
+                }
+                if(!_savedByRace.TryGetValue(saved.RaceSexId, out var forRace))
+                    _savedByRace[saved.RaceSexId] = forRace = [];
+                forRace.Add(new Expression { Id = SavedPrefix + saved.Name, Transforms = bones });
+            }
+        }
+
+        return _savedByRace.TryGetValue(raceSexId, out var result) ? result : [];
+    }
+
+    /// <summary>Saves this character's current face (next frame) as a new slider.</summary>
+    public static void RequestCapture(SkeletonPosingCapability posing, string name) => _pendingCapture[posing] = name.Trim();
+
+    public static bool SavedNameTaken(Skeleton? skeleton, string name)
+        => GetSavedFor(skeleton).Any(e => string.Equals(e.Id, SavedPrefix + name.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    public static void DeleteSaved(Skeleton? skeleton, SkeletonPosingCapability posing, string id)
+    {
+        var list = SavedList;
+        if(list is null || skeleton is null || !TryGetRaceSexAndFace(skeleton, out var raceSexId, out _))
+            return;
+        list.RemoveAll(s => s.RaceSexId == raceSexId && SavedPrefix + s.Name == id);
+        SetWeight(posing, id, 0f);
+        SavedChanged();
+    }
+
+    private static void Capture(Skeleton skeleton, string name)
+    {
+        var list = SavedList;
+        if(list is null || string.IsNullOrWhiteSpace(name) || !TryGetRaceSexAndFace(skeleton, out var raceSexId, out _))
+            return;
+
+        var bones = new Dictionary<string, float[]>();
+        foreach(var partial in skeleton.Partials)
+        {
+            if(partial.GetBone("j_f_face") is null)
+                continue;
+            var pose = partial.GetBestPose();
+            if(pose == null || pose->Skeleton == null)
+                continue;
+
+            var sk = pose->Skeleton;
+            for(int i = 0; i < sk->Bones.Length; i++)
+            {
+                int parent = sk->ParentIndices[i];
+                var bone = sk->Bones[i].Name.String;
+                // Face bones only; the eyeballs (gaze) and the face root are left alone.
+                if(parent < 0 || bone is null || !bone.StartsWith("j_f_", StringComparison.Ordinal) || bone == "j_f_face" || bone.StartsWith("j_f_eye", StringComparison.Ordinal))
+                    continue;
+
+                var local = Relative(Read(pose->AccessBoneModelSpace(parent, PropagateOrNot.DontPropagate)), Read(pose->AccessBoneModelSpace(i, PropagateOrNot.DontPropagate)));
+                var rest = Read(sk->ReferencePose[i]);
+                var move = local.T - rest.T;
+                var turn = Quaternion.Normalize(Quaternion.Conjugate(rest.R) * local.R);
+                var scale = new Vector3(rest.S.X == 0 ? 1 : local.S.X / rest.S.X, rest.S.Y == 0 ? 1 : local.S.Y / rest.S.Y, rest.S.Z == 0 ? 1 : local.S.Z / rest.S.Z);
+
+                bool moved = move.Length() > 1e-5f || MathF.Abs(turn.W) < 0.99999f || (scale - Vector3.One).Length() > 1e-4f;
+                if(moved)
+                    bones[bone] = [move.X, move.Y, move.Z, turn.X, turn.Y, turn.Z, turn.W, scale.X, scale.Y, scale.Z];
+            }
+        }
+
+        if(bones.Count == 0)
+        {
+            Brio.Log.Info($"[Expressions] '{name}': the face is neutral, nothing to save.");
+            return;
+        }
+
+        list.RemoveAll(s => s.RaceSexId == raceSexId && string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase));
+        list.Add(new Brio.Config.SavedFaceSlider { Name = name, RaceSexId = raceSexId, Bones = bones });
+        SavedChanged();
+        Brio.Log.Info($"[Expressions] Saved face slider '{name}' ({bones.Count} bones).");
+    }
+
     // ---------- Data ----------
 
     private static void EnsureLoaded()
@@ -289,6 +418,9 @@ public static unsafe class ExpressionSliders
         if(_mix.TryGetValue(posing, out var m))
             foreach(var (part, value) in m)
                 all[MixPrefix + part] = value;
+        if(_mixBones.TryGetValue(posing, out var mb))
+            foreach(var bone in mb)
+                all[MixBonePrefix + bone] = 1f;
         return all.Count > 0 ? all : null;
     }
 
@@ -296,11 +428,15 @@ public static unsafe class ExpressionSliders
     {
         Reset(posing);
         ResetMix(posing);
+        SetMixBones(posing, null);
         if(weights is null)
             return;
 
+        SetMixBones(posing, weights.Keys.Where(k => k.StartsWith(MixBonePrefix, StringComparison.Ordinal)).Select(k => k[MixBonePrefix.Length..]));
         foreach(var (id, value) in weights)
         {
+            if(id.StartsWith(MixBonePrefix, StringComparison.Ordinal))
+                continue;
             if(id.StartsWith(MixPrefix, StringComparison.Ordinal))
                 SetMix(posing, id[MixPrefix.Length..], value);
             else
@@ -313,6 +449,13 @@ public static unsafe class ExpressionSliders
     /// <summary>Runs every frame, after Brio's pose and after the face is attached to the head.</summary>
     public static void Apply(Skeleton skeleton, SkeletonPosingCapability posing)
     {
+        // "Save face as slider": read the face as the game and Brio posed it, before the mixer and sliders.
+        if(!_pendingCapture.IsEmpty && ReferenceEquals(skeleton, posing.CharacterSkeleton) && _pendingCapture.TryRemove(posing, out var captureName))
+        {
+            try { Capture(skeleton, captureName); }
+            catch(Exception ex) { Brio.Log.Warning(ex, "[Expressions] Couldn't save the face as a slider."); }
+        }
+
         if(!_mix.IsEmpty && _mix.TryGetValue(posing, out var mix) && !mix.IsEmpty)
             ApplyMix(skeleton, posing, mix);
 
@@ -321,9 +464,11 @@ public static unsafe class ExpressionSliders
 
         try
         {
-            var expressions = GetExpressionsFor(skeleton, out var faceId);
-            if(expressions is null)
+            var builtIn = GetExpressionsFor(skeleton, out var faceId);
+            var saved = GetSavedFor(skeleton);
+            if(builtIn is null && saved.Count == 0)
                 return;
+            IEnumerable<Expression> expressions = builtIn is null ? saved : builtIn.Concat(saved);
 
             // Add up every slider into one offset per bone.
             var combined = new Dictionary<string, BoneOffset>();
@@ -351,6 +496,9 @@ public static unsafe class ExpressionSliders
             if(combined.Count == 0)
                 return;
 
+            // Each face bone is worked out relative to its parent (its local transform), the offset is added
+            // there, and the whole face is rebuilt from the head down in one pass. Nothing depends on which
+            // way the character faces or on the game carrying moves down to child bones.
             foreach(var partial in skeleton.Partials)
             {
                 if(partial.GetBone("j_f_face") is null)
@@ -360,31 +508,41 @@ public static unsafe class ExpressionSliders
                 if(pose == null || pose->Skeleton == null)
                     continue;
 
-                var bones = pose->Skeleton->Bones;
-                for(int i = 1; i < bones.Length; i++) // parents come before children
-                {
-                    var name = bones[i].Name.String;
-                    if(name is null || !combined.TryGetValue(name, out var offset))
-                        continue;
+                var sk = pose->Skeleton;
+                int count = sk->Bones.Length;
+                var oldModel = new Qs[count];
+                var newModel = new Qs[count];
+                var changed = new bool[count];
 
-                    var parentIndex = pose->Skeleton->ParentIndices[i];
-                    var parentRotation = Quaternion.Identity;
-                    if(parentIndex >= 0)
+                for(int i = 0; i < count; i++)
+                    oldModel[i] = Read(pose->AccessBoneModelSpace(i, PropagateOrNot.DontPropagate));
+
+                for(int i = 0; i < count; i++) // parents come before children
+                {
+                    int parent = sk->ParentIndices[i];
+                    var name = sk->Bones[i].Name.String;
+                    bool hasOffset = name is not null && combined.TryGetValue(name, out _);
+                    bool parentChanged = parent >= 0 && changed[parent];
+
+                    if(parent < 0 || (!hasOffset && !parentChanged))
                     {
-                        var parent = pose->AccessBoneModelSpace(parentIndex, PropagateOrNot.DontPropagate);
-                        parentRotation = new Quaternion(parent->Rotation.X, parent->Rotation.Y, parent->Rotation.Z, parent->Rotation.W);
+                        newModel[i] = oldModel[i];
+                        continue;
                     }
 
-                    // Same result as Ktisis: move in the parent's frame, turn and scale in the bone's own frame.
-                    var model = pose->AccessBoneModelSpace(i, PropagateOrNot.Propagate);
-                    var position = new Vector3(model->Translation.X, model->Translation.Y, model->Translation.Z) + Vector3.Transform(offset.Position, parentRotation);
-                    var rotation = Quaternion.Normalize(new Quaternion(model->Rotation.X, model->Rotation.Y, model->Rotation.Z, model->Rotation.W) * offset.Rotation);
-                    var scale = new Vector3(model->Scale.X, model->Scale.Y, model->Scale.Z) * offset.Scale;
+                    var local = Relative(oldModel[parent], oldModel[i]);
+                    if(hasOffset)
+                    {
+                        var offset = combined[name!];
+                        // Same as Ktisis: move in the parent's frame, turn and scale in the bone's own frame.
+                        local = new Qs(local.T + offset.Position, Quaternion.Normalize(local.R * offset.Rotation), local.S * offset.Scale);
+                    }
 
-                    model->Translation = new hkVector4f { X = position.X, Y = position.Y, Z = position.Z, W = 0 };
-                    model->Rotation = new hkQuaternionf { X = rotation.X, Y = rotation.Y, Z = rotation.Z, W = rotation.W };
-                    model->Scale = new hkVector4f { X = scale.X, Y = scale.Y, Z = scale.Z, W = 0 };
+                    newModel[i] = Mul(newModel[parent], local);
+                    changed[i] = true;
                 }
+
+                Write(pose, newModel, changed);
             }
         }
         catch(Exception ex)
@@ -405,6 +563,20 @@ public static unsafe class ExpressionSliders
         => new(new Vector3(t.Translation.X, t.Translation.Y, t.Translation.Z),
                new Quaternion(t.Rotation.X, t.Rotation.Y, t.Rotation.Z, t.Rotation.W),
                new Vector3(t.Scale.X, t.Scale.Y, t.Scale.Z));
+
+    private static void Write(hkaPose* pose, Qs[] newModel, bool[] changed)
+    {
+        for(int i = 0; i < newModel.Length; i++)
+        {
+            if(!changed[i])
+                continue;
+            var t = pose->AccessBoneModelSpace(i, PropagateOrNot.DontPropagate);
+            var m = newModel[i];
+            t->Translation = new hkVector4f { X = m.T.X, Y = m.T.Y, Z = m.T.Z, W = 0 };
+            t->Rotation = new hkQuaternionf { X = m.R.X, Y = m.R.Y, Z = m.R.Z, W = m.R.W };
+            t->Scale = new hkVector4f { X = m.S.X, Y = m.S.Y, Z = m.S.Z, W = 0 };
+        }
+    }
 
     private static Qs Mul(Qs parent, Qs local)
         => new(parent.T + Vector3.Transform(local.T * parent.S, parent.R), Quaternion.Normalize(parent.R * local.R), parent.S * local.S);
@@ -444,6 +616,7 @@ public static unsafe class ExpressionSliders
                 var oldModel = new Qs[count];
                 var newModel = new Qs[count];
                 var changed = new bool[count];
+                var onlyBones = _mixBones.TryGetValue(posing, out var picked) ? picked : null;
 
                 for(int i = 0; i < count; i++)
                     oldModel[i] = Read(pose->AccessBoneModelSpace(i, PropagateOrNot.DontPropagate));
@@ -453,7 +626,7 @@ public static unsafe class ExpressionSliders
                     int parent = sk->ParentIndices[i];
                     var name = sk->Bones[i].Name.String;
                     float w = 1f;
-                    bool mixed = name is not null && PartOf(name) is { } part && mix.TryGetValue(part, out w);
+                    bool mixed = name is not null && (onlyBones is null || onlyBones.Contains(name)) && PartOf(name) is { } part && mix.TryGetValue(part, out w);
                     bool parentChanged = parent >= 0 && changed[parent];
 
                     if(parent < 0 || (!mixed && !parentChanged))
@@ -476,16 +649,7 @@ public static unsafe class ExpressionSliders
                     changed[i] = true;
                 }
 
-                for(int i = 0; i < count; i++)
-                {
-                    if(!changed[i])
-                        continue;
-                    var t = pose->AccessBoneModelSpace(i, PropagateOrNot.DontPropagate);
-                    var m = newModel[i];
-                    t->Translation = new hkVector4f { X = m.T.X, Y = m.T.Y, Z = m.T.Z, W = 0 };
-                    t->Rotation = new hkQuaternionf { X = m.R.X, Y = m.R.Y, Z = m.R.Z, W = m.R.W };
-                    t->Scale = new hkVector4f { X = m.S.X, Y = m.S.Y, Z = m.S.Z, W = 0 };
-                }
+                Write(pose, newModel, changed);
             }
         }
         catch(Exception ex)
