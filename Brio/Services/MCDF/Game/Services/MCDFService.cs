@@ -114,14 +114,12 @@ public class MCDFService : IDisposable
     public async Task SaveMCDF(string path, string description, IGameObject gameObject)
     {
         UiBlockingComputation = Task.Run(async () => await SaveCharaFileAsync(description, path, gameObject).ConfigureAwait(false));
-
         await UiBlockingComputation.ConfigureAwait(false);
     }
 
     public void ApplyMCDFToGPoseTarget()
     {
         var canApply = _targetService.CanApplyMCDFToTarget();
-
         if(canApply.CanApply)
             _ = ApplyMCDF(canApply.GameObject);
     }
@@ -133,13 +131,11 @@ public class MCDFService : IDisposable
             return;
 
         var name = gameObject.Name.TextValue;
-
         _currentApplicationCount++;
 
         await (McdfApplicationTask = Task.Run(async () =>
         {
             List<string> actuallyExtractedFiles = [];
-
             logger.Information("Extracting MCDF");
 
             try
@@ -160,10 +156,10 @@ public class MCDFService : IDisposable
 
                 bool isSelf = false;
                 await _framework.RunOnTick(async () =>
-                 {
-                     var playerChar = await _dalamudService.GetPlayerCharacterAsync().ConfigureAwait(false);
-                     isSelf = playerChar is not null && string.Equals(playerChar.Name.TextValue, name, StringComparison.Ordinal);
-                 });
+                {
+                    var playerChar = await _dalamudService.GetPlayerCharacterAsync().ConfigureAwait(false);
+                    isSelf = playerChar is not null && string.Equals(playerChar.Name.TextValue, name, StringComparison.Ordinal);
+                });
 
                 if(isSelf)
                 {
@@ -232,7 +228,6 @@ public class MCDFService : IDisposable
                 throw new InvalidOperationException("MCDF Header was null");
             }
             return Task.FromResult((loadedFile, expectedLength));
-
         }
         catch(Exception ex)
         {
@@ -320,8 +315,6 @@ public class MCDFService : IDisposable
 
             _glamourerService.ApplyAllAsync(tempHandler.GameObject, glamourerData, applicationId);
 
-            // BillyBrio: Glamourer applies over several frames. Wait for it to finalize
-            // before removing the temporary collection, otherwise it resolves vanilla paths.
             if(!string.IsNullOrEmpty(glamourerData))
             {
                 var finalized = new TaskCompletionSource();
@@ -345,8 +338,6 @@ public class MCDFService : IDisposable
             await _framework.RunOnFrameworkThread(async () =>
                 await _actorRedrawService.RedrawAndWait(tempHandler.GameObject)).ConfigureAwait(false);
 
-            // BillyBrio: only remove the collection if Glamourer had state to bake.
-            // Otherwise the collection is what keeps the mod files redirected.
             if(!string.IsNullOrEmpty(glamourerData))
             {
                 await _penumbraService.RemoveTemporaryCollectionAsync(applicationId, penumbraCollection).ConfigureAwait(false);
@@ -437,9 +428,6 @@ public class MCDFService : IDisposable
             var name = await _framework.RunOnFrameworkThread(() => target.Name.TextValue).ConfigureAwait(false);
             Brio.Log.Info($"[Nearby] Copying their look onto {name}: {modPaths.Count} modded files.");
 
-            // BillyBrio: build a fresh temporary collection from the files we captured
-            // (the brio_nearby_* copies in temp). The sync service's own collection
-            // points at its cache, which gets purged; ours survives.
             Guid? cPlusId = null;
             if(!string.IsNullOrEmpty(customize))
                 cPlusId = await _customizePlusService.SetBodyScaleAsync(target, customize).ConfigureAwait(false);
@@ -726,7 +714,6 @@ public class MCDFService : IDisposable
         if(objectKind == ObjectKind.Pc)
         {
             var playerFragment = (fragment as CharacterDataFragmentPlayer)!;
-            // BillyBrio: only copy YOUR bone manipulations onto yourself, not onto other players.
             playerFragment.ManipulationString = await _framework.RunOnFrameworkThread(() =>
             {
                 var self = _dalamudService.GetPlayerCharacter();
