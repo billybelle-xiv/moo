@@ -135,6 +135,28 @@ public class FlatBackgroundService : IDisposable
 
     private void OnFrameworkUpdate(IFramework framework)
     {
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        try
+        {
+            OnFrameworkUpdateInner();
+        }
+        finally
+        {
+            if(IsActive)
+                FlatBackgroundRenderer.Perf.AddCpu(System.Diagnostics.Stopwatch.GetTimestamp() - t0);
+        }
+    }
+
+    private void OnFrameworkUpdateInner()
+    {
+        try
+        {
+            FlatBackgroundRenderer.CaptureWatchdog(Brio.TryGetService<global::Brio.Game.GPose.GPoseService>(out var gpose) && gpose.IsGPosing);
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Warning(ex, "[BillyBrio] Screenshot watchdog failed.");
+        }
 
         // Settings that no longer have a control (older scenes may have saved other values).
         {
@@ -164,7 +186,13 @@ public class FlatBackgroundService : IDisposable
         }
         else
         {
-            UpdateWorldVisibility();
+            // Walking the whole scene is the costly part; the world barely changes, so a few
+            // times a second is plenty (and right away when it's first switched on).
+            if(_hidden.Count == 0 || ++_worldWalkFrame >= 8)
+            {
+                _worldWalkFrame = 0;
+                UpdateWorldVisibility();
+            }
         }
 
         var settings = Settings;
@@ -525,7 +553,24 @@ public class FlatBackgroundService : IDisposable
     /// including hair, tail and weapon bones), with room around it for strands and
     /// clothes that reach past the bones. Falls back to a fixed box when there's no skeleton.
     /// </summary>
-    public unsafe List<(Vector3 Min, Vector3 Max)> MyActorBounds()
+    private List<(Vector3 Min, Vector3 Max)> _boundsCache = [];
+    private int _boundsFrame;
+
+    /// <summary>
+    /// The box around each of your actors (from their bones). Going through every bone is
+    /// costly, so it's done every 3rd frame and reused in between (the boxes already have
+    /// room to spare); every frame during a screenshot.
+    /// </summary>
+    public List<(Vector3 Min, Vector3 Max)> MyActorBounds()
+    {
+        if(_boundsCache.Count > 0 && !FlatBackgroundRenderer.IsCapturing && ++_boundsFrame < 3)
+            return _boundsCache;
+        _boundsFrame = 0;
+        _boundsCache = ComputeActorBounds();
+        return _boundsCache;
+    }
+
+    private unsafe List<(Vector3 Min, Vector3 Max)> ComputeActorBounds()
     {
         var boxes = new List<(Vector3, Vector3)>();
         try
@@ -666,6 +711,8 @@ public class FlatBackgroundService : IDisposable
         s_isScenery[type] = scenery;
         return scenery;
     }
+
+    private int _worldWalkFrame;
 
     private unsafe void UpdateWorldVisibility()
     {

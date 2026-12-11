@@ -75,6 +75,21 @@ guide:
       - "Drag any edge or corner of the main window to resize it."
 
 changelog:
+  - version: "1.0.7"
+    date: "December 10th 2026"
+    tagline: "Faster BillyDrop and sturdier screenshots"
+    items:
+      - "Transparent screenshots wait properly after each color change: a sharper check for whether the picture has settled, only counting frames the GPU has really finished, waiting longer on heavy shots instead of giving up after 6 seconds, and starting a color over if the picture still changes while it's being averaged. No more dark ghost edges on big shots."
+      - "BillyDrop is much lighter: most of the screen is far from any character, and now skips the expensive hair-edge check entirely (a tiny near-character map decides where it's needed). Biggest difference at high resolutions and during screenshots."
+      - "Hide the world and hiding people no longer go through the whole scene every single frame (a few times a second is plenty), so less CPU load with BillyDrop on."
+      - "BillyDrop's background meter (a slow single-thread GPU step) now runs every 4th frame instead of every frame (still every frame during screenshots)."
+      - "Your actors' outlines (worked out from every bone) are now updated every 3rd frame instead of every frame (every frame during screenshots)."
+      - "New: the BillyDrop panel shows what BillyDrop costs per frame on your PC (CPU and GPU, in milliseconds)."
+      - "Screenshots: if double size doesn't fit in video memory (a black silhouette, or the game switching size in the middle), BillyBrio now tries again at normal size by itself instead of just failing."
+      - "Screenshots can't get stuck anymore: leaving GPose, the game no longer drawing, or anything taking over 5 minutes stops the shot and puts your HUD, size, freeze and BillyDrop back. Turning BillyBrio off in the middle of a shot tidies up too."
+      - "Fixed: a screenshot could keep going on a frame where the game's picture couldn't be copied (low video memory), which could leave odd blocks. It now stops (and retries at normal size) instead."
+      - "Fixed: you can't start a second screenshot while the first one is still saving."
+
   - version: "1.0.6"
     date: "December 10th 2026"
     tagline: "Cleanup after GPose"

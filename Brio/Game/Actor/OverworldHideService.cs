@@ -56,9 +56,24 @@ public class OverworldHideService : IDisposable
             filter = filter.Or(HideFilter.All);
 
         if(filter.Any && _gPoseService.IsGPosing)
-            SoftHideAll(filter);
-        else if(_hardHidden.Count > 0 || _softHidden.Count > 0 || _strayHidden.Count > 0)
-            SoftRestoreAll();
+        {
+            // Hidden things stay hidden (their drawing is switched off), so this doesn't need
+            // to run every frame: every 3rd frame, or right away when the filter changes.
+            bool changed = !filter.Equals(_lastFilter);
+            _lastFilter = filter;
+            if(changed || ++_hideFrame >= 3)
+            {
+                _hideFrame = 0;
+                SoftHideAll(filter, walkStrays: changed || ++_strayFrame >= 4);
+                if(_strayFrame >= 4) _strayFrame = 0;
+            }
+        }
+        else
+        {
+            _lastFilter = HideFilter.None;
+            if(_hardHidden.Count > 0 || _softHidden.Count > 0 || _strayHidden.Count > 0)
+                SoftRestoreAll();
+        }
     }
 
     // People and things that walk around: players, NPCs, mobs (incl. pets/chocobos),
@@ -174,7 +189,10 @@ public class OverworldHideService : IDisposable
     }
 
     /// <summary>Call every frame: keeps the chosen kinds of overworld things hidden.</summary>
-    public unsafe int SoftHideAll(HideFilter filter)
+    private HideFilter _lastFilter = HideFilter.None;
+    private int _hideFrame, _strayFrame;
+
+    public unsafe int SoftHideAll(HideFilter filter, bool walkStrays = true)
     {
         if(!_gPoseService.IsGPosing || !filter.Any)
         {
@@ -254,7 +272,10 @@ public class OverworldHideService : IDisposable
             RestoreOne(index);
 
         if(filter.StrayModels)
-            HideStrayModels();
+        {
+            if(walkStrays)
+                HideStrayModels();
+        }
         else
             RestoreStrayModels();
 
