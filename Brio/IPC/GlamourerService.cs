@@ -299,7 +299,11 @@ public class GlamourerService : BrioIPC
                 var gameObj = _gameObjects.CreateObjectReference(character);
                 if(gameObj is ICharacter c)
                 {
-                    return _glamourerGetAllCustomization!.Invoke(c.ObjectIndex).Item2 ?? string.Empty;
+                    var (ec, state) = _glamourerGetAllCustomization!.Invoke(c.ObjectIndex);
+                    if(ec is GlamourerApiEc.InvalidKey)
+                        (ec, state) = _glamourerGetAllCustomization!.Invoke(c.ObjectIndex, LockCode);
+
+                    return ec is GlamourerApiEc.Success ? state ?? string.Empty : string.Empty;
                 }
                 return string.Empty;
             }).ConfigureAwait(false);
