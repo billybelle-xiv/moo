@@ -453,8 +453,33 @@ public class MCDFService : IDisposable
             var name = await _framework.RunOnFrameworkThread(() => target.Name.TextValue).ConfigureAwait(false);
             Brio.Log.Info($"[Nearby] Copying their look onto {name}: {modPaths.Count} modded files.");
 
-            await ApplyDataAsync(Guid.NewGuid(), (name, target), false, string.Empty, modPaths,
-                data.ManipulationData, glamourer, customize, CancellationToken.None, logger).ConfigureAwait(false);
+                        // BillyBrio: inherit their exact Penumbra collection instead of rebuilding
+            // it from file paths. The collection also carries meta manipulations
+            // (sculpts, bone scales, model swaps) that file paths alone can't reproduce,
+            // and it works even when their Glamourer state can't be read.
+            var inherited = await _framework.RunOnFrameworkThread(() => _penumbraService.GetCollectionGuidForObject(source)).ConfigureAwait(false);
+            if(inherited is Guid sourceCollection && sourceCollection != Guid.Empty)
+            {
+                await _framework.RunOnFrameworkThread(() => _penumbraService.SetCollectionForObject(target, sourceCollection)).ConfigureAwait(false);
+                Brio.Log.Info($"[Nearby] {name} inherited their Penumbra collection ({sourceCollection}).");
+            }
+            else
+            {
+                Brio.Log.Warning($"[Nearby] Couldn't read their Penumbra collection for {name}.");
+            }
+
+            Guid? cPlusId = null;
+            if(!string.IsNullOrEmpty(customize))
+                cPlusId = await _customizePlusService.SetBodyScaleAsync(target, customize).ConfigureAwait(false);
+
+            if(!string.IsNullOrEmpty(glamourer))
+                _glamourerService.ApplyAllAsync(target, glamourer, Guid.NewGuid());
+
+            await _actorRedrawService.RedrawAndWait(target).ConfigureAwait(false);
+
+            var address = target.Address;
+            _characterHandlerService.CharacterHandler.RemoveWhere(h => h.GameObject is not null && h.GameObject.Address == address);
+            _characterHandlerService.CharacterHandler.Add(new CharacterHolder(target, cPlusId, name));
         }
         catch(Exception ex)
         {
