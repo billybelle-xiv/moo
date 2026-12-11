@@ -116,7 +116,7 @@ public class OverworldHideService : IDisposable
     // background just marks their model invisible every frame, which is instant,
     // reloads nothing and is easy to undo.
 
-    private readonly Dictionary<int, (ulong GameObjectId, nint DrawObject)> _softHidden = [];
+    private readonly Dictionary<int, (ulong GameObjectId, nint DrawObject, bool WasVisible)> _softHidden = [];
     private readonly Dictionary<int, ulong> _hardHidden = [];
 
     /// <summary>Which kinds of things to hide.</summary>
@@ -206,6 +206,16 @@ public class OverworldHideService : IDisposable
 
             wanted.Add(i);
 
+            // Remember whether it was showing before we touched it (checked before switching its
+            // drawing off): something else (Brio, a scene load, the game) may have hidden it
+            // already, and then it must stay hidden when we let go of it.
+            if(native->DrawObject != null)
+            {
+                var dob = native->DrawObject;
+                if(!_softHidden.TryGetValue(i, out var before) || before.GameObjectId != obj.GameObjectId || before.DrawObject != (nint)dob)
+                    _softHidden[i] = (obj.GameObjectId, (nint)dob, dob->IsVisible && native->RenderFlags == 0);
+            }
+
             // Switch its drawing off completely (body, weapons, emote props, everything it
             // holds), every frame, so the game never gets to show it again.
             if(native->RenderFlags == 0)
@@ -225,14 +235,13 @@ public class OverworldHideService : IDisposable
                 continue;
 
             var drawObject = native->DrawObject;
+
             if(drawObject->IsVisible)
                 drawObject->IsVisible = false;
 
             // Weapons and other attached bits are separate models: hide them too.
             SetChildrenVisible((FFXIVClientStructs.FFXIV.Client.Graphics.Scene.Object*)drawObject, false);
             SetWeaponsVisible(i, obj, false);
-
-            _softHidden[i] = (obj.GameObjectId, (nint)drawObject);
         }
 
         // Bring back anything whose box was just unticked (or that left the list).
@@ -265,12 +274,14 @@ public class OverworldHideService : IDisposable
             if(_softHidden.Remove(index, out var soft) && obj is not null && obj.GameObjectId == soft.GameObjectId)
             {
                 var native = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)obj.Address;
-                if(native != null && native->DrawObject != null && (nint)native->DrawObject == soft.DrawObject)
+                // Only bring back what was showing before we hid it.
+                if(soft.WasVisible && native != null && native->DrawObject != null && (nint)native->DrawObject == soft.DrawObject)
                 {
                     native->DrawObject->IsVisible = true;
                     SetChildrenVisible((FFXIVClientStructs.FFXIV.Client.Graphics.Scene.Object*)native->DrawObject, true);
                 }
-                SetWeaponsVisible(index, obj, true);
+                if(soft.WasVisible)
+                    SetWeaponsVisible(index, obj, true);
             }
         }
         catch(Exception ex)
@@ -290,8 +301,15 @@ public class OverworldHideService : IDisposable
     private unsafe void HideStrayModels()
     {
         var keep = new HashSet<nint>();
+        // GPose's actors, plus your own overworld character (slot 0): the game handles its
+        // visibility itself in GPose, and touching it showed a second copy of you afterwards.
+        var slots = new List<int> { 0 };
         for(int i = ActorTableHelpers.GPoseStart - 1; i <= ActorTableHelpers.GPoseEnd && i < _objectTable.Length; i++)
+            slots.Add(i);
+        foreach(var i in slots)
         {
+            if(i >= _objectTable.Length)
+                continue;
             var obj = _objectTable[i];
             if(obj is null)
                 continue;
@@ -338,9 +356,13 @@ public class OverworldHideService : IDisposable
                     if(!keep.Contains((nint)obj))
                     {
                         var drawObject = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.DrawObject*)obj;
+                        // Only models that were showing are ours to bring back later
+                        // (already-hidden ones, like a removed or hidden actor's, stay hidden).
                         if(drawObject->IsVisible)
+                        {
                             drawObject->IsVisible = false;
-                        _strayHidden.Add((nint)obj);
+                            _strayHidden.Add((nint)obj);
+                        }
                         if(obj->ChildObject != null)
                             stack.Push((nint)obj);
                     }
@@ -363,27 +385,58 @@ public class OverworldHideService : IDisposable
         if(_strayHidden.Count == 0)
             return;
 
+        // Models that still belong to something in the game (a character's body, its weapons,
+        // and whatever hangs off them). Anything else is a leftover: an old copy from a redraw,
+        // a removed actor's model... Those stay hidden, or they'd show up as ghost duplicates
+        // that nothing can hide or remove.
+        var owned = new HashSet<nint>();
+        for(int i = 0; i < _objectTable.Length; i++)
+        {
+            var o = _objectTable[i];
+            if(o is null)
+                continue;
+            var native = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)o.Address;
+            if(native == null || native->DrawObject == null)
+                continue;
+            owned.Add((nint)native->DrawObject);
+            if(o is ICharacter character)
+            {
+                foreach(var slot in WeaponSlots)
+                {
+                    try
+                    {
+                        var data = global::Brio.Game.Actor.Extensions.CharacterExtensions.GetWeaponDrawObjectData(character, slot);
+                        if(data != null && data->DrawData.DrawObject != null)
+                            owned.Add((nint)data->DrawData.DrawObject);
+                    }
+                    catch { }
+                }
+            }
+        }
+
         var world = FFXIVClientStructs.FFXIV.Client.Graphics.Scene.World.Instance();
         if(world != null)
         {
             // Only touch objects that are still in the scene.
-            var stack = new Stack<nint>();
+            var stack = new Stack<(nint Node, bool UnderOwned)>();
             var seen = new HashSet<nint>();
-            stack.Push((nint)world);
+            stack.Push(((nint)world, false));
             int guard = 0;
             while(stack.Count > 0 && guard++ < 200000)
             {
-                var parent = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.Object*)stack.Pop();
+                var (parentPtr, parentOwned) = stack.Pop();
+                var parent = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.Object*)parentPtr;
                 var first = parent->ChildObject;
                 var obj = first;
                 for(int n = 0; obj != null && n < 100000; n++)
                 {
                     if(!seen.Add((nint)obj))
                         break;
-                    if(_strayHidden.Contains((nint)obj))
+                    bool isOwned = parentOwned || owned.Contains((nint)obj);
+                    if(isOwned && _strayHidden.Contains((nint)obj))
                         ((FFXIVClientStructs.FFXIV.Client.Graphics.Scene.DrawObject*)obj)->IsVisible = true;
                     if(obj->ChildObject != null)
-                        stack.Push((nint)obj);
+                        stack.Push(((nint)obj, isOwned));
                     obj = obj->NextSiblingObject;
                     if(obj == first)
                         break;

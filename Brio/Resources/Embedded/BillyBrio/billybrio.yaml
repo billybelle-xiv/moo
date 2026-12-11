@@ -72,6 +72,13 @@ guide:
       - "Drag any edge or corner of the main window to resize it."
 
 changelog:
+  - version: "1.0.2"
+    date: "December 10th 2026"
+    tagline: "Hiding fix"
+    items:
+      - "Fixed: turning BillyDrop (or hiding people and things) off no longer brings back actors and models that were already hidden or removed, so hiding and destroying them works again."
+      - "Fixed: a ghost duplicate of your own character no longer appears when you turn BillyDrop off (BillyDrop now leaves your overworld character alone)."
+
   - version: "1.0.1"
     date: "December 10th 2026"
     tagline: "Separate resets"
