@@ -971,6 +971,8 @@ float4 PSMain(VSOut i) : SV_Target
         _pluginInterface = pluginInterface;
         _gameGui = gameGui;
         _pluginInterface.UiBuilder.Draw += OnDraw;
+        ShaderCache.Init(pluginInterface);
+        ShaderCache.Warm(ShaderSource, "BrioFlatBackground", AllShaders); // compile in the background now
     }
 
     // ---------- Per frame ----------
@@ -1008,6 +1010,7 @@ float4 PSMain(VSOut i) : SV_Target
         public static readonly double[] PartMs = new double[3];
         public static readonly double[] PartWorstMs = new double[3];
         public static long HookCalls, HookCallsShown;
+        public static long GameReshows, GameReshowsPerSecond; // times the game tried to draw a hidden person again
 
         public static void AddPart(int part, long ticks)
         {
@@ -1046,6 +1049,7 @@ float4 PSMain(VSOut i) : SV_Target
                 if(secs - s_secondStart >= 1.0)
                 {
                     WorstFrameMs = s_worstThisSecond;
+                    GameReshowsPerSecond = System.Threading.Interlocked.Exchange(ref GameReshows, 0);
                     s_worstThisSecond = 0;
                     s_secondStart = secs;
                     for(int i = 0; i < PartWorstMs.Length; i++)
@@ -3512,36 +3516,14 @@ float4 PSMain(VSOut i) : SV_Target
     }
 
     private ID3DBlob* Compile(string entry, string target)
-    {
-        var source = Encoding.ASCII.GetBytes(ShaderSource);
-        var entryBytes = Encoding.ASCII.GetBytes(entry + "\0");
-        var targetBytes = Encoding.ASCII.GetBytes(target + "\0");
-        var nameBytes = Encoding.ASCII.GetBytes("BrioFlatBackground\0");
+        => ShaderCache.Get(ShaderSource, entry, target, "BrioFlatBackground");
 
-        ID3DBlob* code = null;
-        ID3DBlob* errors = null;
-
-        fixed(byte* src = source)
-        fixed(byte* e = entryBytes)
-        fixed(byte* t = targetBytes)
-        fixed(byte* n = nameBytes)
-        {
-            var hr = DirectX.D3DCompile(src, (nuint)source.Length, (sbyte*)n, null, null, (sbyte*)e, (sbyte*)t, 0, 0, &code, &errors);
-            if(hr.FAILED)
-            {
-                var message = errors != null
-                    ? Marshal.PtrToStringAnsi((nint)errors->GetBufferPointer(), (int)errors->GetBufferSize())
-                    : $"HRESULT 0x{hr.Value:X8}";
-                Brio.Log.Error($"[FlatBG] Shader compile error ({entry}): {message}");
-                if(errors != null) errors->Release();
-                if(code != null) code->Release();
-                return null;
-            }
-        }
-
-        if(errors != null) errors->Release();
-        return code;
-    }
+    private static readonly (string, string)[] AllShaders =
+    [
+        ("VSMain", "vs_5_0"), ("PSMain", "ps_5_0"), ("PSAccum", "ps_5_0"), ("PSPhase", "ps_5_0"), ("PSOpaque", "ps_5_0"),
+        ("PSFingerprint", "ps_5_0"), ("PSMatte", "ps_5_0"), ("PSTile", "ps_5_0"), ("PSDilate", "ps_5_0"), ("PSMeasure", "ps_5_0"),
+        ("PSBlock4", "ps_5_0"), ("PSMeasureCell", "ps_5_0"), ("PSProbe", "ps_5_0"), ("PSClean", "ps_5_0"),
+    ];
 
     /// <summary>A view of the depth buffer's stencil bits, made once per depth texture.</summary>
     private ID3D11ShaderResourceView* GetStencilSrv(ID3D11ShaderResourceView* depthSrv)

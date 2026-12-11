@@ -114,6 +114,8 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
         Instance = this;
         _pluginInterface = pluginInterface;
         _interop = interop;
+        ShaderCache.Init(pluginInterface);
+        ShaderCache.Warm(ShaderSource, "BillyBrioInject", ("VSMain", "vs_5_0"), ("PSMain", "ps_5_0"));
     }
 
     // ---------- Setup ----------
@@ -263,31 +265,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
     }
 
     private static ID3DBlob* Compile(string entry, string target)
-    {
-        var source = Encoding.ASCII.GetBytes(ShaderSource);
-        var entryBytes = Encoding.ASCII.GetBytes(entry + "\0");
-        var targetBytes = Encoding.ASCII.GetBytes(target + "\0");
-        var nameBytes = Encoding.ASCII.GetBytes("BillyBrioInject\0");
-        ID3DBlob* code = null;
-        ID3DBlob* errors = null;
-        fixed(byte* src = source)
-        fixed(byte* e = entryBytes)
-        fixed(byte* t = targetBytes)
-        fixed(byte* n = nameBytes)
-        {
-            var hr = DirectX.D3DCompile(src, (nuint)source.Length, (sbyte*)n, null, null, (sbyte*)e, (sbyte*)t, 0, 0, &code, &errors);
-            if(hr.FAILED)
-            {
-                var message = errors != null ? Marshal.PtrToStringAnsi((nint)errors->GetBufferPointer(), (int)errors->GetBufferSize()) : $"0x{hr.Value:X8}";
-                Brio.Log.Error($"[FlatBG] Inject shader error ({entry}): {message}");
-                if(errors != null) errors->Release();
-                if(code != null) code->Release();
-                return null;
-            }
-        }
-        if(errors != null) errors->Release();
-        return code;
-    }
+        => ShaderCache.Get(ShaderSource, entry, target, "BillyBrioInject");
 
     /// <summary>The game's main picture (as a D3D resource), looked up fresh each frame.</summary>
     public static nint FindMainPicture()

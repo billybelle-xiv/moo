@@ -76,6 +76,15 @@ guide:
       - "Drag any edge or corner of the main window to resize it."
 
 changelog:
+  - version: "1.0.16"
+    date: "December 11th 2026"
+    tagline: "Smooth camera in the open world"
+    items:
+      - "Fixed: the camera was choppy with BillyDrop on in the open world (smooth in inns). Hiding people switched their drawing off again every time the game tried to show them, so the game kept unloading and reloading everyone nearby. Now they're switched off once, and if the game insists, they're simply kept invisible."
+      - "Removed the 1.0.15 animation freeze for hidden people: the game reset it every frame, which made it re-apply every hidden person's animations every frame."
+      - "The BillyDrop panel's breakdown shows how often the game tries to show hidden people again."
+      - "Fixed: turning BillyDrop on could freeze the game for several seconds the first time (it was building its shaders). They're now built in the background when BillyBrio starts and kept on disk, so BillyDrop turns on instantly."
+
   - version: "1.0.15"
     date: "December 11th 2026"
     tagline: "Hidden people stand still"
