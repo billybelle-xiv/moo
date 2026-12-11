@@ -236,6 +236,7 @@ public class BillydropWidget(BillydropCapability capability) : Widget<BillydropC
             for(int i = 0; i < FlatBackgroundRenderer.Perf.PartNames.Length; i++)
                 ImGui.TextDisabled($"  {FlatBackgroundRenderer.Perf.PartNames[i]}: {FlatBackgroundRenderer.Perf.PartMs[i]:0.00} ms (worst {FlatBackgroundRenderer.Perf.PartWorstMs[i]:0.0} ms)");
             ImGui.TextDisabled($"  Game draws passing the hooks: {FlatBackgroundRenderer.Perf.HookCallsShown} this frame");
+            ImGui.TextDisabled($"  Hidden people the game tried to show again: {FlatBackgroundRenderer.Perf.GameReshowsPerSecond}/s");
             ImBrio.AttachToolTip("BillyBrio's work on the CPU, part by part (average per frame, and the slowest single time in the last second).\nA big 'worst' number points at what makes the camera choppy.");
         }
 

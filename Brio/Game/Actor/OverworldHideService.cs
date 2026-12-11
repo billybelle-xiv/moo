@@ -221,8 +221,6 @@ public class OverworldHideService : IDisposable
             // full pass sorts that out).
             if(native->DrawObject == null || (nint)native->DrawObject != soft.DrawObject)
                 continue;
-            if(native->RenderFlags == 0)
-                native->DisableDraw();
             var dob = native->DrawObject;
             if(dob->IsVisible)
             {
@@ -277,17 +275,27 @@ public class OverworldHideService : IDisposable
             }
 
             // Switch its drawing off completely (body, weapons, emote props, everything it
-            // holds), every frame, so the game never gets to show it again.
+            // holds) ONCE. Doing it again every time the game switched it back on made the
+            // game unload and reload those people over and over in the open world (very
+            // choppy camera, and none of it showed up in BillyBrio's own timings). If the game
+            // insists on drawing it, the invisible flag below keeps it hidden for free.
             if(native->RenderFlags == 0)
             {
-                try
+                if(_hardHidden.TryGetValue(i, out var hardId) && hardId == obj.GameObjectId)
                 {
-                    _redrawService.DisableDraw(obj);
-                    _hardHidden[i] = obj.GameObjectId;
+                    System.Threading.Interlocked.Increment(ref global::Brio.Game.World.FlatBackgroundRenderer.Perf.GameReshows);
                 }
-                catch(Exception ex)
+                else
                 {
-                    Brio.Log.Warning(ex, $"Couldn't hide overworld object {i}");
+                    try
+                    {
+                        _redrawService.DisableDraw(obj);
+                        _hardHidden[i] = obj.GameObjectId;
+                    }
+                    catch(Exception ex)
+                    {
+                        Brio.Log.Warning(ex, $"Couldn't hide overworld object {i}");
+                    }
                 }
             }
 
