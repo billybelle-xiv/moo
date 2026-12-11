@@ -49,6 +49,7 @@ guide:
       - "Expression sliders in the Face Control tab (ported from Ktisis): smile, frown, blink, brows and more."
       - "Emote expression mixer, above the sliders: turn parts of the current emote up or down (Brows, Eyes, Cheeks, Mouth, Jaw). Example: Big Grin with Mouth at 0% keeps the happy eyes without the grin."
       - "Save face as slider: turn any expression (an emote plus your own face bone tweaks) into your own 0 to 100% slider."
+      - "Build expression library: every one of the game's facial expressions as its own slider, in one click. The branch button next to a face makes a version with just one part (brows, eyes, mouth...) or one side."
       - "Only selected bones: limit the Emote expression mixer to the face bones you pick."
       - "Expression slider values are saved with your scenes."
       - "Bone locks are saved with your scenes too."
@@ -75,6 +76,14 @@ guide:
       - "Drag any edge or corner of the main window to resize it."
 
 changelog:
+  - version: "1.0.12"
+    date: "December 10th 2026"
+    tagline: "Expression library"
+    items:
+      - "New: Build expression library (Face Control, Saved face sliders). It saves every one of the game's facial expressions as its own slider in one go: smug, pout, surprised, sleepy and many more. Mix them freely, e.g. 60% smug + 30% sleepy. They're measured from the game's straight face, so 100% is exactly the game's expression. Build one per race and gender you pose."
+      - "New: face versions. The branch button next to any saved face makes a new slider from just one part of it (brows, eyes, cheeks, mouth or jaw) and/or just its left or right side: smirks, winks, one raised brow, a lop-sided mouth..."
+      - "Saved face sliders now have a search box and an In use filter, and scroll when there are lots of them. Right-click a face slider to set it back to 0%."
+
   - version: "1.0.11"
     date: "December 10th 2026"
     tagline: "The last little specks"

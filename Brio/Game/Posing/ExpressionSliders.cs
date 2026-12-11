@@ -169,6 +169,125 @@ public static unsafe class ExpressionSliders
     /// <summary>Saves this character's current face (next frame) as a new slider.</summary>
     public static void RequestCapture(SkeletonPosingCapability posing, string name) => _pendingCapture[posing] = name.Trim();
 
+    // ---------- Expression library (the game's own expressions, saved as face sliders) ----------
+    private const string BaselineTag = "\u0001baseline";
+    private const string LibraryTag = "\u0002";
+    private static Dictionary<string, Qs>? s_baseline;   // the game's straight face, bone by bone
+
+    /// <summary>Saves a library face (relative to the straight face recorded with RequestBaseline).</summary>
+    public static void RequestLibraryCapture(SkeletonPosingCapability posing, string name) => _pendingCapture[posing] = LibraryTag + name.Trim();
+
+    /// <summary>Records the face as it is now as the straight face library faces are measured from.</summary>
+    public static void RequestBaseline(SkeletonPosingCapability posing) => _pendingCapture[posing] = BaselineTag;
+
+    public static void ClearBaseline() => s_baseline = null;
+
+    public static bool IsCapturePending(SkeletonPosingCapability posing) => _pendingCapture.ContainsKey(posing);
+
+    public static int LibraryCount(Skeleton? skeleton)
+    {
+        var list = SavedList;
+        if(list is null || skeleton is null || !TryGetRaceSexAndFace(skeleton, out var raceSexId, out _))
+            return 0;
+        return list.Count(s => s.FromLibrary && s.RaceSexId == raceSexId);
+    }
+
+    /// <summary>Removes the library faces for this race and gender (your own saved faces stay).</summary>
+    public static void DeleteLibrary(Skeleton? skeleton, SkeletonPosingCapability posing)
+    {
+        var list = SavedList;
+        if(list is null || skeleton is null || !TryGetRaceSexAndFace(skeleton, out var raceSexId, out _))
+            return;
+        foreach(var s in list.Where(s => s.FromLibrary && s.RaceSexId == raceSexId).ToList())
+        {
+            SetWeight(posing, SavedPrefix + s.Name, 0f);
+            list.Remove(s);
+        }
+        SavedChanged();
+    }
+
+    public static readonly string[] VariantParts = ["Whole face", "Brows", "Eyes", "Cheeks", "Mouth", "Jaw"];
+    public static readonly string[] VariantSides = ["Both sides", "Left side", "Right side"];
+
+    /// <summary>
+    /// Makes a new face slider from part of a saved one: only one part of the face (brows,
+    /// eyes, cheeks, mouth, jaw) and/or only its left or right side. Bones in the middle of
+    /// the face count half on a one-sided version. Returns the new slider's name, or null.
+    /// </summary>
+    public static string? CreateVariant(Skeleton? skeleton, string sourceId, int part, int side)
+    {
+        var list = SavedList;
+        if(list is null || skeleton is null || !TryGetRaceSexAndFace(skeleton, out var raceSexId, out _))
+            return null;
+        var source = list.FirstOrDefault(x => x.RaceSexId == raceSexId && SavedPrefix + x.Name == sourceId);
+        if(source is null || (part == 0 && side == 0))
+            return null;
+
+        string? partName = part > 0 && part < VariantParts.Length ? VariantParts[part] : null;
+        var bones = new Dictionary<string, float[]>();
+        foreach(var (bone, v) in source.Bones)
+        {
+            if(v is null || v.Length < 10)
+                continue;
+            if(partName is not null && PartOf(bone) != partName)
+                continue;
+
+            float k = 1f;
+            bool left = bone.EndsWith("_l", StringComparison.Ordinal), right = bone.EndsWith("_r", StringComparison.Ordinal);
+            if(side == 1 && right) continue;
+            if(side == 2 && left) continue;
+            if(side != 0 && !left && !right) k = 0.5f; // the middle of the face: half
+
+            if(k >= 1f)
+            {
+                bones[bone] = (float[])v.Clone();
+            }
+            else
+            {
+                var turn = Quaternion.Slerp(Quaternion.Identity, Quaternion.Normalize(new Quaternion(v[3], v[4], v[5], v[6])), k);
+                bones[bone] = [v[0] * k, v[1] * k, v[2] * k, turn.X, turn.Y, turn.Z, turn.W,
+                    1f + (v[7] - 1f) * k, 1f + (v[8] - 1f) * k, 1f + (v[9] - 1f) * k];
+            }
+        }
+        if(bones.Count == 0)
+            return null;
+
+        var bits = new List<string>();
+        if(partName is not null) bits.Add(partName.ToLowerInvariant());
+        if(side == 1) bits.Add("left");
+        if(side == 2) bits.Add("right");
+        var name = $"{source.Name} ({string.Join(", ", bits)})";
+
+        list.RemoveAll(x => x.RaceSexId == raceSexId && string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase));
+        list.Add(new global::Brio.Config.SavedFaceSlider { Name = name, RaceSexId = raceSexId, Bones = bones, FromLibrary = false });
+        SavedChanged();
+        return name;
+    }
+
+    private static void CaptureBaseline(Skeleton skeleton)
+    {
+        var baseline = new Dictionary<string, Qs>();
+        foreach(var partial in skeleton.Partials)
+        {
+            if(partial.GetBone("j_f_face") is null)
+                continue;
+            var pose = partial.GetBestPose();
+            if(pose == null || pose->Skeleton == null)
+                continue;
+            var sk = pose->Skeleton;
+            for(int i = 0; i < sk->Bones.Length; i++)
+            {
+                int parent = sk->ParentIndices[i];
+                var bone = sk->Bones[i].Name.String;
+                if(parent < 0 || bone is null || !bone.StartsWith("j_f_", StringComparison.Ordinal))
+                    continue;
+                baseline[bone] = Relative(Read(pose->AccessBoneModelSpace(parent, PropagateOrNot.DontPropagate)), Read(pose->AccessBoneModelSpace(i, PropagateOrNot.DontPropagate)));
+            }
+        }
+        s_baseline = baseline.Count > 0 ? baseline : null;
+        Brio.Log.Info($"[Expressions] Straight face recorded ({baseline.Count} bones).");
+    }
+
     public static bool SavedNameTaken(Skeleton? skeleton, string name)
         => GetSavedFor(skeleton).Any(e => string.Equals(e.Id, SavedPrefix + name.Trim(), StringComparison.OrdinalIgnoreCase));
 
@@ -182,7 +301,7 @@ public static unsafe class ExpressionSliders
         SavedChanged();
     }
 
-    private static void Capture(Skeleton skeleton, string name)
+    private static void Capture(Skeleton skeleton, string name, bool library = false)
     {
         var list = SavedList;
         if(list is null || string.IsNullOrWhiteSpace(name) || !TryGetRaceSexAndFace(skeleton, out var raceSexId, out _))
@@ -207,7 +326,9 @@ public static unsafe class ExpressionSliders
                     continue;
 
                 var local = Relative(Read(pose->AccessBoneModelSpace(parent, PropagateOrNot.DontPropagate)), Read(pose->AccessBoneModelSpace(i, PropagateOrNot.DontPropagate)));
-                var rest = Read(sk->ReferencePose[i]);
+                // Library faces are measured from the game's straight face (so 100% = exactly the
+                // game's expression on a neutral face); your own from the face's rest pose.
+                var rest = library && s_baseline is not null && s_baseline.TryGetValue(bone, out var straight) ? straight : Read(sk->ReferencePose[i]);
                 var move = local.T - rest.T;
                 var turn = Quaternion.Normalize(Quaternion.Conjugate(rest.R) * local.R);
                 var scale = new Vector3(rest.S.X == 0 ? 1 : local.S.X / rest.S.X, rest.S.Y == 0 ? 1 : local.S.Y / rest.S.Y, rest.S.Z == 0 ? 1 : local.S.Z / rest.S.Z);
@@ -224,8 +345,11 @@ public static unsafe class ExpressionSliders
             return;
         }
 
+        // A library face never replaces one of your own faces with the same name.
+        if(library && list.Any(s => s.RaceSexId == raceSexId && !s.FromLibrary && string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase)))
+            name += " (game)";
         list.RemoveAll(s => s.RaceSexId == raceSexId && string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase));
-        list.Add(new global::Brio.Config.SavedFaceSlider { Name = name, RaceSexId = raceSexId, Bones = bones });
+        list.Add(new global::Brio.Config.SavedFaceSlider { Name = name, RaceSexId = raceSexId, Bones = bones, FromLibrary = library });
         SavedChanged();
         Brio.Log.Info($"[Expressions] Saved face slider '{name}' ({bones.Count} bones).");
     }
@@ -452,7 +576,15 @@ public static unsafe class ExpressionSliders
         // "Save face as slider": read the face as the game and Brio posed it, before the mixer and sliders.
         if(!_pendingCapture.IsEmpty && ReferenceEquals(skeleton, posing.CharacterSkeleton) && _pendingCapture.TryRemove(posing, out var captureName))
         {
-            try { Capture(skeleton, captureName); }
+            try
+            {
+                if(captureName == BaselineTag)
+                    CaptureBaseline(skeleton);
+                else if(captureName.StartsWith(LibraryTag, StringComparison.Ordinal))
+                    Capture(skeleton, captureName[LibraryTag.Length..], library: true);
+                else
+                    Capture(skeleton, captureName);
+            }
             catch(Exception ex) { Brio.Log.Warning(ex, "[Expressions] Couldn't save the face as a slider."); }
         }
 
