@@ -89,6 +89,11 @@ public class MCDFService : IDisposable
 
     public static MCDFService? Instance { get; private set; }
 
+    // BillyBrio: temporary Penumbra collections still open (normally removed right after loading).
+    public System.Collections.Concurrent.ConcurrentDictionary<Guid, byte> OpenTempCollections { get; } = new();
+    public string TempFolder => _fileCacheService.TempPath;
+    public PenumbraService Penumbra => _penumbraService;
+
     private void OnGPoseStateChange(bool newState)
     {
         if(newState is false)
@@ -288,7 +293,7 @@ public class MCDFService : IDisposable
         Dictionary<string, string> modPaths, string? manipData, string? glamourerData, string? customizeData, CancellationToken token, ILogger logger)
     {
         Guid? cPlusId = null;
-        Guid penumbraCollection;
+        Guid penumbraCollection = Guid.Empty;
 
         try
         {
@@ -310,6 +315,7 @@ public class MCDFService : IDisposable
             logger.Debug("{Progress} idx:{Idx}", DataApplicationProgress, idx);
 
             penumbraCollection = await _penumbraService.CreateTemporaryCollectionAsync($"Brio_{idx}").ConfigureAwait(false);
+            OpenTempCollections[penumbraCollection] = 0; // BillyBrio: cleaned up later if something goes wrong
 
             await _penumbraService.AssignTemporaryCollectionAsync(penumbraCollection, idx).ConfigureAwait(false);
             await _penumbraService.SetTemporaryModsAsync(applicationId, penumbraCollection, modPaths).ConfigureAwait(false);
@@ -323,6 +329,7 @@ public class MCDFService : IDisposable
             await _actorRedrawService.RedrawAndWait(tempHandler.GameObject);
 
             await _penumbraService.RemoveTemporaryCollectionAsync(applicationId, penumbraCollection).ConfigureAwait(false);
+            OpenTempCollections.TryRemove(penumbraCollection, out _);
 
             DataApplicationProgress = "Applying Customize+ data";
 
@@ -337,11 +344,19 @@ public class MCDFService : IDisposable
                 cPlusId = await _customizePlusService.SetBodyScaleAsync(tempHandler.GameObject, Convert.ToBase64String(Encoding.UTF8.GetBytes("{}"))).ConfigureAwait(false);
             }
 
-            _characterHandlerService.CharacterHandler.Add(new CharacterHolder(tempHandler.GameObject, cPlusId, tempHandler.Name));
+            // BillyBrio: swapping one MCDF for another on the same actor replaces its entry instead of piling them up.
+            var address = tempHandler.GameObject?.Address ?? nint.Zero;
+            _characterHandlerService.CharacterHandler.RemoveWhere(h => h.GameObject is not null && h.GameObject.Address == address);
+            _characterHandlerService.CharacterHandler.Add(new CharacterHolder(tempHandler.GameObject!, cPlusId, tempHandler.Name));
         }
         catch(Exception ex)
         {
             logger.Error(ex, "Failed to apply MCDF data");
+            if(penumbraCollection != Guid.Empty && OpenTempCollections.TryRemove(penumbraCollection, out _))
+            {
+                try { await _penumbraService.RemoveTemporaryCollectionAsync(applicationId, penumbraCollection).ConfigureAwait(false); }
+                catch(Exception removeEx) { logger.Warning(removeEx, "Couldn't remove the temporary Penumbra collection after a failed MCDF"); }
+            }
             throw;
         }
         finally

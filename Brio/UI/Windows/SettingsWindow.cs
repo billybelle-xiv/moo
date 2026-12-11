@@ -1173,6 +1173,17 @@ public class SettingsWindow : Window
             _configurationService.ApplyChange();
         }
 
+        bool cleanUp = _configurationService.Configuration.Interface.CleanUpAfterGPose;
+        if(ImGui.Checkbox("Clean up after GPose", ref cleanUp))
+        {
+            _configurationService.Configuration.Interface.CleanUpAfterGPose = cleanUp;
+            _configurationService.ApplyChange();
+        }
+        ImBrio.AttachToolTip("A few seconds after you leave GPose or destroy actors, BillyBrio removes leftover\ntemporary Penumbra collections and MCDF temp files, and frees the memory it was holding.\n(It can't make the game drop textures it has cached: a zone change or restart does that.)");
+        ImGui.SameLine();
+        if(ImGui.Button("Clean up now###cleanup_now"))
+            _ = global::Brio.Game.Core.CleanupService.Instance?.RunAsync(full: global::Brio.MCDF.Game.Services.MCDFService.Instance?.IsApplyingMCDF != true);
+
         bool nearbyMcdf = _configurationService.Configuration.Interface.SaveNearbyPlayerMcdfs;
         if(ImGui.Checkbox("Save an MCDF of Nearby Player copies", ref nearbyMcdf))
         {

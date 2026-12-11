@@ -75,6 +75,14 @@ guide:
       - "Drag any edge or corner of the main window to resize it."
 
 changelog:
+  - version: "1.0.6"
+    date: "December 10th 2026"
+    tagline: "Cleanup after GPose"
+    items:
+      - "New: Clean up after GPose (on by default, in the settings, with a Clean up now button). A few seconds after you leave GPose or destroy actors, BillyBrio removes leftover temporary Penumbra collections and MCDF temp files, and frees the memory it was holding."
+      - "Swapping one MCDF for another on the same actor no longer leaves the old one behind."
+      - "Fixed a typo in the spotlight tooltip (Smoothing). Thanks Polka!"
+
   - version: "1.0.5"
     date: "December 10th 2026"
     tagline: "MCDF scenes"
