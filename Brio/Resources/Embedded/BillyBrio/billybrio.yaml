@@ -76,6 +76,12 @@ guide:
       - "Drag any edge or corner of the main window to resize it."
       
 changelog:
+  - version: "1.0.21"
+    date: "December 11th 2026"
+    tagline: "Copies keep their mods even without Glamourer state"
+    items:
+      - "Nearby copies and scene MCDF reloads now keep their mod files applied when the sync service's Glamourer state can't be read, instead of reverting to vanilla."
+      
   - version: "1.0.20"
     date: "December 11th 2026"
     tagline: "Nearby copies actually wear their mods"
