@@ -11,6 +11,7 @@ public class InterfaceConfiguration
     public bool HideGameWindowsInGPose { get; set; } = false;
     public bool ScrollChangesCameraSpeed { get; set; } = true; // free cam: mouse wheel = movement speed
     public float ScrollCameraSpeedStep { get; set; } = 15f;     // percent per wheel notch
+    public bool SteadyCameraSpeed { get; set; } = false;        // free cam moves by time (same speed at any FPS) instead of a step per frame
     public string TransparentPngFolder { get; set; } = string.Empty;
     public bool ShrinkBigTransparentPngs { get; set; } = true; // > 4K wide: save at half size (supersampled)
     public int ScreenshotMode { get; set; } = 0;                 // 0 = transparent background, 1 = normal screenshot

@@ -76,6 +76,14 @@ guide:
       - "Drag any edge or corner of the main window to resize it."
 
 changelog:
+  - version: "1.0.13"
+    date: "December 10th 2026"
+    tagline: "Smooth camera again and a better expression library"
+    items:
+      - "Expression library rebuilt: it now works on a temporary copy of your actor (your actor, its pose and face are never touched), and can also take the faces from body emotes like /cackle, /slump and /laugh (Expressions + emotes). It looks at each face several times while it plays and keeps the strongest moment, and skips neutral faces and duplicates."
+      - "Face Control: the search box and the box for saving your current face as a slider are clearly labeled now (typing a search in the save box saved your current face)."
+      - "The free camera is back to Brio's original feel by default (a small step every frame), which looks smoother at a low frame rate. The time-based camera from 1.0.8 is now optional: Settings, Steady camera speed at any FPS (and a hitch can no longer make it jump)."
+
   - version: "1.0.12"
     date: "December 10th 2026"
     tagline: "Expression library"
