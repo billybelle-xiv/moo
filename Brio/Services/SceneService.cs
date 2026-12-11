@@ -800,6 +800,11 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
         return true;
     }
 
+    // Only one MCDF can load at a time, so scene actors take turns.
+    private static readonly System.Threading.SemaphoreSlim _mcdfGate = new(1, 1);
+
+    private static void entityLoadingText(ActorEntity entity, string text) => entity.LoadingDescription = text;
+
     private async Task ApplyDataToActor(ActorEntity actorEntity, ActorDTO actorFile, bool exactPositions = false, Action? onFinished = null)
     {
         var posingCapability = actorEntity.GetCapability<PosingCapability>();
@@ -820,13 +825,48 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
                 var pem = actorFile.HasPenumbra;
                 var wasSync = actorFile.WasMCDF && actorFile.WasOtherPlayer;
 
-                if(actorFile.WasMCDF)
+                // BillyBrio: an actor loaded from an .mcdf file gets that file loaded again,
+                // and only then its pose and face (so the face is posed on the right face).
+                bool mcdfReloaded = false;
+                if(actorFile.WasMCDF && !string.IsNullOrEmpty(actorFile.McdfPath) && System.IO.File.Exists(actorFile.McdfPath))
+                {
+                    await _mcdfGate.WaitAsync();
+                    try
+                    {
+                        entityLoadingText(actorEntity, $"Loading {actorFile.Name}'s MCDF...");
+                        var deadline = DateTime.UtcNow.AddSeconds(60);
+                        while(global::Brio.MCDF.Game.Services.MCDFService.Instance?.IsApplyingMCDF == true && DateTime.UtcNow < deadline)
+                            await Task.Delay(250);
+
+                        var result = await appearanceCapability.LoadMCDF(actorFile.McdfPath);
+                        mcdfReloaded = result == global::Brio.API.BrioApiResult.Success;
+                        if(mcdfReloaded)
+                        {
+                            await _redrawService.WaitForDrawing(actorEntity.GameObject);
+                            await Task.Delay(500); // let the new face and skeleton settle before posing
+                        }
+                    }
+                    catch(Exception ex)
+                    {
+                        Brio.Log.Warning(ex, $"Couldn't reload the MCDF for {actorFile.Name}.");
+                    }
+                    finally
+                    {
+                        _mcdfGate.Release();
+                    }
+
+                    if(!mcdfReloaded)
+                        Brio.PopToast($"Couldn't load {actorFile.Name}'s MCDF again ({System.IO.Path.GetFileName(actorFile.McdfPath)}). Apply it yourself, then load the scene's pose.", "BillyBrio Scene Import", NotificationType.Warning);
+                }
+                else if(actorFile.WasMCDF)
                 {
                     Brio.Log.Info($"Actor {actorFile.Name} - m:{actorFile.WasMCDF} - s:{wasSync} was locked at the time of saving. Appearance will not be imported.");
-                    Brio.PopToast($"Actor {actorFile.Name} was locked at the time of saving. Appearance will not be imported.", "Brio Scene Import", NotificationType.Warning);
+                    Brio.PopToast(string.IsNullOrEmpty(actorFile.McdfPath)
+                        ? $"Actor {actorFile.Name} was locked at the time of saving. Appearance will not be imported."
+                        : $"{actorFile.Name}'s MCDF file wasn't found ({actorFile.McdfPath}). Appearance will not be imported.", "Brio Scene Import", NotificationType.Warning);
                 }
 
-                //else
+                if(!mcdfReloaded)
                 {
                     var applyGlamourer = _glamourerService.IsAvailable && actorFile.HasGlamourer
                         && (actorFile.GlamourerDesignBase64 is not null || actorFile.GlamourerDesign is not null);

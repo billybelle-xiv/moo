@@ -55,6 +55,9 @@ public class ActorDTO
 
     public bool IsTransformFrozen { get; set; }
 
+    // BillyBrio: the .mcdf file the actor was loaded from (null for synced players and older scenes).
+    public string? McdfPath { get; set; }
+
     // Expression slider values (Face Control); null in older scene files.
     public System.Collections.Generic.Dictionary<string, float>? ExpressionWeights { get; set; }
 
@@ -91,6 +94,17 @@ public class ActorDTO
         {
             actorFile.WasOtherPlayer = true;
             actorFile.WasMCDF = true;
+            if(mcdfState && !syncState)
+                actorFile.McdfPath = appearanceCapability.McdfPath;
+        }
+
+        // A Nearby Player copy: BillyBrio saved an MCDF of them when they were copied.
+        if(string.IsNullOrEmpty(actorFile.McdfPath) && !mcdfState
+            && global::Brio.UI.Controls.Editors.NearbyPlayerPicker.GetMcdfFor(actorEntity.GameObject) is string nearbyMcdf)
+        {
+            actorFile.WasOtherPlayer = true;
+            actorFile.WasMCDF = true;
+            actorFile.McdfPath = nearbyMcdf;
         }
 
         {

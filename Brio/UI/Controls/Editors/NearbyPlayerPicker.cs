@@ -98,6 +98,7 @@ public static class NearbyPlayerPicker
                                 {
                                     await Task.Delay(1500).ConfigureAwait(false); // let the copy finish drawing
                                     await mcdf.CopyLiveLookAsync(source, copy).ConfigureAwait(false);
+                                    await SaveMcdfForCopy(mcdf, source, copy).ConfigureAwait(false);
                                 });
                         }
                         else
@@ -110,6 +111,70 @@ public static class NearbyPlayerPicker
         }
 
         return spawned;
+    }
+
+    // ---------- Keeping an MCDF of each copy ----------
+    // So a scene with this copy can bring them back later, even when the real player is gone.
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<nint, (string Name, string Path)> _copyMcdfs = new();
+    private static readonly System.Threading.SemaphoreSlim _exportGate = new(1, 1);
+
+    public static string NearbyMcdfFolder =>
+        System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "BillyBrio", "Nearby Player MCDFs");
+
+    /// <summary>The MCDF saved for this GPose copy, if any (checked against its name, since actor slots get reused).</summary>
+    public static string? GetMcdfFor(Dalamud.Game.ClientState.Objects.Types.IGameObject? copy)
+    {
+        if(copy is null || copy.Address == 0 || !_copyMcdfs.TryGetValue(copy.Address, out var entry))
+            return null;
+        if(!string.Equals(entry.Name, copy.Name.TextValue, StringComparison.Ordinal) || !System.IO.File.Exists(entry.Path))
+            return null;
+        return entry.Path;
+    }
+
+    private static async Task SaveMcdfForCopy(global::Brio.MCDF.Game.Services.MCDFService mcdf, IPlayerCharacter source, Dalamud.Game.ClientState.Objects.Types.ICharacter copy)
+    {
+        if(global::Brio.Config.ConfigurationService.Instance?.Configuration.Interface.SaveNearbyPlayerMcdfs != true)
+            return;
+
+        string name = string.Empty;
+        nint copyAddress = 0;
+        try
+        {
+            name = source.Name.TextValue;
+            copyAddress = copy.Address;
+        }
+        catch
+        {
+            return;
+        }
+
+        await _exportGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            var folder = NearbyMcdfFolder;
+            System.IO.Directory.CreateDirectory(folder);
+            var safe = string.Concat(name.Select(c => char.IsLetterOrDigit(c) || c == ' ' || c == '-' || c == '_' || c == '\'' ? c : '_')).Trim();
+            if(safe.Length == 0)
+                safe = "Player";
+            var path = System.IO.Path.Combine(folder, $"{safe} {DateTime.Now:yyyy-MM-dd HH-mm-ss}.mcdf");
+
+            Brio.Log.Info($"[Nearby] Saving an MCDF of {name} so scenes can bring them back: {path}");
+            await mcdf.SaveCharaFileAsync($"{name} (saved by BillyBrio Nearby Player)", path, source).ConfigureAwait(false);
+
+            if(System.IO.File.Exists(path))
+                _copyMcdfs[copyAddress] = (name, path);
+            else
+                Brio.Log.Warning($"[Nearby] The MCDF of {name} wasn't saved.");
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Warning(ex, $"[Nearby] Couldn't save an MCDF of {name}.");
+        }
+        finally
+        {
+            _exportGate.Release();
+        }
     }
 
     private static float ImGuiHelpers_GlobalScale() => Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale;
