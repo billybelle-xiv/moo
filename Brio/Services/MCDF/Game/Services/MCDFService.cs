@@ -1,4 +1,4 @@
-﻿using Brio.Config;
+using Brio.Config;
 using Brio.Game.Actor;
 using Brio.Game.Core;
 using Brio.Game.GPose;
@@ -58,11 +58,7 @@ public class MCDFService : IDisposable
     public bool IsSavingMCDF => UiBlockingComputation?.Status == TaskStatus.Running;
     public bool IsApplyingMCDF => _currentApplicationCount > 0;
 
-    //
-
     private int _currentApplicationCount = 0;
-
-    //private int _globalFileCounter = 0;
 
     public MCDFService(IFramework framework, CharacterHandlerService characterHandlerService, GPoseService gPoseService, ActorAppearanceService actorAppearanceService, ConfigurationService configurationService, FileCacheService fileCacheService, TargetService targetService, ActorRedrawService actorRedrawService, DalamudService dalamudService,
         PenumbraService penumbraService, TransientResourceService transientResourceService, GlamourerService glamourerService, CustomizePlusService customizePlusService)
@@ -89,7 +85,6 @@ public class MCDFService : IDisposable
 
     public static MCDFService? Instance { get; private set; }
 
-    // BillyBrio: temporary Penumbra collections still open (normally removed right after loading).
     public System.Collections.Concurrent.ConcurrentDictionary<Guid, byte> OpenTempCollections { get; } = new();
     public string TempFolder => _fileCacheService.TempPath;
     public PenumbraService Penumbra => _penumbraService;
@@ -102,7 +97,7 @@ public class MCDFService : IDisposable
             {
                 if(IsApplyingMCDF)
                 {
-                    McdfApplicationTask?.Dispose(); //This is not good code and does nothing
+                    McdfApplicationTask?.Dispose();
                 }
             }
             catch(Exception ex)
@@ -130,8 +125,6 @@ public class MCDFService : IDisposable
         if(canApply.CanApply)
             _ = ApplyMCDF(canApply.GameObject);
     }
-
-    // Load
 
     private static readonly ILogger logger = Log.Logger.ForContext(typeof(MCDFService));
     public async Task ApplyMCDF(IGameObject gameObject)
@@ -206,10 +199,10 @@ public class MCDFService : IDisposable
             {
                 _currentApplicationCount--;
 
-                                // BillyBrio: keep extracted files. If the collection was kept (no
-                // Glamourer state), it points at these files; deleting them would
-                // turn the actor vanilla on the next redraw. They live in the temp
-                // cache and are cleared when the plugin unloads.
+                foreach(var file in actuallyExtractedFiles)
+                {
+                    File.Delete(file);
+                }
             }
         }));
     }
@@ -298,8 +291,10 @@ public class MCDFService : IDisposable
         {
             DataApplicationProgress = "Reverting previous Application";
 
-            await _penumbraService.Redraw(tempHandler.GameObject);
-            await _actorRedrawService.RedrawAndWait(tempHandler.GameObject);
+            await _framework.RunOnFrameworkThread(async () =>
+                await _penumbraService.Redraw(tempHandler.GameObject)).ConfigureAwait(false);
+            await _framework.RunOnFrameworkThread(async () =>
+                await _actorRedrawService.RedrawAndWait(tempHandler.GameObject)).ConfigureAwait(false);
 
             _glamourerService.UnlockAndRevertCharacter(tempHandler.GameObject);
             _glamourerService.UnlockAndRevertCharacterByName(tempHandler.Name);
@@ -314,7 +309,7 @@ public class MCDFService : IDisposable
             logger.Debug("{Progress} idx:{Idx}", DataApplicationProgress, idx);
 
             penumbraCollection = await _penumbraService.CreateTemporaryCollectionAsync($"Brio_{idx}").ConfigureAwait(false);
-            OpenTempCollections[penumbraCollection] = 0; // BillyBrio: cleaned up later if something goes wrong
+            OpenTempCollections[penumbraCollection] = 0;
 
             await _penumbraService.AssignTemporaryCollectionAsync(penumbraCollection, idx).ConfigureAwait(false);
             await _penumbraService.SetTemporaryModsAsync(applicationId, penumbraCollection, modPaths).ConfigureAwait(false);
@@ -325,10 +320,8 @@ public class MCDFService : IDisposable
 
             _glamourerService.ApplyAllAsync(tempHandler.GameObject, glamourerData, applicationId);
 
-            // BillyBrio: Glamourer applies over several frames and only bakes the
-            // resolved mod files into its own state when it finalizes. Deleting the
-            // temporary collection before that happens makes it resolve vanilla
-            // paths, so the copy loses every mod. Wait for the finalize event.
+            // BillyBrio: Glamourer applies over several frames. Wait for it to finalize
+            // before removing the temporary collection, otherwise it resolves vanilla paths.
             if(!string.IsNullOrEmpty(glamourerData))
             {
                 var finalized = new TaskCompletionSource();
@@ -349,16 +342,16 @@ public class MCDFService : IDisposable
                 }
             }
 
-            await _actorRedrawService.RedrawAndWait(tempHandler.GameObject);
+            await _framework.RunOnFrameworkThread(async () =>
+                await _actorRedrawService.RedrawAndWait(tempHandler.GameObject)).ConfigureAwait(false);
 
-                        if(!string.IsNullOrEmpty(glamourerData))
+            // BillyBrio: only remove the collection if Glamourer had state to bake.
+            // Otherwise the collection is what keeps the mod files redirected.
+            if(!string.IsNullOrEmpty(glamourerData))
             {
                 await _penumbraService.RemoveTemporaryCollectionAsync(applicationId, penumbraCollection).ConfigureAwait(false);
                 OpenTempCollections.TryRemove(penumbraCollection, out _);
             }
-            // BillyBrio: no Glamourer state (sync service uses a different lock key),
-            // so nothing baked the mod files into a lasting state. Keep the temporary
-            // collection assigned so the files stay redirected to their mods.
 
             DataApplicationProgress = "Applying Customize+ data";
 
@@ -373,7 +366,6 @@ public class MCDFService : IDisposable
                 cPlusId = await _customizePlusService.SetBodyScaleAsync(tempHandler.GameObject, Convert.ToBase64String(Encoding.UTF8.GetBytes("{}"))).ConfigureAwait(false);
             }
 
-            // BillyBrio: swapping one MCDF for another on the same actor replaces its entry instead of piling them up.
             var address = tempHandler.GameObject?.Address ?? nint.Zero;
             _characterHandlerService.CharacterHandler.RemoveWhere(h => h.GameObject is not null && h.GameObject.Address == address);
             _characterHandlerService.CharacterHandler.Add(new CharacterHolder(tempHandler.GameObject!, cPlusId, tempHandler.Name));
@@ -400,13 +392,6 @@ public class MCDFService : IDisposable
         }
     }
 
-    /// <summary>
-    /// BillyBrio: copies exactly how a player looks right now (their mods as Penumbra shows
-    /// them, including what Lightless / sync plugins applied, their effects, Glamourer state
-    /// and Customize+ scaling) onto a GPose actor. Like them sending you an MCDF, without the file.
-    /// Never uses your own mods: if they have none, the copy is plain vanilla.
-    /// </summary>
-    /// <summary>Is this character's look controlled by a sync service (Glamourer lock)? Brio never reads those.</summary>
     public bool IsLockedBySyncService(IGameObject character) => _glamourerService.CheckForLock(character);
 
     public async Task CopyLiveLookAsync(IGameObject source, IGameObject target)
@@ -428,7 +413,6 @@ public class MCDFService : IDisposable
                 return;
             }
 
-            // Game path -> the actual file on disk (their mod files, from Penumbra / the sync cache).
             var modPaths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             if(data.FileReplacements.TryGetValue(API.Data.Enum.ObjectKind.Player, out var replacements))
             {
@@ -453,9 +437,9 @@ public class MCDFService : IDisposable
             var name = await _framework.RunOnFrameworkThread(() => target.Name.TextValue).ConfigureAwait(false);
             Brio.Log.Info($"[Nearby] Copying their look onto {name}: {modPaths.Count} modded files.");
 
-                        // BillyBrio: build a fresh temporary collection from the files we actually
-            // captured (the brio_nearby_* copies in temp). The sync service's own
-            // collection points at its cache, which gets purged; ours survives.
+            // BillyBrio: build a fresh temporary collection from the files we captured
+            // (the brio_nearby_* copies in temp). The sync service's own collection
+            // points at its cache, which gets purged; ours survives.
             Guid? cPlusId = null;
             if(!string.IsNullOrEmpty(customize))
                 cPlusId = await _customizePlusService.SetBodyScaleAsync(target, customize).ConfigureAwait(false);
@@ -497,8 +481,6 @@ public class MCDFService : IDisposable
         }
     }
 
-    // Save
-
     public async Task ExportSelfAsMCDFAsync(string description, string filePath)
     {
         var gposeTaget = await _framework.RunOnTick(() =>
@@ -539,7 +521,6 @@ public class MCDFService : IDisposable
             MareCharaFileData mareCharaFileData = new MareCharaFileData(_fileCacheService, "", data);
             MareCharaFileHeader output = new(MareCharaFileHeader.CurrentVersion, mareCharaFileData);
 
-            // Why do I need this and Mare didn't huh?!?
             await Task.Run(async () =>
             {
                 using var fs = new FileStream(tempFilePath, FileMode.Create, FileAccess.ReadWrite, FileShare.None);
@@ -672,7 +653,6 @@ public class MCDFService : IDisposable
 
         Brio.Log.Verbose("Building character data for {obj}", playerRelatedObject);
 
-        // wait until chara is not drawing and present so nothing spontaneously explodes
         await _actorRedrawService.WaitForDrawing(playerRelatedObject).ConfigureAwait(false);
         int totalWaitTime = 10000;
         while(!await _dalamudService.IsObjectPresentAsync(playerRelatedObject).ConfigureAwait(false) && totalWaitTime > 0)
@@ -681,8 +661,6 @@ public class MCDFService : IDisposable
             await Task.Delay(50, ct).ConfigureAwait(false);
             totalWaitTime -= 50;
         }
-
-
 
         ct.ThrowIfCancellationRequested();
 
@@ -693,7 +671,6 @@ public class MCDFService : IDisposable
 
         DateTime start = DateTime.UtcNow;
 
-        // penumbra call, it's currently broken (How is this broken?) (KEN)
         Dictionary<string, HashSet<string>>? resolvedPaths;
 
         resolvedPaths = (await _penumbraService.GetCharacterData(playerRelatedObject).ConfigureAwait(false));
@@ -719,10 +696,8 @@ public class MCDFService : IDisposable
 
         Brio.Log.Verbose("Handling transient update for {obj}", playerRelatedObject);
 
-        // remove all potentially gathered paths from the transient resource manager that are resolved through static resolving
         _transientResourceService.ClearTransientPaths(API.Data.Enum.ObjectKind.Player, fragment.FileReplacements.SelectMany(c => c.GamePaths).ToList());
 
-        // get all remaining paths and resolve them
         var transientPaths = ManageSemiTransientData(API.Data.Enum.ObjectKind.Player);
         var resolvedTransientPaths = await GetFileReplacementsFromPaths(transientPaths, new HashSet<string>(StringComparer.Ordinal)).ConfigureAwait(false);
 
@@ -733,17 +708,11 @@ public class MCDFService : IDisposable
             fragment.FileReplacements.Add(replacement);
         }
 
-        // clean up all semi transient resources that don't have any file replacement (aka null resolve)
         _transientResourceService.CleanUpSemiTransientResources(API.Data.Enum.ObjectKind.Player, [.. fragment.FileReplacements]);
 
         ct.ThrowIfCancellationRequested();
 
-        // make sure we only return data that actually has file replacements
         fragment.FileReplacements = new HashSet<FileReplacement>(fragment.FileReplacements.Where(v => v.HasFileReplacement).OrderBy(v => v.ResolvedPath, StringComparer.Ordinal), FileReplacementComparer.Instance);
-
-        // gather up data from ipc
-        //Task<string> getHeelsOffset = _ipcManager.Heels.GetOffsetAsync();
-        //Task<string> getHonorificTitle = _ipcManager.Honorific.GetTitle();
 
         Task<string> getGlamourerData = _glamourerService.GetCharacterCustomizationAsync(playerRelatedObject.Address);
         Task<string?> getCustomizeData = _customizePlusService.GetScaleAsync(playerRelatedObject);
@@ -757,6 +726,7 @@ public class MCDFService : IDisposable
         if(objectKind == ObjectKind.Pc)
         {
             var playerFragment = (fragment as CharacterDataFragmentPlayer)!;
+            // BillyBrio: only copy YOUR bone manipulations onto yourself, not onto other players.
             playerFragment.ManipulationString = await _framework.RunOnFrameworkThread(() =>
             {
                 var self = _dalamudService.GetPlayerCharacter();
@@ -764,18 +734,6 @@ public class MCDFService : IDisposable
                     ? _penumbraService.GetMetaManipulations()
                     : string.Empty;
             }).ConfigureAwait(false);
-
-            //    playerFragment!.HonorificData = await getHonorificTitle.ConfigureAwait(false);
-            //    Brio.Log.Verbose("Honorific is now: {data}", playerFragment!.HonorificData);
-
-            //    playerFragment!.HeelsData = await getHeelsOffset.ConfigureAwait(false);
-            //    Brio.Log.Verbose("Heels is now: {heels}", playerFragment!.HeelsData);
-
-            //    playerFragment!.MoodlesData = await _ipcManager.Moodles.GetStatusAsync(playerRelatedObject.Address).ConfigureAwait(false) ?? string.Empty;
-            //    Brio.Log.Verbose("Moodles is now: {moodles}", playerFragment!.MoodlesData);
-
-            //    playerFragment!.PetNamesData = _ipcManager.PetNames.GetLocalNames();
-            //    Brio.Log.Verbose("Pet Nicknames is now: {petnames}", playerFragment!.PetNamesData);
         }
 
         ct.ThrowIfCancellationRequested();
@@ -839,7 +797,6 @@ public class MCDFService : IDisposable
             bool validationFailed = false;
             if(skeletonIndices != null)
             {
-                // 105 is the maximum vanilla skellington spoopy bone index
                 if(skeletonIndices.All(k => k.Value.Max() <= 105))
                 {
                     Brio.Log.Verbose("All indices of {path} are <= 105, ignoring", file.ResolvedPath);
@@ -874,10 +831,6 @@ public class MCDFService : IDisposable
 
         if(noValidationFailed > 0)
         {
-            //_mareMediator.Publish(new NotificationMessage("Invalid Skeleton Setup",
-            //    $"Your client is attempting to send {noValidationFailed} animation files with invalid bone data. Those animation files have been removed from your sent data. " +
-            //    $"Verify that you are using the correct skeleton for those animation files (Check /xllog for more information).",
-            //    NotificationType.Warning, TimeSpan.FromSeconds(10)));
         }
     }
 
@@ -941,10 +894,8 @@ public class MCDFService : IDisposable
             for(int i = 0; i < chara->Skeleton->PartialSkeletonCount; i++)
             {
                 var handle = *(resHandles + i);
-                //Brio.Log.Verbose("Iterating over SkeletonResourceHandle #{i}:{x}", i, ((nint)handle).ToString("X"));
                 if((nint)handle == nint.Zero) continue;
                 var curBones = handle->BoneCount;
-                // this is unrealistic, the filename shouldn't ever be that long
                 if(handle->FileName.Length > 1024) continue;
                 var skeletonName = handle->FileName.ToString();
                 if(string.IsNullOrEmpty(skeletonName)) continue;
@@ -974,22 +925,21 @@ public class MCDFService : IDisposable
 
         using BinaryReader reader = new BinaryReader(File.Open(cacheEntity.ResolvedFilepath, FileMode.Open, FileAccess.Read, FileShare.Read));
 
-        // most of this shit is from vfxeditor, surely nothing will change in the pap format :copium:
-        reader.ReadInt32(); // ignore
-        reader.ReadInt32(); // ignore
-        reader.ReadInt16(); // read 2 (num animations)
-        reader.ReadInt16(); // read 2 (modelid)
-        var type = reader.ReadByte();// read 1 (type)
-        if(type != 0) return null; // it's not human, just ignore it, whatever
+        reader.ReadInt32();
+        reader.ReadInt32();
+        reader.ReadInt16();
+        reader.ReadInt16();
+        var type = reader.ReadByte();
+        if(type != 0) return null;
 
-        reader.ReadByte(); // read 1 (variant)
-        reader.ReadInt32(); // ignore
+        reader.ReadByte();
+        reader.ReadInt32();
         var havokPosition = reader.ReadInt32();
         var footerPosition = reader.ReadInt32();
         var havokDataSize = footerPosition - havokPosition;
         reader.BaseStream.Position = havokPosition;
         var havokData = reader.ReadBytes(havokDataSize);
-        if(havokData.Length <= 8) return null; // no havok data
+        if(havokData.Length <= 8) return null;
 
         var output = new Dictionary<string, List<ushort>>(StringComparer.OrdinalIgnoreCase);
         var tempHavokDataPath = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName()) + ".hkx";
