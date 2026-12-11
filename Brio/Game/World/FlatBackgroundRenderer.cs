@@ -638,6 +638,61 @@ float4 PSProbe(VSOut i) : SV_Target
     return float4(MatteAt(outPx).a, 0, 0, 1);
 }
 
+// Transparent screenshot, last touch: tidy single stray pixels in the fine strands only (never
+// on your character's body, face or jewelry, which are marked as character):
+//  - a see-through pixel whose neighbours are nearly all solid hair: a hole, filled from them
+//  - a lone pixel floating in empty space: removed
+//  - an odd-coloured pixel inside a strand whose neighbours all agree: given their colour
+Texture2D CapOutTex : register(t13);
+float4 PSClean(VSOut i) : SV_Target
+{
+    static const int2 nb[8] = { int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1), int2(1, 1), int2(-1, 1), int2(1, -1), int2(-1, -1) };
+    int S = max((int)CapScale, 1);
+    int2 o = int2(i.pos.xy);
+    int2 size = int2(ScreenSize) / S;
+    float4 c = CapOutTex.Load(int3(o, 0));
+    if (IsSubject(o * S + S / 2))
+        return c;
+
+    float4 n[8];
+    int moreSolid = 0, lessSolid = 0;
+    float3 solidSum = 0; float solidA = 0;
+    float3 allSum = 0; float allA = 0;
+    [unroll] for (int k = 0; k < 8; k++)
+    {
+        n[k] = CapOutTex.Load(int3(clamp(o + nb[k], int2(0, 0), size - 1), 0));
+        allSum += n[k].rgb * n[k].a; allA += n[k].a;
+        if (n[k].a > c.a + 0.35) { moreSolid++; solidSum += n[k].rgb * n[k].a; solidA += n[k].a; }
+        if (n[k].a < c.a - 0.35) lessSolid++;
+    }
+
+    // A hole in a strand.
+    if (moreSolid >= 6 && solidA > 0)
+        return float4(solidSum / solidA, solidA / moreSolid);
+
+    // A lone speck in empty space.
+    if (lessSolid >= 7)
+        return allA > 0.001 ? float4(allSum / allA, allA / 8.0) : float4(0, 0, 0, 0);
+
+    // An odd-coloured pixel in a strand whose neighbours agree with each other.
+    if (c.a > 0.25)
+    {
+        float3 mean = 0; float cnt = 0;
+        [unroll] for (int a = 0; a < 8; a++)
+            if (n[a].a > 0.25) { mean += n[a].rgb; cnt += 1; }
+        if (cnt >= 6)
+        {
+            mean /= cnt;
+            float spread = 0;
+            [unroll] for (int b = 0; b < 8; b++)
+                if (n[b].a > 0.25) spread = max(spread, length(n[b].rgb - mean));
+            if (spread < 0.12 && length(c.rgb - mean) > 0.3)
+                return float4(mean, c.a);
+        }
+    }
+    return c;
+}
+
 // Normal screenshot: the averaged picture, fully solid.
 float4 PSOpaque(VSOut i) : SV_Target
 {
@@ -1201,6 +1256,15 @@ float4 PSMain(VSOut i) : SV_Target
                     ImGui.SetTooltip("On: the shot is rendered at twice the PNG size (8K for a 4K PNG) and shrunk down,\nfor the smoothest hair strands. Very heavy at 4K: if the game gets too slow, Custom Resolution\nturns itself off and the shot stops. Off: the shot is rendered right at the PNG size.");
             }
 
+            bool allColors = cfg.Configuration.Interface.TransparentAllColors;
+            if(ImGui.Checkbox("Smoothest hair (always use all 12 colors)###billydrop_allcolors", ref allColors))
+            {
+                cfg.Configuration.Interface.TransparentAllColors = allColors;
+                cfg.ApplyChange();
+            }
+            if(ImGui.IsItemHovered())
+                ImGui.SetTooltip("On: every transparent shot uses all 12 background colors: the least speckle in fine hair.\nOff: shots stop as soon as more colors stop making a difference (at least 8): quicker.");
+
             if(choice > 0 && !hasCres)
             {
                 ImGui.TextColored(new Vector4(1f, 0.8f, 0.4f, 1f), "Needs the free Custom Resolution plugin");
@@ -1600,7 +1664,8 @@ float4 PSMain(VSOut i) : SV_Target
     private int _capRestarts;
     // Colors fully added to the running sums (the final step uses however many there are).
     private int _capDone;
-    private const int MinColorsToSave = 6;  // enough for a clean result if the shot can't finish
+    private const int MinColorsToSave = 6;
+    private static bool AllColors => global::Brio.Config.ConfigurationService.Instance?.Configuration.Interface.TransparentAllColors ?? true;  // enough for a clean result if the shot can't finish
     // The probe: a 256x144 sample of the transparency after each color, read back without waiting.
     private ID3D11Texture2D* _probeStaging0;
     private ID3D11Texture2D* _probeStaging1;
@@ -1635,6 +1700,10 @@ float4 PSMain(VSOut i) : SV_Target
     private ID3D11PixelShader* _psBlock4;
     private ID3D11PixelShader* _psMeasureCell;
     private ID3D11PixelShader* _psProbe;
+    private ID3D11PixelShader* _psClean;
+    private ID3D11ShaderResourceView* _capOutSrv;
+    private CapPic _capClean;
+    private bool _capCleaned;
     private CapPic _tileMask, _nearTiles, _blocks4, _measureCells, _probePic;
     private uint _tileW, _tileH, _blockW, _blockH;
     private ID3D11BlendState* _blendAdd;
@@ -2401,6 +2470,7 @@ float4 PSMain(VSOut i) : SV_Target
             CaptureStage = "Finishing up";
             if(_capStrip < CapStrips)
                 return;
+            _capCleaned = DrawCleanup();
             _capPhase = 0;
             SaveCapture();
             return;
@@ -2509,7 +2579,7 @@ float4 PSMain(VSOut i) : SV_Target
                     }
 
                     // #4 Stop early: the last color hardly changed anything, so more won't either.
-                    if(k >= MinColorsToSave && _probeBig == 0 && _probeSmall <= _probeEdges * 0.02f)
+                    if(!AllColors && k >= 8 && _probeBig == 0 && _probeSmall <= _probeEdges * 0.01f)
                     {
                         Brio.Log.Info($"[BillyBrio] Screenshot: clean after {k} colors ({_probeSmall} of {_probeEdges} edge spots still moving); finishing.");
                         s_earlyColors = k;
@@ -2621,7 +2691,7 @@ float4 PSMain(VSOut i) : SV_Target
         try
         {
             // Read it back (this one waits, once).
-            _context->CopyResource((ID3D11Resource*)_capStaging, (ID3D11Resource*)_capOut);
+            _context->CopyResource((ID3D11Resource*)_capStaging, _capCleaned ? (ID3D11Resource*)_capClean.Tex : (ID3D11Resource*)_capOut);
             D3D11_MAPPED_SUBRESOURCE m;
             if(_context->Map((ID3D11Resource*)_capStaging, 0, D3D11_MAP.D3D11_MAP_READ, 0, &m).FAILED)
             {
@@ -2834,7 +2904,7 @@ float4 PSMain(VSOut i) : SV_Target
             Format = DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM,
             SampleDesc = new DXGI_SAMPLE_DESC { Count = 1, Quality = 0 },
             Usage = D3D11_USAGE.D3D11_USAGE_DEFAULT,
-            BindFlags = (uint)D3D11_BIND_FLAG.D3D11_BIND_RENDER_TARGET,
+            BindFlags = (uint)(D3D11_BIND_FLAG.D3D11_BIND_RENDER_TARGET | D3D11_BIND_FLAG.D3D11_BIND_SHADER_RESOURCE),
         };
         ID3D11Texture2D* o;
         if(_device->CreateTexture2D(&outDesc, null, &o).FAILED) { ReleaseCaptureTextures(); return false; }
@@ -2842,6 +2912,20 @@ float4 PSMain(VSOut i) : SV_Target
         ID3D11RenderTargetView* ortv;
         if(_device->CreateRenderTargetView((ID3D11Resource*)o, null, &ortv).FAILED) { ReleaseCaptureTextures(); return false; }
         _capOutRtv = ortv;
+        // For the cleanup pass (transparent shots): read the result, write a tidied copy.
+        if(_psClean != null && !s_normalShot)
+        {
+            ID3D11ShaderResourceView* osrv;
+            if(_device->CreateShaderResourceView((ID3D11Resource*)o, null, &osrv).SUCCEEDED)
+            {
+                _capOutSrv = osrv;
+                if(!CreatePic(outW, outH, DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM, out _capClean))
+                {
+                    _capOutSrv->Release();
+                    _capOutSrv = null;
+                }
+            }
+        }
 
         var stagingDesc = outDesc;
         stagingDesc.Usage = D3D11_USAGE.D3D11_USAGE_STAGING;
@@ -2883,6 +2967,30 @@ float4 PSMain(VSOut i) : SV_Target
                 Brio.Log.Info("[BillyBrio] Screenshot: no room for the ghost guard at this size; taking it without.");
             }
         }
+        return true;
+    }
+
+    /// <summary>The cleanup pass over the finished transparent shot (true when it ran).</summary>
+    private bool DrawCleanup()
+    {
+        if(_psClean == null || _capOutSrv == null || _capClean.Tex == null || s_normalShot)
+            return false;
+        ID3D11RenderTargetView* oldRtv = null; ID3D11DepthStencilView* oldDsv = null;
+        _context->OMGetRenderTargets(1, &oldRtv, &oldDsv);
+        var vp = new D3D11_VIEWPORT(0, 0, _capW, _capH);
+        _context->RSSetViewports(1, &vp);
+        _context->OMSetBlendState(null, null, 0xffffffff);
+        var rt = _capClean.Rtv;
+        _context->OMSetRenderTargets(1, &rt, null);
+        var srv = _capOutSrv;
+        _context->PSSetShaderResources(13, 1, &srv);
+        _context->PSSetShader(_psClean, null, 0);
+        _context->Draw(3, 0);
+        ID3D11ShaderResourceView* none = null;
+        _context->PSSetShaderResources(13, 1, &none);
+        _context->OMSetRenderTargets(1, &oldRtv, oldDsv);
+        if(oldRtv != null) oldRtv->Release();
+        if(oldDsv != null) oldDsv->Release();
         return true;
     }
 
@@ -3115,6 +3223,10 @@ float4 PSMain(VSOut i) : SV_Target
         _capW = _capH = 0;
         ReleaseProbe();
         ReleasePic(ref _bakA); ReleasePic(ref _bakB); ReleasePic(ref _bakBright);
+        if(_capOutSrv != null) _capOutSrv->Release();
+        _capOutSrv = null;
+        ReleasePic(ref _capClean);
+        _capCleaned = false;
         _ghostGuard = false;
         _bakColors = -1;
     }
@@ -3214,7 +3326,7 @@ float4 PSMain(VSOut i) : SV_Target
             if(dilateCode != null) dilateCode->Release();
 
             // The 4x4 block map, the parallel background meter and the screenshot probe.
-            foreach(var (entry, which) in new[] { ("PSBlock4", 0), ("PSMeasureCell", 1), ("PSProbe", 2) })
+            foreach(var (entry, which) in new[] { ("PSBlock4", 0), ("PSMeasureCell", 1), ("PSProbe", 2), ("PSClean", 3) })
             {
                 var code = Compile(entry, "ps_5_0");
                 if(code == null)
@@ -3224,7 +3336,8 @@ float4 PSMain(VSOut i) : SV_Target
                 {
                     if(which == 0) _psBlock4 = shader;
                     else if(which == 1) _psMeasureCell = shader;
-                    else _psProbe = shader;
+                    else if(which == 2) _psProbe = shader;
+                    else _psClean = shader;
                 }
                 code->Release();
             }
@@ -3566,7 +3679,8 @@ float4 PSMain(VSOut i) : SV_Target
         if(_psBlock4 != null) _psBlock4->Release();
         if(_psMeasureCell != null) _psMeasureCell->Release();
         if(_psProbe != null) _psProbe->Release();
-        _psTile = null; _psDilate = null; _psBlock4 = null; _psMeasureCell = null; _psProbe = null;
+        if(_psClean != null) _psClean->Release();
+        _psTile = null; _psDilate = null; _psBlock4 = null; _psMeasureCell = null; _psProbe = null; _psClean = null;
         ReleaseTiles();
         ReleasePic(ref _measureCells);
         ReleaseFingerprint();

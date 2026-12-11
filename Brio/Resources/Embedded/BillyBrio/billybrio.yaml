@@ -75,6 +75,13 @@ guide:
       - "Drag any edge or corner of the main window to resize it."
 
 changelog:
+  - version: "1.0.10"
+    date: "December 10th 2026"
+    tagline: "Cleaner hair in transparent shots"
+    items:
+      - "New: Smoothest hair (on by default, under Screenshots). Every transparent shot uses all 12 background colors again, for the least speckle in fine strands. Untick it for quicker shots: they then stop once more colors stop making a difference (at least 8 now)."
+      - "Transparent shots get a final tidy-up in the fine strands only (never on your character's body, face or jewelry): single see-through holes inside a strand are filled, lone specks floating in empty space are removed, and single odd-colored pixels in a strand get the color of their neighbors."
+
   - version: "1.0.9"
     date: "December 10th 2026"
     tagline: "Sturdier, faster screenshots and smoother posing"
