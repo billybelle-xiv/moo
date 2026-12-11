@@ -453,21 +453,9 @@ public class MCDFService : IDisposable
             var name = await _framework.RunOnFrameworkThread(() => target.Name.TextValue).ConfigureAwait(false);
             Brio.Log.Info($"[Nearby] Copying their look onto {name}: {modPaths.Count} modded files.");
 
-                        // BillyBrio: inherit their exact Penumbra collection instead of rebuilding
-            // it from file paths. The collection also carries meta manipulations
-            // (sculpts, bone scales, model swaps) that file paths alone can't reproduce,
-            // and it works even when their Glamourer state can't be read.
-            var inherited = await _framework.RunOnFrameworkThread(() => _penumbraService.GetCollectionGuidForObject(source)).ConfigureAwait(false);
-            if(inherited is Guid sourceCollection && sourceCollection != Guid.Empty)
-            {
-                await _framework.RunOnFrameworkThread(() => _penumbraService.SetCollectionForObject(target, sourceCollection)).ConfigureAwait(false);
-                Brio.Log.Info($"[Nearby] {name} inherited their Penumbra collection ({sourceCollection}).");
-            }
-            else
-            {
-                Brio.Log.Warning($"[Nearby] Couldn't read their Penumbra collection for {name}.");
-            }
-
+                        // BillyBrio: build a fresh temporary collection from the files we actually
+            // captured (the brio_nearby_* copies in temp). The sync service's own
+            // collection points at its cache, which gets purged; ours survives.
             Guid? cPlusId = null;
             if(!string.IsNullOrEmpty(customize))
                 cPlusId = await _customizePlusService.SetBodyScaleAsync(target, customize).ConfigureAwait(false);
@@ -475,7 +463,24 @@ public class MCDFService : IDisposable
             if(!string.IsNullOrEmpty(glamourer))
                 _glamourerService.ApplyAllAsync(target, glamourer, Guid.NewGuid());
 
-            await _actorRedrawService.RedrawAndWait(target).ConfigureAwait(false);
+            if(modPaths.Count > 0)
+            {
+                var appGuid = Guid.NewGuid();
+                var collId = await _penumbraService.CreateTemporaryCollectionAsync($"BrioNearby_{name}").ConfigureAwait(false);
+                if(collId != Guid.Empty)
+                {
+                    var idx = await _framework.RunOnFrameworkThread(() => target.ObjectIndex).ConfigureAwait(false);
+                    await _penumbraService.AssignTemporaryCollectionAsync(collId, idx).ConfigureAwait(false);
+                    await _penumbraService.SetTemporaryModsAsync(appGuid, collId, modPaths).ConfigureAwait(false);
+                    Brio.Log.Info($"[Nearby] {name}: built temp collection {collId} from {modPaths.Count} captured files.");
+                }
+            }
+
+            await _framework.RunOnTick(async () =>
+            {
+                try { await _actorRedrawService.RedrawAndWait(target).ConfigureAwait(false); }
+                catch(Exception ex) { Brio.Log.Warning(ex, "[Nearby] RedrawAndWait failed for {name}", name); }
+            }, delayTicks: 3).ConfigureAwait(false);
 
             var address = target.Address;
             _characterHandlerService.CharacterHandler.RemoveWhere(h => h.GameObject is not null && h.GameObject.Address == address);
