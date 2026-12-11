@@ -76,6 +76,14 @@ guide:
       - "Drag any edge or corner of the main window to resize it."
       
 changelog:
+  - version: "1.0.23"
+    date: "December 11th 2026"
+    tagline: "Nearby copies keep their mods and sculpts"
+    items:
+      - "Fixed the 'Not on main thread' crash that was breaking every nearby copy."
+      - "Nearby copies now build their own temp Penumbra collection from captured files, so mods survive even when the sync service's cache is purged."
+      - "Glamourer state is now read with the Mare lock key, so synced players' customization comes through."
+      - "Bone manipulations are no longer copied from you onto other players."
   - version: "1.0.22"
     date: "December 11th 2026"
     tagline: "Nearby copies inherit sculpts, not just outfits"
@@ -115,21 +123,18 @@ changelog:
       - "Removed the 1.0.15 animation freeze for hidden people."
       - "The BillyDrop panel's breakdown shows how often the game tries to show hidden people again."
       - "Fixed: turning BillyDrop on could freeze the game for several seconds the first time (it was building its shaders). They're now built in the background when BillyBrio starts and kept on disk, so BillyDrop turns on instantly."
-
   - version: "1.0.15"
     date: "December 11th 2026"
     tagline: "Hidden people stand still"
     items:
       - "People, NPCs and minions that BillyDrop (or hiding) has hidden no longer play their animations: nobody can see them, so the game doesn't need to move them. They pick up again the moment they're shown."
       - "Brio's animation speed check ran a lookup for every open-world character every frame (127 of them in a busy Limsa); open-world characters now skip it."
-
   - version: "1.0.14"
     date: "December 11th 2026"
     tagline: "Hunting the choppiness"
     items:
       - "Less choppy with BillyDrop: hiding people, strays and the world no longer makes new lists every frame (the .NET memory cleanup that followed could pause the game for a moment)."
       - "The BillyDrop panel shows a breakdown of BillyBrio's CPU work (hiding, world walk, painting hooks) with the slowest time of each, to find what makes the camera choppy."
-
   - version: "1.0.13"
     date: "December 10th 2026"
     tagline: "Smooth camera again and a better expression library"
@@ -137,7 +142,6 @@ changelog:
       - "Expression library rebuilt: it now works on a temporary copy of your actor (your actor, its pose and face are never touched), and can also take the faces from body emotes like /cackle, /slump and /laugh (Expressions + emotes). It looks at each face several times while it plays and keeps the strongest moment, and skips neutral faces and duplicates."
       - "Face Control: the search box and the box for saving your current face as a slider are clearly labeled now (typing a search in the save box saved your current face)."
       - "The free camera is back to Brio's original feel by default (a small step every frame), which looks smoother at a low frame rate. The time-based camera from 1.0.8 is now optional: Settings, Steady camera speed at any FPS (and a hitch can no longer make it jump)."
-
   - version: "1.0.12"
     date: "December 10th 2026"
     tagline: "Expression library"
@@ -145,7 +149,6 @@ changelog:
       - "New: Build expression library (Face Control, Saved face sliders). It saves every one of the game's facial expressions as its own slider in one go: smug, pout, surprised, sleepy and many more. Mix them freely, e.g. 60% smug + 30% sleepy. They're measured from the game's straight face, so 100% is exactly the game's expression. Build one per race and gender you pose."
       - "New: face versions. The branch button next to any saved face makes a new slider from just one part of it (brows, eyes, cheeks, mouth or jaw) and/or just its left or right side: smirks, winks, one raised brow, a lop-sided mouth..."
       - "Saved face sliders now have a search box and an In use filter, and scroll when there are lots of them. Right-click a face slider to set it back to 0%."
-
   - version: "1.0.11"
     date: "December 10th 2026"
     tagline: "The last little specks"
@@ -153,14 +156,12 @@ changelog:
       - "Smoothest hair now also averages 16 frames per color instead of 12, smoothing out the last flicker in the thinnest strands (shots take a little longer)."
       - "Fixed: in thick flyaway hair, the background guess could land on other strands and make a strand pixel look like background (a tiny missing pixel). It now falls back to the measured background color when the guess is clearly off."
       - "The final tidy-up runs twice, so tiny 2 to 3 pixel clusters are caught too."
-
   - version: "1.0.10"
     date: "December 10th 2026"
     tagline: "Cleaner hair in transparent shots"
     items:
       - "New: Smoothest hair (on by default, under Screenshots). Every transparent shot uses all 12 background colors again, for the least speckle in fine strands. Untick it for quicker shots: they then stop once more colors stop making a difference (at least 8 now)."
       - "Transparent shots get a final tidy-up in the fine strands only (never on your character's body, face or jewelry): single see-through holes inside a strand are filled, lone specks floating in empty space are removed, and single odd-colored pixels in a strand get the color of their neighbors."
-
   - version: "1.0.9"
     date: "December 10th 2026"
     tagline: "Sturdier, faster screenshots and smoother posing"
@@ -173,7 +174,6 @@ changelog:
       - "BillyDrop is lighter again: a finer 4x4 map rules out empty spots before any costly check, the background meter works in parallel instead of on a single GPU thread, and only the part of the screen around your characters is copied each frame. Same picture."
       - "New: Smoother posing (in the BillyDrop panel, off by default). When it's on, the game draws the 3D scene at a lower resolution while you pose (70% to start, adjustable), so the camera moves much more smoothly. Screenshots switch to 100% (and turn off dynamic resolution) by themselves for the shot, and your own setting comes back when you leave GPose. Leave it off for full quality all the time."
       - "Fixed: minions and pets (and sometimes people close to you) could still blink in GPose with BillyDrop or hiding on. Hiding runs every frame again (it costs almost nothing)."
-
   - version: "1.0.8"
     date: "December 10th 2026"
     tagline: "Smoother camera and lighter BillyDrop"
@@ -182,7 +182,6 @@ changelog:
       - "Fixed: people standing close to you in the open world could blink in GPose with BillyDrop (or hiding) on. Hidden people are kept hidden every frame again."
       - "The BillyDrop panel also shows the game's FPS and its slowest recent frame, to tell slowness from hitches."
       - "BillyDrop skips the edge blending inside your characters (the middle of a face or an outfit, where there's never an edge), and the flyaway-strand check on plain background inside your actors' area. Same picture, much less work in close-ups."
-
   - version: "1.0.7"
     date: "December 10th 2026"
     tagline: "Faster BillyDrop and sturdier screenshots"
@@ -197,7 +196,6 @@ changelog:
       - "Screenshots can't get stuck anymore: leaving GPose, the game no longer drawing, or anything taking over 5 minutes stops the shot and puts your HUD, size, freeze and BillyDrop back. Turning BillyBrio off in the middle of a shot tidies up too."
       - "Fixed: a screenshot could keep going on a frame where the game's picture couldn't be copied (low video memory), which could leave odd blocks. It now stops (and retries at normal size) instead."
       - "Fixed: you can't start a second screenshot while the first one is still saving."
-
   - version: "1.0.6"
     date: "December 10th 2026"
     tagline: "Cleanup after GPose"
@@ -205,14 +203,12 @@ changelog:
       - "New: Clean up after GPose (on by default, in the settings, with a Clean up now button). A few seconds after you leave GPose or destroy actors, BillyBrio removes leftover temporary Penumbra collections and MCDF temp files, and frees the memory it was holding."
       - "Swapping one MCDF for another on the same actor no longer leaves the old one behind."
       - "Fixed a typo in the spotlight tooltip (Smoothing). Thanks Polka!"
-
   - version: "1.0.5"
     date: "December 10th 2026"
     tagline: "MCDF scenes"
     items:
       - "Nearby Player copies: BillyBrio saves an MCDF of the person you copy (in Documents\\BillyBrio\\Nearby Player MCDFs), so scenes bring them back with their mods and look, even after they've left. You can turn this off in the settings."
       - "Scenes now remember which MCDF file a character was loaded from. Loading the scene loads that MCDF again first, then the pose and face, so MCDF characters come back looking right (if the file was moved, you get a message)."
-
   - version: "1.0.4"
     date: "December 10th 2026"
     tagline: "Saved face sliders"
@@ -221,7 +217,6 @@ changelog:
       - "Emote expression mixer: new Only selected bones button. Select some face bones, click it, and the mixer only changes those (e.g. Big Grin with only the left lip at Mouth 0% for a smirk)."
       - "Fixed: expression sliders no longer smear the face when you turn the character."
       - "Fixed: leaving GPose now puts your real weather back right away, instead of keeping the GPose weather until the game's next weather change."
-
   - version: "1.0.3"
     date: "December 10th 2026"
     tagline: "Gentler Face Camera and an expression mixer"
@@ -231,21 +226,18 @@ changelog:
       - "New Emote expression mixer in Face Control: turn each part of the current emote or expression (Brows, Eyes, Cheeks, Mouth, Jaw) from 0% (neutral) to 150% (exaggerated). Big Grin without the grin is now one slider away. Saved with your scenes."
       - "The Jaw Open slider is now called Mouth Open, and Lower Lip Open is now called Lower Lip Bite (that's what it really does: it curls the lip in)."
       - "New Lower Lip Down slider: the real opposite of Upper Lip Open, it just pulls the lower lip down."
-
   - version: "1.0.2"
     date: "December 10th 2026"
     tagline: "Hiding fix"
     items:
       - "Fixed: turning BillyDrop (or hiding people and things) off no longer brings back actors and models that were already hidden or removed, so hiding and destroying them works again."
       - "Fixed: a ghost duplicate of your own character no longer appears when you turn BillyDrop off (BillyDrop now leaves your overworld character alone)."
-
   - version: "1.0.1"
     date: "December 10th 2026"
     tagline: "Separate resets"
     items:
       - "Reset Pose now only resets the bones: your character stays where you put them."
       - "New Reset Position button (in the same reset menu) puts your character back where the game had them, keeping the pose."
-
   - version: "1.0.0"
     date: "December 10th 2026"
     tagline: "The very first BillyBrio!"
