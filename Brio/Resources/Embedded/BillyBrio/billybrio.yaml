@@ -76,6 +76,12 @@ guide:
       - "Drag any edge or corner of the main window to resize it."
       
 changelog:
+    - version: "1.0.20"
+    date: "December 11th 2026"
+    tagline: "Nearby copies actually wear their mods"
+    items:
+      - "Fixed nearby player copies (and scene MCDF reloads) appearing vanilla: the temporary mod files were removed before Glamourer finished applying them. Now it waits for Glamourer to finish."
+      
   - version: "1.0.19"
     date: "December 11th 2026"
     tagline: "Nearby Players keep their full modded look"
