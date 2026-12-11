@@ -64,6 +64,7 @@ public class PenumbraService : BrioIPC
     public event PenumbraResourceLoadedEvent? OnPenumbraResourceLoaded;
 
     private readonly RedrawObject _penumbraRedraw;
+    private readonly SetCutsceneParentIndex _penumbraSetCutsceneParent;
 
     private readonly EventSubscriber<nint, int> _penumbraRedrawEvent;
     private readonly EventSubscriber _penumbraInitializedSubscriber;
@@ -109,6 +110,7 @@ public class PenumbraService : BrioIPC
 
         _penumbraResolveModDir = new GetModDirectory(_pluginInterface);
         _penumbraRedraw = new RedrawObject(_pluginInterface);
+        _penumbraSetCutsceneParent = new SetCutsceneParentIndex(_pluginInterface);
         _penumbraRemoveTemporaryMod = new RemoveTemporaryMod(_pluginInterface);
         _penumbraAddTemporaryMod = new AddTemporaryMod(_pluginInterface);
         _penumbraCreateNamedTemporaryCollection = new CreateTemporaryCollection(_pluginInterface);
@@ -295,6 +297,26 @@ public class PenumbraService : BrioIPC
             var retAdd = _penumbraAddTemporaryMod.Invoke("BrioChara_Meta", collId, [], manipulationData, 0);
             Brio.Log.Debug("[{applicationId}] Setting temp meta mod for {collId}, Success: {ret}", applicationId, collId, retAdd);
         }).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// BillyBrio: tell Penumbra this GPose copy belongs to an overworld character (the way Ktisis
+    /// does it), so the copy wears whatever that character is wearing right now, live.
+    /// </summary>
+    public bool SetCutsceneParent(int copyIndex, int parentIndex)
+    {
+        if(!IsAvailable) return false;
+        try
+        {
+            var result = _penumbraSetCutsceneParent.Invoke(copyIndex, parentIndex);
+            Brio.Log.Debug($"Penumbra cutscene parent {copyIndex} -> {parentIndex}: {result}");
+            return result == PenumbraApiEc.Success;
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Warning(ex, "Couldn't link the copy to its player in Penumbra.");
+            return false;
+        }
     }
 
     public async Task Redraw(IGameObject gameObject, bool afterGPose = false)

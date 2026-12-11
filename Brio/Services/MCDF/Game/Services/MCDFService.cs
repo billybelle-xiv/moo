@@ -377,6 +377,27 @@ public class MCDFService : IDisposable
     /// and Customize+ scaling) onto a GPose actor. Like them sending you an MCDF, without the file.
     /// Never uses your own mods: if they have none, the copy is plain vanilla.
     /// </summary>
+    /// <summary>
+    /// Link a GPose copy to the overworld player it was copied from, in Penumbra, and redraw it,
+    /// so it shows that player's current mods live. Nothing is read or saved. Ends when they leave.
+    /// </summary>
+    public async Task<bool> LinkCopyToPlayerAsync(IGameObject source, IGameObject copy)
+    {
+        if(!_penumbraService.IsAvailable)
+            return false;
+
+        bool linked = await _framework.RunOnFrameworkThread(() =>
+        {
+            if(source.Address == 0 || copy.Address == 0)
+                return false;
+            return _penumbraService.SetCutsceneParent(copy.ObjectIndex, source.ObjectIndex);
+        }).ConfigureAwait(false);
+
+        if(linked)
+            await _penumbraService.Redraw(copy).ConfigureAwait(false);
+        return linked;
+    }
+
     /// <summary>Is this character's look controlled by a sync service (Glamourer lock)? Brio never reads those.</summary>
     public bool IsLockedBySyncService(IGameObject character) => _glamourerService.CheckForLock(character);
 
