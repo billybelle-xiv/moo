@@ -224,6 +224,15 @@ public class BillydropWidget(BillydropCapability capability) : Widget<BillydropC
             s.WorldLight = worldLight / 100f;
         ImBrio.AttachToolTip("Sun, moon and ambient light on your characters.\n0% = off (only your own lights), 100% = normal.");
 
+        if(s.Enabled)
+        {
+            var perf = FlatBackgroundRenderer.Perf.GpuKnown
+                ? $"BillyDrop cost per frame: CPU {FlatBackgroundRenderer.Perf.CpuMs:0.00} ms, GPU {FlatBackgroundRenderer.Perf.GpuMs:0.00} ms"
+                : $"BillyDrop cost per frame: CPU {FlatBackgroundRenderer.Perf.CpuMs:0.00} ms, GPU measuring...";
+            ImGui.TextDisabled(perf);
+            ImBrio.AttachToolTip("How much time BillyDrop itself adds to each frame (smoothed).\nAt 60 FPS a frame has 16.7 ms in total, so anything under about 1 ms is barely noticeable.");
+        }
+
         ImBrio.SeparatorText("Screenshots");
         FlatBackgroundRenderer.DrawPngFolderControls();
     }

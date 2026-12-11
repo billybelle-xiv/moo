@@ -338,6 +338,12 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
         _omSetRenderTargets!.Original(ctx, num, ppRtv, dsv);
         if(t_busy)
             return;
+        // Only needed until the background is painted for this frame (or not at all when off).
+        if(!Enabled || InjectedThisFrame || MainPicture == 0)
+        {
+            _boundTarget = 0;
+            return;
+        }
         try
         {
             _boundTarget = 0;
