@@ -77,19 +77,17 @@ guide:
       
 changelog:
   - version: "1.0.19"
-       date: "December 11th 2026"
-       tagline: "Nearby Players keep their full modded look"
-       items:
-         - "Nearby Player copies now capture synced players' full modded look (Glamourer state, mod files and Customize+ scale) at spawn and save it into their MCDF, so scenes keep working after they leave the area."
+    date: "December 11th 2026"
+    tagline: "Nearby Players keep their full modded look"
+    items:
+      - "Nearby Player copies now capture synced players' full modded look (Glamourer state, mod files and Customize+ scale) at spawn and save it into their MCDF, so scenes keep working after they leave the area."
 
-changelog:
   - version: "1.0.18"
     date: "December 11th 2026"
     tagline: "No more Actor is Locked errors"
     items:
       - "Removed the Glamourer lock check that blocked MCDF saving/copying with red 'Actor is Locked' errors when a sync service is running."
-    
-changelog:
+
   - version: "1.0.17"
     date: "December 11th 2026"
     tagline: "Tidier BillyDrop panel"
