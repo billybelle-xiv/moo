@@ -62,6 +62,7 @@ public class SavedFaceSlider
 {
     public string Name { get; set; } = string.Empty;
     public ushort RaceSexId { get; set; }
+    public bool FromLibrary { get; set; }  // made by "Build expression library" from the game's own expressions
     // bone name -> 10 numbers: move X,Y,Z, turn X,Y,Z,W, scale X,Y,Z (all relative to the neutral face)
     public System.Collections.Generic.Dictionary<string, float[]> Bones { get; set; } = [];
 }

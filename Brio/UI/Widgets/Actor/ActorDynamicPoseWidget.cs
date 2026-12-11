@@ -1,3 +1,4 @@
+using System;
 using Brio.Capabilities.Actor;
 using Brio.Capabilities.Posing;
 using Brio.Game.Posing;
@@ -178,6 +179,10 @@ public class ActorDynamicPoseWidget(ActorDynamicPoseCapability capability) : Wid
 
     private static bool _linkLeftRight = true;
     private static string _saveFaceName = string.Empty;
+    private static string _savedFilter = string.Empty;
+    private static bool _savedInUseOnly;
+    private static string? _variantSource;
+    private static int _variantPart, _variantSide;
 
     private void DrawExpressionSliders()
     {
@@ -261,20 +266,115 @@ public class ActorDynamicPoseWidget(ActorDynamicPoseCapability capability) : Wid
         if(ImGui.IsItemHovered())
             ImGui.SetTooltip("Turn any expression into your own slider: 0% = neutral face, 100% = that expression.\nPlay an emote or expression (and tweak face bones if you like), type a name, click Save.\nSaved sliders work with any emote and show up for every character of the same race and gender.");
 
-        string? deleteId = null;
-        foreach(var saved in ExpressionSliders.GetSavedFor(skeleton))
+        // The expression library: the game's own expressions, saved as sliders in one go.
+        if(ExpressionLibraryBuilder.Running)
         {
-            float w = ExpressionSliders.GetWeight(posing, saved.Id);
-            float pct = w * 100f;
-            ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - ImGui.GetFrameHeight() - ImGui.GetStyle().ItemSpacing.X);
-            if(ImGui.SliderFloat($"###expr_saved_{saved.Id}", ref pct, 0f, 100f, $"{saved.Id[ExpressionSliders.SavedPrefix.Length..]} %.0f%%"))
-                ExpressionSliders.SetWeight(posing, saved.Id, pct / 100f);
+            ImGui.TextUnformatted($"Building the library: {ExpressionLibraryBuilder.Done} of {ExpressionLibraryBuilder.Total} ({ExpressionLibraryBuilder.Current})...");
             ImGui.SameLine();
-            if(ImBrio.FontIconButton($"expr_saved_del_{saved.Id}", FontAwesomeIcon.Trash, "Hold Ctrl and click to delete this saved slider") && ImGui.GetIO().KeyCtrl)
-                deleteId = saved.Id;
+            if(ImGui.SmallButton("Stop###expr_lib_stop"))
+                ExpressionLibraryBuilder.Cancel();
+        }
+        else
+        {
+            int libCount = ExpressionSliders.LibraryCount(skeleton);
+            if(ImGui.Button(libCount > 0 ? "Rebuild expression library###expr_lib_build" : "Build expression library###expr_lib_build"))
+                ExpressionLibraryBuilder.Start(Capability.Actor);
+            if(ImGui.IsItemHovered())
+                ImGui.SetTooltip("Saves every one of the game's facial expressions (the Expressions emotes) as a face slider:\nsmug, pout, surprised, sleepy... about 1 second each. Mix them freely (e.g. 60% smug + 30% sleepy).\nThey're measured from the game's straight face, so 100% = exactly the game's expression.\nLibraries are per race and gender: build one with a character of each you pose.\nThe actor's face plays each expression while it builds; it goes back to normal when done.");
+            if(libCount > 0)
+            {
+                ImGui.SameLine();
+                if(ImBrio.FontIconButton("expr_lib_delete", FontAwesomeIcon.Trash, $"Hold Ctrl and click to remove the {libCount} library faces (your own saved faces stay)") && ImGui.GetIO().KeyCtrl)
+                    ExpressionSliders.DeleteLibrary(skeleton, posing);
+            }
+        }
+
+        var savedFaces = ExpressionSliders.GetSavedFor(skeleton);
+        if(savedFaces.Count > 0)
+        {
+            ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - 110 * ImGuiHelpers.GlobalScale);
+            ImGui.InputTextWithHint("###expr_saved_filter", "Search faces...", ref _savedFilter, 40);
+            ImGui.SameLine();
+            ImGui.Checkbox("In use###expr_saved_inuse", ref _savedInUseOnly);
+            if(ImGui.IsItemHovered())
+                ImGui.SetTooltip("Only show faces that are above 0%");
+        }
+
+        string? deleteId = null;
+        string? variantOf = null;
+        float listHeight = Math.Min(savedFaces.Count, 10) * ImGui.GetFrameHeightWithSpacing() + 4;
+        using(var savedList = ImRaii.Child("###expr_saved_list", new Vector2(0, listHeight), false))
+        {
+            if(savedList.Success)
+            {
+                foreach(var saved in savedFaces)
+                {
+                    var displayName = saved.Id[ExpressionSliders.SavedPrefix.Length..];
+                    float w = ExpressionSliders.GetWeight(posing, saved.Id);
+                    if(_savedFilter.Length > 0 && !displayName.Contains(_savedFilter, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    if(_savedInUseOnly && w <= 0f)
+                        continue;
+
+                    float pct = w * 100f;
+                    float buttons = 2 * (ImGui.GetFrameHeight() + ImGui.GetStyle().ItemSpacing.X);
+                    ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - buttons);
+                    if(ImGui.SliderFloat($"###expr_saved_{saved.Id}", ref pct, 0f, 100f, $"{displayName} %.0f%%"))
+                        ExpressionSliders.SetWeight(posing, saved.Id, pct / 100f);
+                    if(ImGui.IsItemClicked(ImGuiMouseButton.Right))
+                        ExpressionSliders.SetWeight(posing, saved.Id, 0f);
+                    ImGui.SameLine();
+                    if(ImBrio.FontIconButton($"expr_saved_var_{saved.Id}", FontAwesomeIcon.CodeBranch, "Make a version of this face: only one part (brows, eyes, cheeks, mouth, jaw) and/or one side"))
+                        variantOf = saved.Id;
+                    ImGui.SameLine();
+                    if(ImBrio.FontIconButton($"expr_saved_del_{saved.Id}", FontAwesomeIcon.Trash, "Hold Ctrl and click to delete this saved slider") && ImGui.GetIO().KeyCtrl)
+                        deleteId = saved.Id;
+                }
+            }
         }
         if(deleteId is not null)
             ExpressionSliders.DeleteSaved(skeleton, posing, deleteId);
+
+        // Part / side versions of a face.
+        if(variantOf is not null)
+        {
+            _variantSource = variantOf;
+            _variantPart = 0;
+            _variantSide = 0;
+            ImGui.OpenPopup("expr_variant_popup");
+        }
+        using(var popup = ImRaii.Popup("expr_variant_popup"))
+        {
+            if(popup.Success && _variantSource is not null)
+            {
+                ImGui.TextUnformatted($"New version of: {_variantSource[ExpressionSliders.SavedPrefix.Length..]}");
+                ImGui.Separator();
+                for(int i = 0; i < ExpressionSliders.VariantParts.Length; i++)
+                {
+                    if(ImGui.RadioButton($"{ExpressionSliders.VariantParts[i]}###expr_var_part{i}", _variantPart == i))
+                        _variantPart = i;
+                    if(i % 3 != 2 && i < ExpressionSliders.VariantParts.Length - 1) ImGui.SameLine();
+                }
+                ImGui.Separator();
+                for(int i = 0; i < ExpressionSliders.VariantSides.Length; i++)
+                {
+                    if(ImGui.RadioButton($"{ExpressionSliders.VariantSides[i]}###expr_var_side{i}", _variantSide == i))
+                        _variantSide = i;
+                    if(i < ExpressionSliders.VariantSides.Length - 1) ImGui.SameLine();
+                }
+                ImGui.TextDisabled("(Left and right are the character's own left and right.)");
+                using(ImRaii.Disabled(_variantPart == 0 && _variantSide == 0))
+                {
+                    if(ImGui.Button("Create###expr_var_create"))
+                    {
+                        var made = ExpressionSliders.CreateVariant(skeleton, _variantSource, _variantPart, _variantSide);
+                        if(made is null)
+                            Brio.PopToast("That part of the face doesn't move in this expression.", "BillyBrio");
+                        ImGui.CloseCurrentPopup();
+                    }
+                }
+            }
+        }
 
         ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - 120 * ImGuiHelpers.GlobalScale);
         ImGui.InputTextWithHint("###expr_saved_name", "Name, e.g. Big Grin", ref _saveFaceName, 40);
