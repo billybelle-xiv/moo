@@ -78,59 +78,41 @@ guide:
 changelog:
   - version: "1.0.22"
     date: "December 11th 2026"
-    tagline: "Nearby copies actually wear their mods"
-    items:
-      - "Fixed nearby player copies (and scene MCDF reloads) appearing vanilla: the temporary mod files were removed before Glamourer finished applying them. Now it waits for Glamourer to finish."
-      
-  - version: "1.0.23"
-    date: "December 11th 2026"
-    tagline: "Scene reloads keep the right body under the mods"
-    items:
-      - "Reloading a scene whose actors came from synced players now restores their saved base appearance (race, body, gear) even when their sync service's Glamourer state couldn't be read."
-      
-  - version: "1.0.22"
-    date: "December 11th 2026"
     tagline: "Nearby copies inherit sculpts, not just outfits"
     items:
       - "Nearby player copies now inherit the player's actual Penumbra collection, so sculpts, bone scales and model swaps come through - not just file-swapped clothes - even when their Glamourer state can't be read."
-      
   - version: "1.0.21"
     date: "December 11th 2026"
     tagline: "Copies keep their mods even without Glamourer state"
     items:
       - "Nearby copies and scene MCDF reloads now keep their mod files applied when the sync service's Glamourer state can't be read, instead of reverting to vanilla."
-      
   - version: "1.0.20"
     date: "December 11th 2026"
     tagline: "Nearby copies actually wear their mods"
     items:
       - "Fixed nearby player copies (and scene MCDF reloads) appearing vanilla: the temporary mod files were removed before Glamourer finished applying them. Now it waits for Glamourer to finish."
-      
   - version: "1.0.19"
     date: "December 11th 2026"
     tagline: "Nearby Players keep their full modded look"
     items:
       - "Nearby Player copies now capture synced players' full modded look (Glamourer state, mod files and Customize+ scale) at spawn and save it into their MCDF, so scenes keep working after they leave the area."
-
   - version: "1.0.18"
     date: "December 11th 2026"
     tagline: "No more Actor is Locked errors"
     items:
       - "Removed the Glamourer lock check that blocked MCDF saving/copying with red 'Actor is Locked' errors when a sync service is running."
-
   - version: "1.0.17"
     date: "December 11th 2026"
     tagline: "Tidier BillyDrop panel"
     items:
       - "Removed the performance readings under World light in the BillyDrop panel: the choppy camera they were hunting is fixed."
       - "Nearby Players: copying someone synced through a sync service no longer pops up red \"Actor is Locked\" errors. Brio never copies synced players' mods (on purpose), so you get one friendly note and a copy with their plain in-game look."
-
   - version: "1.0.16"
     date: "December 11th 2026"
     tagline: "Smooth camera in the open world"
     items:
-      - "Fixed: the camera was choppy with BillyDrop on in the open world (smooth in inns). Hiding people switched their drawing off again every time the game tried to show them, so the game kept unloading and reloading everyone nearby. Now they're switched off once, and if the game insists, they're simply kept invisible."
-      - "Removed the 1.0.15 animation freeze for hidden people: the game reset it every frame, which made it re-apply every hidden person's animations every frame."
+      - "Fixed: the camera was choppy with BillyDrop on in the open world (smooth in inns)."
+      - "Removed the 1.0.15 animation freeze for hidden people."
       - "The BillyDrop panel's breakdown shows how often the game tries to show hidden people again."
       - "Fixed: turning BillyDrop on could freeze the game for several seconds the first time (it was building its shaders). They're now built in the background when BillyBrio starts and kept on disk, so BillyDrop turns on instantly."
 
