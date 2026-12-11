@@ -326,6 +326,30 @@ public class MCDFService : IDisposable
 
             _glamourerService.ApplyAllAsync(tempHandler.GameObject, glamourerData, applicationId);
 
+            // BillyBrio: Glamourer applies over several frames and only bakes the
+            // resolved mod files into its own state when it finalizes. Deleting the
+            // temporary collection before that happens makes it resolve vanilla
+            // paths, so the copy loses every mod. Wait for the finalize event.
+            if(!string.IsNullOrEmpty(glamourerData))
+            {
+                var finalized = new TaskCompletionSource();
+                void OnFinalized(nint address, Glamourer.Api.Enums.StateFinalizationType type)
+                {
+                    if(address == tempHandler.GameObject.Address)
+                        finalized.TrySetResult();
+                }
+
+                _glamourerService.OnGlamourerStateFinalized += OnFinalized;
+                try
+                {
+                    await Task.WhenAny(finalized.Task, Task.Delay(TimeSpan.FromSeconds(15), token)).ConfigureAwait(false);
+                }
+                finally
+                {
+                    _glamourerService.OnGlamourerStateFinalized -= OnFinalized;
+                }
+            }
+
             await _actorRedrawService.RedrawAndWait(tempHandler.GameObject);
 
             await _penumbraService.RemoveTemporaryCollectionAsync(applicationId, penumbraCollection).ConfigureAwait(false);
