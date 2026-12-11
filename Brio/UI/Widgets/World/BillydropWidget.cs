@@ -231,6 +231,8 @@ public class BillydropWidget(BillydropCapability capability) : Widget<BillydropC
                 : $"BillyDrop cost per frame: CPU {FlatBackgroundRenderer.Perf.CpuMs:0.00} ms, GPU measuring...";
             ImGui.TextDisabled(perf);
             ImBrio.AttachToolTip("How much time BillyDrop itself adds to each frame (smoothed).\nAt 60 FPS a frame has 16.7 ms in total, so anything under about 1 ms is barely noticeable.");
+            ImGui.TextDisabled($"Game: {FlatBackgroundRenderer.Perf.Fps:0} FPS, slowest frame in the last second {FlatBackgroundRenderer.Perf.WorstFrameMs:0} ms");
+            ImBrio.AttachToolTip("Low FPS = everything is slow. A slowest frame much bigger than 1000 / FPS = hitches (choppy).");
         }
 
         ImBrio.SeparatorText("Screenshots");

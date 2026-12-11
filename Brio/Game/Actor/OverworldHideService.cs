@@ -67,6 +67,13 @@ public class OverworldHideService : IDisposable
                 SoftHideAll(filter, walkStrays: changed || ++_strayFrame >= 4);
                 if(_strayFrame >= 4) _strayFrame = 0;
             }
+            else
+            {
+                // In between: keep what's already hidden hidden (cheap). The game keeps trying
+                // to show some people again (e.g. ones standing close to you), and skipping a
+                // frame made them blink.
+                KeepHidden();
+            }
         }
         else
         {
@@ -190,6 +197,30 @@ public class OverworldHideService : IDisposable
 
     /// <summary>Call every frame: keeps the chosen kinds of overworld things hidden.</summary>
     private HideFilter _lastFilter = HideFilter.None;
+    private readonly Dictionary<int, nint> _hiddenNative = [];
+
+    /// <summary>Re-applies the hiding to everything already hidden, without scanning anything.</summary>
+    private unsafe void KeepHidden()
+    {
+        foreach(var (index, soft) in _softHidden)
+        {
+            if(!_hiddenNative.TryGetValue(index, out var address) || address == 0)
+                continue;
+            var native = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)address;
+            // Only if it's still the very same model (the slot may hold someone new: the next
+            // full pass sorts that out).
+            if(native->DrawObject == null || (nint)native->DrawObject != soft.DrawObject)
+                continue;
+            if(native->RenderFlags == 0)
+                native->DisableDraw();
+            var dob = native->DrawObject;
+            if(dob->IsVisible)
+            {
+                dob->IsVisible = false;
+                SetChildrenVisible((FFXIVClientStructs.FFXIV.Client.Graphics.Scene.Object*)dob, false);
+            }
+        }
+    }
     private int _hideFrame, _strayFrame;
 
     public unsafe int SoftHideAll(HideFilter filter, bool walkStrays = true)
@@ -232,6 +263,7 @@ public class OverworldHideService : IDisposable
                 var dob = native->DrawObject;
                 if(!_softHidden.TryGetValue(i, out var before) || before.GameObjectId != obj.GameObjectId || before.DrawObject != (nint)dob)
                     _softHidden[i] = (obj.GameObjectId, (nint)dob, dob->IsVisible && native->RenderFlags == 0);
+                _hiddenNative[i] = (nint)native;
             }
 
             // Switch its drawing off completely (body, weapons, emote props, everything it
@@ -292,6 +324,7 @@ public class OverworldHideService : IDisposable
             if(_hardHidden.Remove(index, out var hardId) && obj is not null && obj.GameObjectId == hardId)
                 _redrawService.EnableDraw(obj);
 
+            _hiddenNative.Remove(index);
             if(_softHidden.Remove(index, out var soft) && obj is not null && obj.GameObjectId == soft.GameObjectId)
             {
                 var native = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)obj.Address;
@@ -540,6 +573,7 @@ public class OverworldHideService : IDisposable
 
         _hardHidden.Clear();
         _softHidden.Clear();
+        _hiddenNative.Clear();
         _weaponWasHidden.Clear();
         RestoreStrayModels();
     }

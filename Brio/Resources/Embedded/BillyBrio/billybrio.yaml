@@ -75,6 +75,15 @@ guide:
       - "Drag any edge or corner of the main window to resize it."
 
 changelog:
+  - version: "1.0.8"
+    date: "December 10th 2026"
+    tagline: "Smoother camera and lighter BillyDrop"
+    items:
+      - "The free camera now moves by time instead of by frame, so it keeps the same speed at any frame rate (it used to crawl whenever the game slowed down, e.g. with BillyDrop or a big scene)."
+      - "Fixed: people standing close to you in the open world could blink in GPose with BillyDrop (or hiding) on. Hidden people are kept hidden every frame again."
+      - "The BillyDrop panel also shows the game's FPS and its slowest recent frame, to tell slowness from hitches."
+      - "BillyDrop skips the edge blending inside your characters (the middle of a face or an outfit, where there's never an edge), and the flyaway-strand check on plain background inside your actors' area. Same picture, much less work in close-ups."
+
   - version: "1.0.7"
     date: "December 10th 2026"
     tagline: "Faster BillyDrop and sturdier screenshots"
