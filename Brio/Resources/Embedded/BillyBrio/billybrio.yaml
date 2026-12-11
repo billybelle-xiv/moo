@@ -76,6 +76,13 @@ guide:
       - "Drag any edge or corner of the main window to resize it."
 
 changelog:
+  - version: "1.0.15"
+    date: "December 11th 2026"
+    tagline: "Hidden people stand still"
+    items:
+      - "People, NPCs and minions that BillyDrop (or hiding) has hidden no longer play their animations: nobody can see them, so the game doesn't need to move them. They pick up again the moment they're shown."
+      - "Brio's animation speed check ran a lookup for every open-world character every frame (127 of them in a busy Limsa); open-world characters now skip it."
+
   - version: "1.0.14"
     date: "December 11th 2026"
     tagline: "Hunting the choppiness"

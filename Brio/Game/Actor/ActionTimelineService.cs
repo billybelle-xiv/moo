@@ -48,6 +48,25 @@ public unsafe class ActionTimelineService : IDisposable
     private bool CalculateAndApplyOverallSpeedDetour(TimelineContainer* a1)
     {
         bool result = _calculateAndApplyOverallSpeedHook.Original(a1);
+
+        // BillyBrio: this runs for every character every frame. Open-world people (not you or
+        // your minion in slots 0 and 1) are never Brio actors, so skip the lookup for them, and
+        // stop the animations of the ones BillyBrio has hidden: nobody can see them anyway.
+        var owner = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)a1->OwnerObject;
+        if(owner != null)
+        {
+            int index = owner->ObjectIndex;
+            if(index >= 2 && index <= ActorTableHelpers.OverworldEnd)
+            {
+                if(OverworldHideService.Instance?.IsHiddenIndex(index) == true)
+                {
+                    a1->OverallSpeed = 0f;
+                    result = true;
+                }
+                return result;
+            }
+        }
+
         if(_entityManager.TryGetEntity(a1->OwnerObject, out var entity))
         {
             if(entity.TryGetCapability<ActionTimelineCapability>(out var atc))

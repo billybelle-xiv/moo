@@ -197,6 +197,9 @@ public class OverworldHideService : IDisposable
 
     /// <summary>Call every frame: keeps the chosen kinds of overworld things hidden.</summary>
     private HideFilter _lastFilter = HideFilter.None;
+
+    /// <summary>Is the open-world object in this slot hidden by BillyBrio right now?</summary>
+    public bool IsHiddenIndex(int index) => _softHidden.ContainsKey(index) || _hardHidden.ContainsKey(index);
     // Reused every frame (new ones every frame made the .NET memory cleanup pause the game now and then).
     private readonly HashSet<nint> _keepSet = [];
     private readonly List<int> _slotList = [];
