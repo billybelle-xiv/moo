@@ -96,17 +96,25 @@ public static class NearbyPlayerPicker
                             if(mcdf is not null)
                                 _ = Task.Run(async () =>
                                 {
+                                    // Ktisis-style: tell Penumbra this copy belongs to that player, so it
+                                    // wears their current mods live (works for synced players too).
+                                    bool linked = false;
+                                    try { linked = await mcdf.LinkCopyToPlayerAsync(source, copy).ConfigureAwait(false); }
+                                    catch(Exception ex) { Brio.Log.Warning(ex, "[Nearby] Couldn't link the copy to its player."); }
+
                                     await Task.Delay(1500).ConfigureAwait(false); // let the copy finish drawing
 
-                                    // Synced players (Mare and other sync services): Brio never reads their
-                                    // mods, on purpose. Say so once, kindly, and keep the plain copy.
+                                    // Synced players (Mare and other sync services): the live link above shows
+                                    // their mods, but Brio never reads or saves their files, on purpose.
                                     bool locked;
                                     try { locked = mcdf.IsLockedBySyncService(source); }
                                     catch { locked = false; }
                                     if(locked)
                                     {
-                                        Brio.Log.Info($"[Nearby] {source.Name.TextValue} is synced through a sync service: their mods aren't copied or saved.");
-                                        Brio.NotifyInfo($"{source.Name.TextValue} is synced through a sync service, so their mods can't be copied. The copy keeps their plain in-game look.");
+                                        Brio.Log.Info($"[Nearby] {source.Name.TextValue} is synced through a sync service: their copy shows their mods live, nothing is saved.");
+                                        Brio.NotifyInfo(linked
+                                            ? $"{source.Name.TextValue} is synced: their copy shows their mods live while they're here, but can't be saved for scenes."
+                                            : $"{source.Name.TextValue} is synced through a sync service, so their mods can't be copied. The copy keeps their plain in-game look.");
                                         return;
                                     }
 
