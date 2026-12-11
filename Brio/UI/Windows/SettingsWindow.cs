@@ -1173,6 +1173,27 @@ public class SettingsWindow : Window
             _configurationService.ApplyChange();
         }
 
+        bool nearbyMcdf = _configurationService.Configuration.Interface.SaveNearbyPlayerMcdfs;
+        if(ImGui.Checkbox("Save an MCDF of Nearby Player copies", ref nearbyMcdf))
+        {
+            _configurationService.Configuration.Interface.SaveNearbyPlayerMcdfs = nearbyMcdf;
+            _configurationService.ApplyChange();
+        }
+        ImBrio.AttachToolTip("When you copy someone with Nearby Player, BillyBrio saves an MCDF of them to\nDocuments\\BillyBrio\\Nearby Player MCDFs. Scenes then bring them back exactly,\neven after they've left. MCDFs can be big (tens to hundreds of MB each).");
+        if(ImGui.Button("Open MCDF folder###nearby_mcdf_folder"))
+        {
+            try
+            {
+                var folder = global::Brio.UI.Controls.Editors.NearbyPlayerPicker.NearbyMcdfFolder;
+                System.IO.Directory.CreateDirectory(folder);
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo { FileName = folder, UseShellExecute = true });
+            }
+            catch(System.Exception ex)
+            {
+                Brio.Log.Warning(ex, "Couldn't open the Nearby Player MCDF folder.");
+            }
+        }
+
         bool scrollSpeed = _configurationService.Configuration.Interface.ScrollChangesCameraSpeed;
         if(ImGui.Checkbox("Mouse wheel changes free camera speed", ref scrollSpeed))
         {

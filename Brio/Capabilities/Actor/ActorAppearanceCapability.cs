@@ -75,6 +75,9 @@ public class ActorAppearanceCapability : ActorCharacterCapability
     public bool CanTint => _actorAppearanceService.CanTint;
 
     public bool HasMCDF { get; set; }
+
+    // BillyBrio: the .mcdf file this actor was loaded from, so scenes can load it again.
+    public string? McdfPath { get; set; }
     public bool CanMCDF => _mCDFService.IsIPCAvailable;
     public bool IsSelf => _targetService.IsSelf(GameObject);
 
@@ -168,6 +171,7 @@ public class ActorAppearanceCapability : ActorCharacterCapability
             await _mCDFService.ApplyMCDF(GameObject);
 
             HasMCDF = true;
+            McdfPath = path;
         }
         catch(Exception ex)
         {
@@ -246,6 +250,7 @@ public class ActorAppearanceCapability : ActorCharacterCapability
         if(IsDesignOverridden)
         {
             HasMCDF = false;
+            McdfPath = null;
             IsDesignOverridden = false;
             _glamourerService.RevertCharacter(Character);
 
@@ -464,6 +469,7 @@ public class ActorAppearanceCapability : ActorCharacterCapability
         {
             _ = _characterHandlerService.Revert(GameObject);
             HasMCDF = false;
+            McdfPath = null;
         }
         else
         {

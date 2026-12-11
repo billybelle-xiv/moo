@@ -75,6 +75,13 @@ guide:
       - "Drag any edge or corner of the main window to resize it."
 
 changelog:
+  - version: "1.0.5"
+    date: "December 10th 2026"
+    tagline: "MCDF scenes"
+    items:
+      - "Nearby Player copies: BillyBrio saves an MCDF of the person you copy (in Documents\\BillyBrio\\Nearby Player MCDFs), so scenes bring them back with their mods and look, even after they've left. You can turn this off in the settings."
+      - "Scenes now remember which MCDF file a character was loaded from. Loading the scene loads that MCDF again first, then the pose and face, so MCDF characters come back looking right (if the file was moved, you get a message)."
+
   - version: "1.0.4"
     date: "December 10th 2026"
     tagline: "Saved face sliders"
