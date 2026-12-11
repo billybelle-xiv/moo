@@ -18,6 +18,9 @@ public class InterfaceConfiguration
     public int TransparentPngResolution { get; set; } = 3;     // 0 = screen size, 1 = 1080p, 2 = 1440p, 3 = 4K (needs Custom Resolution) // empty = Pictures\BillyBrio
     public bool KeepChatWhenHidingGameWindows { get; set; } = false;
 
+    // BillyBrio: face sliders saved from a character's current expression ("Save face as slider")
+    public System.Collections.Generic.List<SavedFaceSlider> SavedFaceSliders { get; set; } = [];
+
     // BillyBrio: hide people and things out in the world while in GPose
     public bool HideOverworldInGPose { get; set; } = false;
     public bool HidePlayers { get; set; } = true;
@@ -45,4 +48,13 @@ public class InterfaceConfiguration
 
     // Save the game's own GPose settings (sliders, light colors...) with scenes.
     public bool SaveVanillaGPoseSettings { get; set; } = true;
+}
+
+/// <summary>A face slider saved from a character's expression: how far each face bone was from the neutral face.</summary>
+public class SavedFaceSlider
+{
+    public string Name { get; set; } = string.Empty;
+    public ushort RaceSexId { get; set; }
+    // bone name -> 10 numbers: move X,Y,Z, turn X,Y,Z,W, scale X,Y,Z (all relative to the neutral face)
+    public System.Collections.Generic.Dictionary<string, float[]> Bones { get; set; } = [];
 }

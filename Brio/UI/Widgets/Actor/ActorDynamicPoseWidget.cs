@@ -177,6 +177,7 @@ public class ActorDynamicPoseWidget(ActorDynamicPoseCapability capability) : Wid
     // ---------- Expression sliders (ported from Ktisis) ----------
 
     private static bool _linkLeftRight = true;
+    private static string _saveFaceName = string.Empty;
 
     private void DrawExpressionSliders()
     {
@@ -222,6 +223,75 @@ public class ActorDynamicPoseWidget(ActorDynamicPoseCapability capability) : Wid
             if(ImGui.IsItemHovered())
                 ImGui.SetTooltip("Right-click to put back to 100%. Ctrl+click to type a number.");
         }
+
+        // Only these bones: limit the mixer to the face bones picked in Brio.
+        var onlyBones = ExpressionSliders.GetMixBones(posing);
+        if(ImGui.Button(onlyBones is null ? "Only selected bones###expr_mix_pick" : "Use new selection###expr_mix_pick"))
+        {
+            var picked = new List<string>();
+            if(Capability.Actor.TryGetCapability<PosingCapability>(out var posingCap))
+            {
+                foreach(var b in posingCap.SelectedBones)
+                    picked.Add(b.BoneName);
+                if(posingCap.IsSelectedBone() is { } single)
+                    picked.Add(single.BoneName);
+            }
+            ExpressionSliders.SetMixBones(posing, picked);
+        }
+        if(ImGui.IsItemHovered())
+            ImGui.SetTooltip("Select some face bones in Brio (Ctrl+click for several), then click this.\nThe Emote expression sliders above will then only change those bones.\nE.g. Big Grin, pick the left lip bones, Mouth 0% = a smirk.");
+        ImGui.SameLine();
+        if(onlyBones is null)
+        {
+            ImGui.TextDisabled("Affects: whole face");
+        }
+        else
+        {
+            ImGui.TextUnformatted($"Affects: {onlyBones.Count} bone{(onlyBones.Count == 1 ? "" : "s")}");
+            if(ImGui.IsItemHovered())
+                ImGui.SetTooltip(string.Join("\n", onlyBones));
+            ImGui.SameLine();
+            if(ImBrio.FontIconButton("expr_mix_allbones", FontAwesomeIcon.Times, "Back to the whole face"))
+                ExpressionSliders.SetMixBones(posing, null);
+        }
+
+        // Saved face sliders: made from a character's own expression.
+        ImBrio.VerticalPadding(3);
+        ImGui.TextUnformatted("Saved face sliders");
+        if(ImGui.IsItemHovered())
+            ImGui.SetTooltip("Turn any expression into your own slider: 0% = neutral face, 100% = that expression.\nPlay an emote or expression (and tweak face bones if you like), type a name, click Save.\nSaved sliders work with any emote and show up for every character of the same race and gender.");
+
+        string? deleteId = null;
+        foreach(var saved in ExpressionSliders.GetSavedFor(skeleton))
+        {
+            float w = ExpressionSliders.GetWeight(posing, saved.Id);
+            float pct = w * 100f;
+            ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - ImGui.GetFrameHeight() - ImGui.GetStyle().ItemSpacing.X);
+            if(ImGui.SliderFloat($"###expr_saved_{saved.Id}", ref pct, 0f, 100f, $"{saved.Id[ExpressionSliders.SavedPrefix.Length..]} %.0f%%"))
+                ExpressionSliders.SetWeight(posing, saved.Id, pct / 100f);
+            ImGui.SameLine();
+            if(ImBrio.FontIconButton($"expr_saved_del_{saved.Id}", FontAwesomeIcon.Trash, "Hold Ctrl and click to delete this saved slider") && ImGui.GetIO().KeyCtrl)
+                deleteId = saved.Id;
+        }
+        if(deleteId is not null)
+            ExpressionSliders.DeleteSaved(skeleton, posing, deleteId);
+
+        ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - 120 * ImGuiHelpers.GlobalScale);
+        ImGui.InputTextWithHint("###expr_saved_name", "Name, e.g. Big Grin", ref _saveFaceName, 40);
+        ImGui.SameLine();
+        bool canSave = !string.IsNullOrWhiteSpace(_saveFaceName);
+        using(ImRaii.Disabled(!canSave))
+        {
+            if(ImGui.Button("Save face###expr_saved_save", new Vector2(ImBrio.GetRemainingWidth(), 0)))
+            {
+                ExpressionSliders.RequestCapture(posing, _saveFaceName);
+                _saveFaceName = string.Empty;
+            }
+        }
+        if(ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip(canSave && ExpressionSliders.SavedNameTaken(skeleton, _saveFaceName)
+                ? "A slider with this name already exists: saving replaces it."
+                : "Saves this character's current face as a new slider: the emote plus any face bones you posed.\n(The mixer and the add-on sliders aren't included.)");
 
         ImBrio.VerticalPadding(3);
         ImGui.TextUnformatted("Add-on sliders");

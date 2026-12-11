@@ -68,6 +68,9 @@ public class EnvironmentService : MediatorSubscriberBase
             var system = EnvManager.Instance();
             if(system != null)
             {
+                // Remember the real weather the first time it's changed in GPose, to put it back on exit.
+                if(_weatherBeforeGPose is null && _gPoseService.IsGPosing)
+                    _weatherBeforeGPose = system->ActiveWeather;
                 system->ActiveWeather = value.Id;
                 system->TransitionTime = DefaultTransitionTime;
             }
@@ -79,6 +82,8 @@ public class EnvironmentService : MediatorSubscriberBase
     public EnvironmentOverrideState EnvironmentOverrideState { get; set; } = EnvironmentOverrideState.None;
 
     private const float DefaultTransitionTime = 0.5f;
+
+    private byte? _weatherBeforeGPose;
 
     private unsafe delegate void UpdateTerritoryWeatherDelegate(WeatherManager* a1);
     private readonly Hook<UpdateTerritoryWeatherDelegate> _updateTerritoryWeatherHook = null!;
@@ -133,7 +138,20 @@ public class EnvironmentService : MediatorSubscriberBase
             if(_configurationService.Configuration.Environment.ResetWeatherOnGPoseExit)
             {
                 WeatherOverrideEnabled = false;
+
+                // Upstream Brio only stops overriding, so the GPose weather stayed until the next
+                // natural weather change. Put the real weather back right away.
+                unsafe
+                {
+                    var system = EnvManager.Instance();
+                    if(system != null && _weatherBeforeGPose is byte before && system->ActiveWeather != before)
+                    {
+                        system->ActiveWeather = before;
+                        system->TransitionTime = DefaultTransitionTime;
+                    }
+                }
             }
+            _weatherBeforeGPose = null;
             if(_configurationService.Configuration.Environment.ResetAdvancedOnGPoseExit)
             {
                 EnvironmentOverrideState = EnvironmentOverrideState.None;
@@ -147,6 +165,7 @@ public class EnvironmentService : MediatorSubscriberBase
     {
         UpdateWeathersForCurrentTerritory();
         WeatherOverrideEnabled = false;
+        _weatherBeforeGPose = null;
     }
 
     private void OnGposeStateChanged(bool newState)
