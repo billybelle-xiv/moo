@@ -537,9 +537,19 @@ public class PosingOverlayToolbarWindow : Window
 
             if(ImBrio.IconButtonWithText(FontAwesomeIcon.Undo, "Reset Pose", buttonSize))
             {
-                posing.Reset(false, false);
+                posing.ResetPoseOnly(false, false);
                 ImGui.CloseCurrentPopup();
             }
+            if(ImGui.IsItemHovered())
+                ImGui.SetTooltip("Puts the bones back to the game's pose. Your character stays where they are.");
+
+            if(ImBrio.IconButtonWithText(FontAwesomeIcon.ArrowsUpDownLeftRight, "Reset Position", buttonSize))
+            {
+                posing.ResetPositionOnly(false, false);
+                ImGui.CloseCurrentPopup();
+            }
+            if(ImGui.IsItemHovered())
+                ImGui.SetTooltip("Puts your character back where the game had them (position, rotation and scale). The pose stays.");
 
             using(ImRaii.Disabled(!posing.HasOverride(posing.SkeletonPosing.FilterNonFaceBones)))
             {
