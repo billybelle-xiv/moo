@@ -129,7 +129,7 @@ public class LightEditor
 
                 ImBrio.CenterNextElementWithPadding(15);
                 ImGui.SliderFloat("###lightSmothing"u8, ref light->AngularFalloffDegrees, 0.0f, 180.0f, "%0.0f Degrees"u8);
-                ImBrio.AttachToolTip("Spot Light Smothing");
+                ImBrio.AttachToolTip("Spot Light Smoothing");
                 break;
 
             case LightType.FlatLight:
