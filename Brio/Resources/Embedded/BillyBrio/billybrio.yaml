@@ -39,7 +39,7 @@ guide:
       - "New cameras start as a free cam (you can turn this off in Settings > GPose & Camera)."
       - "Switch any camera between Brio cam and free cam with one click."
       - "In a free cam, the mouse wheel speeds you up or slows you down. Settings > GPose & Camera: turn it off or set how much each scroll changes the speed."
-      - "Face Camera: makes your actor look at the camera, with a checklist for eyes, head, chest and waist."
+      - "Face Camera: makes your actor look at the camera, with a checklist for eyes, head, chest and waist and a Strength slider. It aims once per click, so you can tweak the pose afterwards."
       - "Lost someone? Camera Editor > Target Entity: pick an actor and the camera points straight at them."
       - "The posing gizmo lines up properly in the ReShade Vertical Previewer (portrait shots)."
 
@@ -47,6 +47,7 @@ guide:
     icon: "Smile"
     items:
       - "Expression sliders in the Face Control tab (ported from Ktisis): smile, frown, blink, brows and more."
+      - "Emote expression mixer, above the sliders: turn parts of the current emote up or down (Brows, Eyes, Cheeks, Mouth, Jaw). Example: Big Grin with Mouth at 0% keeps the happy eyes without the grin."
       - "Expression slider values are saved with your scenes."
       - "Bone locks are saved with your scenes too."
       - "Reset Pose and Reset Position are separate: reset the bones without moving your character, or move them back without losing the pose."
@@ -72,6 +73,16 @@ guide:
       - "Drag any edge or corner of the main window to resize it."
 
 changelog:
+  - version: "1.0.3"
+    date: "December 10th 2026"
+    tagline: "Gentler Face Camera and an expression mixer"
+    items:
+      - "Face this camera is gentler and more natural (no more exorcist necks), with a Strength slider in its right-click menu."
+      - "Face this camera now aims once when you click: you can tweak the head and eyes afterwards without it snapping back, and moving the camera doesn't drag the face along. Click again to re-aim."
+      - "New Emote expression mixer in Face Control: turn each part of the current emote or expression (Brows, Eyes, Cheeks, Mouth, Jaw) from 0% (neutral) to 150% (exaggerated). Big Grin without the grin is now one slider away. Saved with your scenes."
+      - "The Jaw Open slider is now called Mouth Open, and Lower Lip Open is now called Lower Lip Bite (that's what it really does: it curls the lip in)."
+      - "New Lower Lip Down slider: the real opposite of Upper Lip Open, it just pulls the lower lip down."
+
   - version: "1.0.2"
     date: "December 10th 2026"
     tagline: "Hiding fix"

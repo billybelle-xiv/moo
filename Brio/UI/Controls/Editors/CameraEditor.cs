@@ -85,6 +85,14 @@ public static class CameraEditor
         if(ImGui.IsItemHovered())
             ImGui.SetTooltip("Turns the hips/waist for more range");
 
+        ImGui.Spacing();
+        float strength = service.Strength * 100f;
+        ImGui.SetNextItemWidth(160 * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale);
+        if(ImGui.SliderFloat("Strength###face_strength", ref strength, 10f, 100f, "%.0f%%"))
+            service.Strength = strength / 100f;
+        if(ImGui.IsItemHovered())
+            ImGui.SetTooltip("How far they turn toward the camera. Lower looks more natural.\nIt's worked out once when you click: afterwards you can tweak the head\nand eyes freely, and moving the camera won't drag the face along.\nClick Face this camera again to re-aim.");
+
         ImGui.Separator();
         ImGui.Spacing();
 
