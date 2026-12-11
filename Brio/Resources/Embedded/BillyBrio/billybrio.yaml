@@ -76,6 +76,13 @@ guide:
       - "Drag any edge or corner of the main window to resize it."
 
 changelog:
+  - version: "1.0.17"
+    date: "December 11th 2026"
+    tagline: "Tidier BillyDrop panel"
+    items:
+      - "Removed the performance readings under World light in the BillyDrop panel: the choppy camera they were hunting is fixed."
+      - "Nearby Players: copying someone synced through a sync service no longer pops up red \"Actor is Locked\" errors. Brio never copies synced players' mods (on purpose), so you get one friendly note and a copy with their plain in-game look."
+
   - version: "1.0.16"
     date: "December 11th 2026"
     tagline: "Smooth camera in the open world"

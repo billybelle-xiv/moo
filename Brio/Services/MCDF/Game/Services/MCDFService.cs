@@ -377,6 +377,9 @@ public class MCDFService : IDisposable
     /// and Customize+ scaling) onto a GPose actor. Like them sending you an MCDF, without the file.
     /// Never uses your own mods: if they have none, the copy is plain vanilla.
     /// </summary>
+    /// <summary>Is this character's look controlled by a sync service (Glamourer lock)? Brio never reads those.</summary>
+    public bool IsLockedBySyncService(IGameObject character) => _glamourerService.CheckForLock(character);
+
     public async Task CopyLiveLookAsync(IGameObject source, IGameObject target)
     {
         if(!IsIPCAvailable)
