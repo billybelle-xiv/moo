@@ -206,11 +206,10 @@ public class MCDFService : IDisposable
             {
                 _currentApplicationCount--;
 
-                // delete extracted files
-                foreach(var file in actuallyExtractedFiles)
-                {
-                    File.Delete(file);
-                }
+                                // BillyBrio: keep extracted files. If the collection was kept (no
+                // Glamourer state), it points at these files; deleting them would
+                // turn the actor vanilla on the next redraw. They live in the temp
+                // cache and are cleared when the plugin unloads.
             }
         }));
     }
@@ -352,8 +351,14 @@ public class MCDFService : IDisposable
 
             await _actorRedrawService.RedrawAndWait(tempHandler.GameObject);
 
-            await _penumbraService.RemoveTemporaryCollectionAsync(applicationId, penumbraCollection).ConfigureAwait(false);
-            OpenTempCollections.TryRemove(penumbraCollection, out _);
+                        if(!string.IsNullOrEmpty(glamourerData))
+            {
+                await _penumbraService.RemoveTemporaryCollectionAsync(applicationId, penumbraCollection).ConfigureAwait(false);
+                OpenTempCollections.TryRemove(penumbraCollection, out _);
+            }
+            // BillyBrio: no Glamourer state (sync service uses a different lock key),
+            // so nothing baked the mod files into a lasting state. Keep the temporary
+            // collection assigned so the files stay redirected to their mods.
 
             DataApplicationProgress = "Applying Customize+ data";
 
