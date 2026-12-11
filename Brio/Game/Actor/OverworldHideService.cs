@@ -57,23 +57,10 @@ public class OverworldHideService : IDisposable
 
         if(filter.Any && _gPoseService.IsGPosing)
         {
-            // Hidden things stay hidden (their drawing is switched off), so this doesn't need
-            // to run every frame: every 3rd frame, or right away when the filter changes.
-            bool changed = !filter.Equals(_lastFilter);
+            // Every frame: the game keeps trying to show some things again (people close to
+            // you, minions, pets), and skipping frames made them blink. It's cheap anyway.
             _lastFilter = filter;
-            if(changed || ++_hideFrame >= 3)
-            {
-                _hideFrame = 0;
-                SoftHideAll(filter, walkStrays: changed || ++_strayFrame >= 4);
-                if(_strayFrame >= 4) _strayFrame = 0;
-            }
-            else
-            {
-                // In between: keep what's already hidden hidden (cheap). The game keeps trying
-                // to show some people again (e.g. ones standing close to you), and skipping a
-                // frame made them blink.
-                KeepHidden();
-            }
+            SoftHideAll(filter, walkStrays: true);
         }
         else
         {
