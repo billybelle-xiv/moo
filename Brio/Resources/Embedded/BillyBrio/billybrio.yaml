@@ -49,6 +49,7 @@ guide:
       - "Expression sliders in the Face Control tab (ported from Ktisis): smile, frown, blink, brows and more."
       - "Expression slider values are saved with your scenes."
       - "Bone locks are saved with your scenes too."
+      - "Reset Pose and Reset Position are separate: reset the bones without moving your character, or move them back without losing the pose."
 
   - title: "Scenes and projects"
     icon: "FolderOpen"
@@ -71,6 +72,13 @@ guide:
       - "Drag any edge or corner of the main window to resize it."
 
 changelog:
+  - version: "1.0.1"
+    date: "December 10th 2026"
+    tagline: "Separate resets"
+    items:
+      - "Reset Pose now only resets the bones: your character stays where you put them."
+      - "New Reset Position button (in the same reset menu) puts your character back where the game had them, keeping the pose."
+
   - version: "1.0.0"
     date: "December 10th 2026"
     tagline: "The very first BillyBrio!"

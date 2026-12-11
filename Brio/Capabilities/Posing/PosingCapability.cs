@@ -357,6 +357,30 @@ public class PosingCapability : ActorCharacterCapability, IHistoryCompatible
 
     public void Undo() => _entityManager.UndoSelected();
 
+    /// <summary>BillyBrio: resets only the bones; the character stays where you put them.</summary>
+    public void ResetPoseOnly(bool generateSnapshot = true, bool reset = true, bool clearHistStack = true)
+    {
+        SkeletonPosing.ResetPose();
+
+        if(clearHistStack)
+            _historyService.ClearRedo(Entity.Id);
+
+        if(generateSnapshot)
+            Snapshot(reset);
+    }
+
+    /// <summary>BillyBrio: resets only the position, rotation and scale; the pose stays.</summary>
+    public void ResetPositionOnly(bool generateSnapshot = true, bool reset = true, bool clearHistStack = true)
+    {
+        ModelPosing.ResetTransform();
+
+        if(clearHistStack)
+            _historyService.ClearRedo(Entity.Id);
+
+        if(generateSnapshot)
+            Snapshot(reset);
+    }
+
     public void Reset(bool generateSnapshot = true, bool reset = true, bool clearHistStack = true)
     {
         SkeletonPosing.ResetPose();
