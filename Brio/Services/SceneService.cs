@@ -911,6 +911,15 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
                     _ = _framework.RunOnTick(() => ApplySavedCustomizePlusProfile(actorEntity, appearanceCapability, actorFile, quiet: true), delayTicks: 60);
                     _ = _framework.RunOnTick(() => ApplySavedCustomizePlusProfile(actorEntity, appearanceCapability, actorFile, quiet: true), delayTicks: 180);
                 }
+                if(mcdfReloaded)
+                {
+                    // BillyBrio: an MCDF saved from a sync-locked player can lack
+                    // Glamourer data (their service locks with a key Brio can't
+                    // read), leaving the reloaded actor on the wrong base body.
+                    // Re-apply the appearance the scene saved next to the MCDF.
+                    await appearanceCapability.SetAppearance(actorFile.AnamnesisCharaFile, AppearanceImportOptions.All);
+                    await _redrawService.WaitForDrawing(actorEntity.GameObject);
+                }
 
                 Brio.Log.Verbose("Importing pose for actor: " + actorFile.Name);
 
