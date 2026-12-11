@@ -75,6 +75,19 @@ guide:
       - "Drag any edge or corner of the main window to resize it."
 
 changelog:
+  - version: "1.0.9"
+    date: "December 10th 2026"
+    tagline: "Sturdier, faster screenshots and smoother posing"
+    items:
+      - "Screenshots don't throw work away anymore: if something goes wrong part-way (like running out of video memory) after at least 6 colors, the shot is finished with the colors already taken instead of failing."
+      - "Screenshots check your video memory before starting: double size is only used when it fits, otherwise the shot is taken at normal size right away (no more black silhouettes or retries on 8 GB cards)."
+      - "Screenshots stop early when they're already clean: after each color BillyBrio checks whether more colors would still change anything (usually 6 to 8 are enough), so heavy shots are much shorter."
+      - "Ghost guard: if one color catches a frame that wasn't settled (the dark ghost edges), BillyBrio notices the edges jumping, undoes that color and takes it again, all by itself (when there's enough video memory)."
+      - "During a screenshot BillyDrop skips its on-screen pass (the shot is taken from the game's own picture), so frames are faster while it's taking it."
+      - "BillyDrop is lighter again: a finer 4x4 map rules out empty spots before any costly check, the background meter works in parallel instead of on a single GPU thread, and only the part of the screen around your characters is copied each frame. Same picture."
+      - "New: Smoother posing (in the BillyDrop panel, off by default). When it's on, the game draws the 3D scene at a lower resolution while you pose (70% to start, adjustable), so the camera moves much more smoothly. Screenshots switch to 100% (and turn off dynamic resolution) by themselves for the shot, and your own setting comes back when you leave GPose. Leave it off for full quality all the time."
+      - "Fixed: minions and pets (and sometimes people close to you) could still blink in GPose with BillyDrop or hiding on. Hiding runs every frame again (it costs almost nothing)."
+
   - version: "1.0.8"
     date: "December 10th 2026"
     tagline: "Smoother camera and lighter BillyDrop"

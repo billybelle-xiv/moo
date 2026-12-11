@@ -235,6 +235,29 @@ public class BillydropWidget(BillydropCapability capability) : Widget<BillydropC
             ImBrio.AttachToolTip("Low FPS = everything is slow. A slowest frame much bigger than 1000 / FPS = hitches (choppy).");
         }
 
+        // Posing quality: lower 3D resolution while posing, full for screenshots.
+        var cfg = global::Brio.Config.ConfigurationService.Instance.Configuration.Interface;
+        bool posingOn = cfg.PosingQualityEnabled;
+        if(ImGui.Checkbox("Smoother posing (lower resolution while posing)###flatbg_posingquality_on", ref posingOn))
+        {
+            cfg.PosingQualityEnabled = posingOn;
+            global::Brio.Config.ConfigurationService.Instance.Save();
+            global::Brio.Game.Core.PosingQualityService.Instance?.SettingChanged();
+        }
+        ImBrio.AttachToolTip("On: the 3D scene is drawn at a lower resolution while you pose, so the camera moves smoothly\n(the game's own 3D Resolution Scaling; windows and text stay sharp).\nScreenshots always switch to 100% for the shot by themselves, so they stay perfect.\nOff: full quality all the time (slower camera on older PCs).\nYour own setting comes back when you leave GPose.");
+        if(posingOn)
+        {
+            int posingPct = Math.Clamp(cfg.PosingRenderScale, 50, 99);
+            ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - 90);
+            if(ImGui.SliderInt("Posing resolution###flatbg_posingquality", ref posingPct, 50, 99, "%d%%"))
+            {
+                cfg.PosingRenderScale = posingPct;
+                global::Brio.Config.ConfigurationService.Instance.Save();
+                global::Brio.Game.Core.PosingQualityService.Instance?.SettingChanged();
+            }
+            ImBrio.AttachToolTip("Lower = smoother camera, softer picture while posing. 70% is a good start.\nScreenshots are always taken at 100%.");
+        }
+
         ImBrio.SeparatorText("Screenshots");
         FlatBackgroundRenderer.DrawPngFolderControls();
     }

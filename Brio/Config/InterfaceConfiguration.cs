@@ -17,6 +17,10 @@ public class InterfaceConfiguration
     public bool SupersampleTransparentPngs { get; set; } = true; // render at 2x the PNG size, then shrink
     public int TransparentPngResolution { get; set; } = 3;     // 0 = screen size, 1 = 1080p, 2 = 1440p, 3 = 4K (needs Custom Resolution) // empty = Pictures\BillyBrio
     public bool KeepChatWhenHidingGameWindows { get; set; } = false;
+    public bool PosingQualityEnabled { get; set; } = false;  // lower 3D resolution while posing (off = full quality always)
+    public int PosingRenderScale { get; set; } = 70;         // 3D resolution while posing in GPose (percent)
+    public int PosingQualitySavedScale { get; set; } = 0;    // your own 3D resolution while BillyBrio has it lowered (0 = not changed)
+    public int PosingQualitySavedDynamic { get; set; } = -1; // your own dynamic resolution while a screenshot runs (-1 = not changed)
     public bool CleanUpAfterGPose { get; set; } = true; // tidy leftovers and free memory after GPose / destroying actors
     public bool SaveNearbyPlayerMcdfs { get; set; } = true; // Nearby Player copies: keep an MCDF so scenes can bring them back
 
