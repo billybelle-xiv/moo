@@ -29,45 +29,51 @@ public enum FaceCameraParts
 /// </summary>
 public static unsafe class FaceCameraAim
 {
-    private struct AimState
+    private class AimState
     {
         public Vector3 WorldTarget;
         public FaceCameraParts Parts;
+        public float Strength = 0.7f;
+        // Worked out ONCE, the first frame after the click (each bone's turn, in model space),
+        // then reused every frame. So it doesn't keep re-aiming: you can tweak the head
+        // afterwards with the gizmo, and moving the camera doesn't drag the face along.
+        public System.Collections.Generic.Dictionary<string, Quaternion>? BodyTurns;
+        public System.Collections.Generic.Dictionary<string, Quaternion>? EyeTurns;
     }
 
     // (bone name, share of the remaining turn this bone takes, max degrees for this bone)
     private static readonly (string Name, float Weight, float MaxDegrees)[] WaistBones =
     [
-        ("j_kosi", 0.35f, 25f),
+        ("j_kosi", 0.25f, 15f),
     ];
 
     private static readonly (string Name, float Weight, float MaxDegrees)[] ChestBones =
     [
-        ("j_sebo_a", 0.25f, 15f),
-        ("j_sebo_b", 0.30f, 15f),
-        ("j_sebo_c", 0.35f, 15f),
+        ("j_sebo_a", 0.15f, 8f),
+        ("j_sebo_b", 0.20f, 8f),
+        ("j_sebo_c", 0.25f, 10f),
     ];
 
     private static readonly (string Name, float Weight, float MaxDegrees)[] HeadBones =
     [
-        ("j_kubi", 0.40f, 30f),
-        ("j_kao", 1.00f, 55f),
+        ("j_kubi", 0.35f, 18f),
+        ("j_kao", 0.75f, 35f),
     ];
 
     private static readonly (string Name, float Weight, float MaxDegrees)[] EyeBones =
     [
-        ("j_f_eye_l", 1.00f, 30f),
-        ("j_f_eye_r", 1.00f, 30f),
+        ("j_f_eye_l", 1.00f, 22f),
+        ("j_f_eye_r", 1.00f, 22f),
     ];
 
     private static readonly ConcurrentDictionary<Skeleton, AimState> _aims = new();
 
-    public static void Set(Skeleton skeleton, Vector3 worldTarget, FaceCameraParts parts)
+    public static void Set(Skeleton skeleton, Vector3 worldTarget, FaceCameraParts parts, float strength = 0.7f)
     {
         if(parts == FaceCameraParts.None)
             _aims.TryRemove(skeleton, out _);
         else
-            _aims[skeleton] = new AimState { WorldTarget = worldTarget, Parts = parts };
+            _aims[skeleton] = new AimState { WorldTarget = worldTarget, Parts = parts, Strength = Math.Clamp(strength, 0f, 1f) };
     }
 
     public static void Clear(Skeleton skeleton) => _aims.TryRemove(skeleton, out _);
@@ -95,12 +101,20 @@ public static unsafe class FaceCameraAim
             if(pose == null)
                 return;
 
+            if(aim.BodyTurns is { } turns)
+            {
+                Replay(body, pose, turns);
+                return;
+            }
+
+            turns = new System.Collections.Generic.Dictionary<string, Quaternion>();
             if(aim.Parts.HasFlag(FaceCameraParts.Waist))
-                AimChain(body, pose, WaistBones, target, null);
+                AimChain(body, pose, WaistBones, target, null, aim.Strength, turns);
             if(aim.Parts.HasFlag(FaceCameraParts.Chest))
-                AimChain(body, pose, ChestBones, target, null);
+                AimChain(body, pose, ChestBones, target, null, aim.Strength, turns);
             if(aim.Parts.HasFlag(FaceCameraParts.Head))
-                AimChain(body, pose, HeadBones, target, null);
+                AimChain(body, pose, HeadBones, target, null, aim.Strength, turns);
+            aim.BodyTurns = turns;
         }
         catch(Exception ex)
         {
@@ -147,7 +161,21 @@ public static unsafe class FaceCameraAim
                 if(bodyHeadRest is Quaternion bhr && faceHead is not null)
                     restFix = bhr * Quaternion.Conjugate(RestModelRotation(pose->Skeleton, faceHead.Index));
 
-                AimChain(partial, pose, EyeBones, target, restFix);
+                aim.EyeTurns ??= new System.Collections.Generic.Dictionary<string, Quaternion>();
+                var key = $"p{i}:";
+                bool have = aim.EyeTurns.ContainsKey(key + "done");
+                if(have)
+                {
+                    Replay(partial, pose, aim.EyeTurns, key);
+                }
+                else
+                {
+                    var eyeTurns = new System.Collections.Generic.Dictionary<string, Quaternion>();
+                    AimChain(partial, pose, EyeBones, target, restFix, 1f, eyeTurns);
+                    foreach(var kv in eyeTurns)
+                        aim.EyeTurns[key + kv.Key] = kv.Value;
+                    aim.EyeTurns[key + "done"] = Quaternion.Identity;
+                }
             }
         }
         catch(Exception ex)
@@ -179,9 +207,28 @@ public static unsafe class FaceCameraAim
         return true;
     }
 
-    private static void AimChain(PartialSkeleton partial, hkaPose* pose, (string Name, float Weight, float MaxDegrees)[] chain, Vector3 target, Quaternion? restFix)
+    /// <summary>Turns bones by the amounts worked out at the click (keys "name" or prefix + "name").</summary>
+    private static void Replay(PartialSkeleton partial, hkaPose* pose, System.Collections.Generic.Dictionary<string, Quaternion> turns, string prefix = "")
     {
-        foreach(var (name, weight, maxDegrees) in chain)
+        foreach(var kv in turns)
+        {
+            if(!kv.Key.StartsWith(prefix) || kv.Key.EndsWith("done"))
+                continue;
+            var bone = partial.GetBone(kv.Key.Substring(prefix.Length));
+            if(bone is null)
+                continue;
+            var modelSpace = pose->AccessBoneModelSpace(bone.Index, PropagateOrNot.Propagate);
+            Transform current = modelSpace;
+            // Stored relative to the bone itself, so it follows later posing of the body.
+            var rotated = Quaternion.Normalize(current.Rotation * kv.Value);
+            modelSpace->Rotation = *(hkQuaternionf*)(&rotated);
+        }
+    }
+
+    private static void AimChain(PartialSkeleton partial, hkaPose* pose, (string Name, float Weight, float MaxDegrees)[] chain, Vector3 target, Quaternion? restFix,
+        float strength, System.Collections.Generic.Dictionary<string, Quaternion> record)
+    {
+        foreach(var (name, baseWeight, baseMaxDegrees) in chain)
         {
             var bone = partial.GetBone(name);
             if(bone is null)
@@ -202,10 +249,13 @@ public static unsafe class FaceCameraAim
                 continue;
             toTarget = Vector3.Normalize(toTarget);
 
+            float weight = baseWeight * strength;
+            float maxDegrees = baseMaxDegrees * strength;
             var turn = FromTo(facing, toTarget, weight, maxDegrees * MathF.PI / 180f);
             if(turn == Quaternion.Identity)
                 continue;
 
+            record[name] = Quaternion.Normalize(Quaternion.Conjugate(current.Rotation) * turn * current.Rotation);
             var rotated = Quaternion.Normalize(turn * current.Rotation);
             modelSpace->Rotation = *(hkQuaternionf*)(&rotated);
         }

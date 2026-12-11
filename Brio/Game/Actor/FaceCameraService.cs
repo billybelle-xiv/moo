@@ -32,6 +32,9 @@ public class FaceCameraService : IDisposable
     /// <summary>Which body parts turn to the camera (eyes and head by default).</summary>
     public FaceCameraParts Parts { get; set; } = FaceCameraParts.Default;
 
+    /// <summary>How far they turn toward the camera (0..1). Lower = subtler, more natural.</summary>
+    public float Strength { get; set; } = 0.7f;
+
     public bool IsPartIncluded(FaceCameraParts part) => Parts.HasFlag(part);
 
     public void SetPartIncluded(FaceCameraParts part, bool included)
@@ -139,7 +142,7 @@ public class FaceCameraService : IDisposable
             // Brio's own Face Control look-at would fight this, so switch it off.
             face.StopFacingCamera();
 
-            FaceCameraAim.Set(posing.CharacterSkeleton, position, Parts);
+            FaceCameraAim.Set(posing.CharacterSkeleton, position, Parts, Strength);
             count++;
         }
 

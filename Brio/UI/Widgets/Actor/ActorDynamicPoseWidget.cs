@@ -201,6 +201,30 @@ public class ActorDynamicPoseWidget(ActorDynamicPoseCapability capability) : Wid
             return;
         }
 
+        // Emote expression mixer: scale the expression the game is playing, per face part.
+        ImGui.TextUnformatted("Emote expression");
+        if(ImGui.IsItemHovered())
+            ImGui.SetTooltip("Turns parts of the current emote or expression up or down.\n100% = as the game plays it, 0% = that part goes back to a neutral face,\nabove 100% exaggerates it. E.g. Big Grin with Mouth at 0% keeps the happy eyes\nbut not the grin. The sliders below then add on top.");
+        ImGui.SameLine();
+        using(ImRaii.Disabled(!ExpressionSliders.HasAnyMix(posing)))
+        {
+            if(ImBrio.FontIconButtonRight("expr_mix_reset", FontAwesomeIcon.Undo, 1, "Put every part back to 100%"))
+                ExpressionSliders.ResetMix(posing);
+        }
+        foreach(var part in ExpressionSliders.MixParts)
+        {
+            float mixValue = ExpressionSliders.GetMix(posing, part) * 100f;
+            ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth());
+            if(ImGui.SliderFloat($"###expr_mix_{part}", ref mixValue, 0f, 150f, $"{part} %.0f%%"))
+                ExpressionSliders.SetMix(posing, part, mixValue / 100f);
+            if(ImGui.IsItemClicked(ImGuiMouseButton.Right))
+                ExpressionSliders.SetMix(posing, part, 1f);
+            if(ImGui.IsItemHovered())
+                ImGui.SetTooltip("Right-click to put back to 100%. Ctrl+click to type a number.");
+        }
+
+        ImBrio.VerticalPadding(3);
+        ImGui.TextUnformatted("Add-on sliders");
         ImGui.Checkbox("Link L/R###expr_link", ref _linkLeftRight);
         if(ImGui.IsItemHovered())
             ImGui.SetTooltip("Move left and right sides together");
@@ -271,6 +295,10 @@ public class ActorDynamicPoseWidget(ActorDynamicPoseCapability capability) : Wid
     // "UpperLipOpen" -> "Upper Lip Open"
     private static string NiceName(string id)
     {
+        if(id == "JawOpen")
+            return "Mouth Open"; // display name only; the saved id stays JawOpen so old scenes still load
+        if(id == "LowerLipOpen")
+            return "Lower Lip Bite"; // Ktisis' LowerLipOpen curls the lip in; same saved id
         var sb = new System.Text.StringBuilder();
         for(int i = 0; i < id.Length; i++)
         {
