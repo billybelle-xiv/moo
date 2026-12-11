@@ -121,16 +121,16 @@ public static unsafe class ExpressionSliders
     public const string SavedPrefix = "Saved:";
 
     private static readonly ConcurrentDictionary<SkeletonPosingCapability, string> _pendingCapture = new();
-    private static List<Brio.Config.SavedFaceSlider>? _savedSource;
+    private static List<global::Brio.Config.SavedFaceSlider>? _savedSource;
     private static int _savedVersion = -1, _savedBuiltVersion = -2;
     private static readonly Dictionary<ushort, List<Expression>> _savedByRace = [];
 
-    private static List<Brio.Config.SavedFaceSlider>? SavedList => Brio.Config.ConfigurationService.Instance?.Configuration.Interface.SavedFaceSliders;
+    private static List<global::Brio.Config.SavedFaceSlider>? SavedList => global::Brio.Config.ConfigurationService.Instance?.Configuration.Interface.SavedFaceSliders;
 
     private static void SavedChanged()
     {
         _savedVersion++;
-        Brio.Config.ConfigurationService.Instance?.Save();
+        global::Brio.Config.ConfigurationService.Instance?.Save();
     }
 
     /// <summary>Saved sliders for this character's race/sex (ids start with "Saved:").</summary>
@@ -225,7 +225,7 @@ public static unsafe class ExpressionSliders
         }
 
         list.RemoveAll(s => s.RaceSexId == raceSexId && string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase));
-        list.Add(new Brio.Config.SavedFaceSlider { Name = name, RaceSexId = raceSexId, Bones = bones });
+        list.Add(new global::Brio.Config.SavedFaceSlider { Name = name, RaceSexId = raceSexId, Bones = bones });
         SavedChanged();
         Brio.Log.Info($"[Expressions] Saved face slider '{name}' ({bones.Count} bones).");
     }
