@@ -443,10 +443,19 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
         }
     }
 
-    private void DrawIndexedDetour(nint ctx, uint count, uint start, int baseVertex) { BeforeDraw(ctx); _drawIndexed!.Original(ctx, count, start, baseVertex); }
-    private void DrawDetour(nint ctx, uint count, uint start) { BeforeDraw(ctx); _draw!.Original(ctx, count, start); }
-    private void DrawIndexedInstancedDetour(nint ctx, uint a, uint b, uint c, int d, uint e) { BeforeDraw(ctx); _drawIndexedInstanced!.Original(ctx, a, b, c, d, e); }
-    private void DrawInstancedDetour(nint ctx, uint a, uint b, uint c, uint d) { BeforeDraw(ctx); _drawInstanced!.Original(ctx, a, b, c, d); }
+    // Each draw the game makes passes through here: kept as short as possible (and measured).
+    private void TimedBeforeDraw(nint ctx)
+    {
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        BeforeDraw(ctx);
+        FlatBackgroundRenderer.Perf.HookCalls++;
+        FlatBackgroundRenderer.Perf.AddPart(FlatBackgroundRenderer.Perf.PartHooks, System.Diagnostics.Stopwatch.GetTimestamp() - t0);
+    }
+
+    private void DrawIndexedDetour(nint ctx, uint count, uint start, int baseVertex) { TimedBeforeDraw(ctx); _drawIndexed!.Original(ctx, count, start, baseVertex); }
+    private void DrawDetour(nint ctx, uint count, uint start) { TimedBeforeDraw(ctx); _draw!.Original(ctx, count, start); }
+    private void DrawIndexedInstancedDetour(nint ctx, uint a, uint b, uint c, int d, uint e) { TimedBeforeDraw(ctx); _drawIndexedInstanced!.Original(ctx, a, b, c, d, e); }
+    private void DrawInstancedDetour(nint ctx, uint a, uint b, uint c, uint d) { TimedBeforeDraw(ctx); _drawInstanced!.Original(ctx, a, b, c, d); }
 
     // ---------- Painting ----------
 

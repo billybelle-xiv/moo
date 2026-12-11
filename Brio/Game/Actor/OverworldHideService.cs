@@ -47,6 +47,19 @@ public class OverworldHideService : IDisposable
     /// </summary>
     private void OnFrameworkUpdate(IFramework framework)
     {
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        try
+        {
+            OnFrameworkUpdateInner();
+        }
+        finally
+        {
+            global::Brio.Game.World.FlatBackgroundRenderer.Perf.AddPart(global::Brio.Game.World.FlatBackgroundRenderer.Perf.PartHide, System.Diagnostics.Stopwatch.GetTimestamp() - t0);
+        }
+    }
+
+    private void OnFrameworkUpdateInner()
+    {
         var c = _configService.Configuration.Interface;
         var filter = c.HideOverworldInGPose
             ? new HideFilter(c.HidePlayers, c.HideNpcs, c.HideMonsters, c.HideCompanions, c.HideObjects, c.HideStrayModels)
@@ -184,6 +197,13 @@ public class OverworldHideService : IDisposable
 
     /// <summary>Call every frame: keeps the chosen kinds of overworld things hidden.</summary>
     private HideFilter _lastFilter = HideFilter.None;
+    // Reused every frame (new ones every frame made the .NET memory cleanup pause the game now and then).
+    private readonly HashSet<nint> _keepSet = [];
+    private readonly List<int> _slotList = [];
+    private readonly Stack<nint> _walkStack = new();
+    private readonly HashSet<nint> _walkSeen = [];
+    private readonly HashSet<int> _wanted = [];
+    private readonly List<int> _toRestore = [];
     private readonly Dictionary<int, nint> _hiddenNative = [];
 
     /// <summary>Re-applies the hiding to everything already hidden, without scanning anything.</summary>
@@ -220,7 +240,7 @@ public class OverworldHideService : IDisposable
 
         var localPlayerId = _objectTable.LocalPlayer?.GameObjectId;
         int length = _objectTable.Length;
-        var wanted = new HashSet<int>();
+        var wanted = _wanted; wanted.Clear();
 
         for(int i = 0; i < length; i++)
         {
@@ -282,7 +302,7 @@ public class OverworldHideService : IDisposable
         }
 
         // Bring back anything whose box was just unticked (or that left the list).
-        var toRestore = new List<int>();
+        var toRestore = _toRestore; toRestore.Clear();
         foreach(var index in _hardHidden.Keys)
             if(!wanted.Contains(index)) toRestore.Add(index);
         foreach(var index in _softHidden.Keys)
@@ -341,10 +361,10 @@ public class OverworldHideService : IDisposable
     /// </summary>
     private unsafe void HideStrayModels()
     {
-        var keep = new HashSet<nint>();
+        var keep = _keepSet; keep.Clear();
         // GPose's actors, plus your own overworld character (slot 0): the game handles its
         // visibility itself in GPose, and touching it showed a second copy of you afterwards.
-        var slots = new List<int> { 0 };
+        var slots = _slotList; slots.Clear(); slots.Add(0);
         for(int i = ActorTableHelpers.GPoseStart - 1; i <= ActorTableHelpers.GPoseEnd && i < _objectTable.Length; i++)
             slots.Add(i);
         foreach(var i in slots)
@@ -378,8 +398,8 @@ public class OverworldHideService : IDisposable
         if(world == null)
             return;
 
-        var stack = new Stack<nint>();
-        var seen = new HashSet<nint>();
+        var stack = _walkStack; stack.Clear();
+        var seen = _walkSeen; seen.Clear();
         stack.Push((nint)world);
         int guard = 0;
         while(stack.Count > 0 && guard++ < 200000)
