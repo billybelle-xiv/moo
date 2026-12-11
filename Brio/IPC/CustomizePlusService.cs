@@ -198,12 +198,6 @@ public class CustomizePlusService : BrioIPC
                 }
                 else
                 {
-                    // BillyBrio: read the profile actually active on this actor (e.g. one a sync
-                    // service applied), not just Brio's own records.
-                    var activeRes = _customizeplusGetActiveProfileId.InvokeFunc(c.ObjectIndex);
-                    if(activeRes.Item1 == 0 && activeRes.Item2 != null)
-                        return _customizeplusGetProfileById.InvokeFunc(activeRes.Item2.Value).Item2 ?? string.Empty;
-
                     var entity = _entityManager.GetEntity(new EntityId(gameObj));
                     if(entity is not null)
                     {

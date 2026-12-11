@@ -133,14 +133,7 @@ public class FileCacheService : IDisposable
         if(!fi.Exists) return null;
         //Brio.Log.Verbose("Creating file entry for {path}", path);
         var fullName = fi.FullName.ToLowerInvariant();
-        if(!fullName.Contains(_penumbraService.ModDirectory!.ToLowerInvariant(), StringComparison.Ordinal))
-        {
-            // BillyBrio: this file lives outside Penumbra's mod folder (e.g. a sync
-            // service's cache). Keep our own copy so it survives the player leaving.
-            var dest = Path.Combine(CacheFolder, "brio_nearby_" + Guid.NewGuid().ToString("N") + fi.Extension);
-            File.Copy(fi.FullName, dest, overwrite: true);
-            return CreateCacheEntry(dest);
-        }
+        if(!fullName.Contains(_penumbraService.ModDirectory!.ToLowerInvariant(), StringComparison.Ordinal)) return null;
         string prefixedPath = fullName.Replace(_penumbraService.ModDirectory!.ToLowerInvariant(), PenumbraPrefix + "\\", StringComparison.Ordinal).Replace("\\\\", "\\", StringComparison.Ordinal);
         return CreateFileCacheEntity(fi, prefixedPath);
     }
