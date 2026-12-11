@@ -698,7 +698,13 @@ public class MCDFService : IDisposable
         if(objectKind == ObjectKind.Pc)
         {
             var playerFragment = (fragment as CharacterDataFragmentPlayer)!;
-            playerFragment.ManipulationString = _penumbraService.GetMetaManipulations();
+            playerFragment.ManipulationString = await _framework.RunOnFrameworkThread(() =>
+            {
+                var self = _dalamudService.GetPlayerCharacter();
+                return self is not null && self.Address == playerRelatedObject.Address
+                    ? _penumbraService.GetMetaManipulations()
+                    : string.Empty;
+            }).ConfigureAwait(false);
 
             //    playerFragment!.HonorificData = await getHonorificTitle.ConfigureAwait(false);
             //    Brio.Log.Verbose("Honorific is now: {data}", playerFragment!.HonorificData);
