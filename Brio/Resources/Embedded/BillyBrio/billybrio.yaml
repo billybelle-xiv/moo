@@ -76,6 +76,13 @@ guide:
       - "Drag any edge or corner of the main window to resize it."
       
 changelog:
+  - version: "1.0.26"
+    date: "December 11th 2026"
+    tagline: "Sharp transparent shots every time"
+    items:
+      - "Fixed: transparent screenshots taken without BillyDrop already on came out blurrier. They skipped your chosen PNG size and double-size rendering because BillyDrop didn't know the screen size yet; it now asks the game."
+      - "Transparent screenshots now match the backdrop to your hair: right before the shot, BillyDrop measures the color along your character's edges and uses backdrop colors just as bright. The thinnest strands come out clean (less color bleed) whatever BillyDrop color you had on. Toggle: 'Match the backdrop to your hair' (on by default)."
+
   - version: "1.0.25"
     date: "December 11th 2026"
     tagline: "Nearby copies wear their mods live"

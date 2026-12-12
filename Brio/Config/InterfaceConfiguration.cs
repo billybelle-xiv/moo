@@ -16,6 +16,7 @@ public class InterfaceConfiguration
     public bool ShrinkBigTransparentPngs { get; set; } = true; // > 4K wide: save at half size (supersampled)
     public int ScreenshotMode { get; set; } = 0;                 // 0 = transparent background, 1 = normal screenshot
     public bool SupersampleTransparentPngs { get; set; } = true;
+    public bool TransparentMatchHair { get; set; } = true; // center the backdrop colors on the brightness of your hair/edges
     public bool TransparentAllColors { get; set; } = true; // always all 12 colors (least speckle); off = stop early when clean // render at 2x the PNG size, then shrink
     public int TransparentPngResolution { get; set; } = 3;     // 0 = screen size, 1 = 1080p, 2 = 1440p, 3 = 4K (needs Custom Resolution) // empty = Pictures\BillyBrio
     public bool KeepChatWhenHidingGameWindows { get; set; } = false;

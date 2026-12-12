@@ -763,6 +763,37 @@ float4 PSMeasureCell(VSOut i) : SV_Target
     return float4(SceneAt(px), 1);
 }
 
+// Transparent screenshot, before it starts: the color along your character's edges (mostly
+// hair), so the backdrop colors can be centered on its brightness. Each of the 24x24 cells
+// looks at 6x6 spots: character pixels with background just beside them.
+// Returns the sum of their colors and how many there were (added up by PSMeasure).
+float4 PSEdgeCell(VSOut i) : SV_Target
+{
+    static const int2 nb[8] = { int2(6, 0), int2(-6, 0), int2(0, 6), int2(0, -6), int2(4, 4), int2(-4, 4), int2(4, -4), int2(-4, -4) };
+    int2 g = int2(i.pos.xy);
+    float2 cell = ScreenSize / 24.0;
+    float3 sum = 0;
+    float count = 0;
+    [loop] for (int y = 0; y < 6; y++)
+    {
+        [loop] for (int x = 0; x < 6; x++)
+        {
+            int2 px = int2((float2(g) + (float2(x, y) + 0.5) / 6.0) * cell);
+            if (!OnScreen(px) || InGameWindow(px) || !IsSubject(px))
+                continue;
+            bool edge = false;
+            [loop] for (int k = 0; k < 8 && !edge; k++)
+                edge = OnScreen(px + nb[k]) && IsBackground(px + nb[k]);
+            if (edge)
+            {
+                sum += SceneAt(px);
+                count += 1;
+            }
+        }
+    }
+    return float4(sum, count);
+}
+
 // Step 2: add the 576 spots up (plain reads, quick).
 Texture2D MeasureCells : register(t12);
 float4 PSMeasure(VSOut i) : SV_Target
@@ -942,6 +973,11 @@ float4 PSMain(VSOut i) : SV_Target
     // What the game is drawing as background (measured on the GPU, read back a frame later).
     public static Vector3 MeasuredBackground;
     public static float MeasuredCount;
+    // The color along your character's edges (mostly hair), measured just before a transparent shot.
+    private static Vector3 s_edgeColor;
+    private static float s_edgeCount;
+    private ID3D11PixelShader* _psEdgeCell;
+    private readonly bool[] _stagingIsEdge = new bool[2];
     public static int MeasuredVersion;
     public static bool KeepCharacters = true;  // look this far (pixels) around characters for fine hair
     public static float SeeThroughMax;    // your characters' distance (+ Gap)
@@ -1292,6 +1328,15 @@ float4 PSMain(VSOut i) : SV_Target
                     ImGui.SetTooltip("On: the shot is rendered at twice the PNG size (8K for a 4K PNG) and shrunk down,\nfor the smoothest hair strands. Very heavy at 4K: if the game gets too slow, Custom Resolution\nturns itself off and the shot stops. Off: the shot is rendered right at the PNG size.");
             }
 
+            bool matchHair = cfg.Configuration.Interface.TransparentMatchHair;
+            if(ImGui.Checkbox("Match the backdrop to your hair (cleanest strands)###billydrop_matchhair", ref matchHair))
+            {
+                cfg.Configuration.Interface.TransparentMatchHair = matchHair;
+                cfg.ApplyChange();
+            }
+            if(ImGui.IsItemHovered())
+                ImGui.SetTooltip("On: right before the shot, BillyDrop measures the color along your character's edges (mostly hair)\nand uses backdrop colors just as bright, so the thinnest strands come out cleanest whatever color you had on.\nOff: the backdrop colors follow the brightness of your current BillyDrop color.");
+
             bool allColors = cfg.Configuration.Interface.TransparentAllColors;
             if(ImGui.Checkbox("Smoothest hair (always use all 12 colors)###billydrop_allcolors", ref allColors))
             {
@@ -1325,6 +1370,7 @@ float4 PSMain(VSOut i) : SV_Target
 
         s_finished = false;
         s_isRetry = isRetry;
+        s_edgeCount = 0;
         CapAverageFrames = AllColors ? 16 : 12;
         s_usedDoubleSize = false;
         s_abortRequested = false;
@@ -1332,6 +1378,12 @@ float4 PSMain(VSOut i) : SV_Target
         s_wholeCapture.Restart();
 
         s_normalShot = (global::Brio.Config.ConfigurationService.Instance?.Configuration.Interface.ScreenshotMode ?? 0) == 1;
+
+        // The shot's size is worked out from the screen size, which BillyDrop only sees while
+        // it's on. If it was off (or never on yet), ask the game instead: otherwise the chosen
+        // PNG size and double-size rendering were silently skipped (blurrier shots).
+        if(!flat.Settings.Enabled || s_lastBackW <= 0 || s_lastBackH <= 0)
+            RefreshScreenSizeFromGame();
 
         // Transparent shots need the BillyDrop (it's switched on just for the shot);
         // normal screenshots keep whatever is on screen.
@@ -1405,6 +1457,23 @@ float4 PSMain(VSOut i) : SV_Target
         }
 
         CaptureRequested = true;
+    }
+
+    /// <summary>The game's current screen (swap chain) size, for when BillyDrop hasn't drawn yet.</summary>
+    private static unsafe void RefreshScreenSizeFromGame()
+    {
+        try
+        {
+            var device = FFXIVClientStructs.FFXIV.Client.Graphics.Kernel.Device.Instance();
+            if(device == null || device->Width == 0 || device->Height == 0)
+                return;
+            s_lastBackW = (int)device->Width;
+            s_lastBackH = (int)device->Height;
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Warning(ex, "[BillyBrio] Couldn't read the game's screen size.");
+        }
     }
 
     /// <summary>
@@ -1654,6 +1723,18 @@ float4 PSMain(VSOut i) : SV_Target
     {
         var c = _injectColor.X >= 0 ? _injectColor : new Vector3(ToLinear(PaintColor.X), ToLinear(PaintColor.Y), ToLinear(PaintColor.Z));
         float lum = 0.2126f * c.X + 0.7152f * c.Y + 0.0722f * c.Z;
+
+        // Match your hair: the thinnest strands come out cleanest when the backdrop colors are
+        // about as bright as the strands themselves (the game's picture isn't perfectly linear,
+        // so a big brightness gap leaves a little backdrop color in see-through strands).
+        bool matchHair = global::Brio.Config.ConfigurationService.Instance?.Configuration.Interface.TransparentMatchHair ?? true;
+        if(matchHair && s_edgeCount >= 16)
+        {
+            var e = new Vector3(ToLinear(Math.Clamp(s_edgeColor.X, 0f, 1f)), ToLinear(Math.Clamp(s_edgeColor.Y, 0f, 1f)), ToLinear(Math.Clamp(s_edgeColor.Z, 0f, 1f)));
+            float hairLum = 0.2126f * e.X + 0.7152f * e.Y + 0.0722f * e.Z;
+            Brio.Log.Info($"[BillyBrio] Screenshot: edge color {s_edgeColor} ({s_edgeCount:0} spots), backdrop brightness {hairLum:0.000} instead of {lum:0.000}.");
+            lum = hairLum;
+        }
         lum = Math.Clamp(lum, 0.08f, 0.5f);
 
         // Two color changes that don't change brightness (green-magenta and orange-blue),
@@ -2237,6 +2318,9 @@ float4 PSMain(VSOut i) : SV_Target
             {
                 var measureRtv = _measureRtv;
                 _context->OMSetBlendState(null, null, 0xffffffff);
+                // While a transparent shot is getting ready, every other reading measures your
+                // character's edge color instead of the background.
+                bool edgeNow = _psEdgeCell != null && CaptureRequested && _capPhase == 0 && !s_normalShot && (_measureFrame & 1) == 1;
                 if(_psMeasureCell != null)
                 {
                     // 576 spots in parallel, then a tiny pass adds them up.
@@ -2244,7 +2328,7 @@ float4 PSMain(VSOut i) : SV_Target
                     _context->RSSetViewports(1, &cellsVp);
                     var cellsRtv = _measureCells.Rtv;
                     _context->OMSetRenderTargets(1, &cellsRtv, null);
-                    _context->PSSetShader(_psMeasureCell, null, 0);
+                    _context->PSSetShader(edgeNow ? _psEdgeCell : _psMeasureCell, null, 0);
                     _context->Draw(3, 0);
                 }
                 var one = new D3D11_VIEWPORT(0, 0, 1, 1);
@@ -2261,6 +2345,8 @@ float4 PSMain(VSOut i) : SV_Target
                 var write = (_measureFrame & 1) == 0 ? _measureStaging0 : _measureStaging1;
                 var read = (_measureFrame & 1) == 0 ? _measureStaging1 : _measureStaging0;
                 _context->CopyResource((ID3D11Resource*)write, (ID3D11Resource*)_measureTex);
+                bool readIsEdge = _stagingIsEdge[(_measureFrame + 1) & 1];
+                _stagingIsEdge[_measureFrame & 1] = edgeNow;
                 if(_measureFrame > 0)
                 {
                     D3D11_MAPPED_SUBRESOURCE m;
@@ -2268,7 +2354,15 @@ float4 PSMain(VSOut i) : SV_Target
                     {
                         var v = *(Vector4*)m.pData;
                         _context->Unmap((ID3D11Resource*)read, 0);
-                        if(v.W >= 8)
+                        if(readIsEdge)
+                        {
+                            if(v.W >= 16)
+                            {
+                                s_edgeColor = new Vector3(v.X, v.Y, v.Z);
+                                s_edgeCount = v.W;
+                            }
+                        }
+                        else if(v.W >= 8)
                         {
                             MeasuredBackground = new Vector3(v.X, v.Y, v.Z);
                             MeasuredCount = v.W;
@@ -3370,7 +3464,7 @@ float4 PSMain(VSOut i) : SV_Target
             if(dilateCode != null) dilateCode->Release();
 
             // The 4x4 block map, the parallel background meter and the screenshot probe.
-            foreach(var (entry, which) in new[] { ("PSBlock4", 0), ("PSMeasureCell", 1), ("PSProbe", 2), ("PSClean", 3) })
+            foreach(var (entry, which) in new[] { ("PSBlock4", 0), ("PSMeasureCell", 1), ("PSProbe", 2), ("PSClean", 3), ("PSEdgeCell", 4) })
             {
                 var code = Compile(entry, "ps_5_0");
                 if(code == null)
@@ -3381,7 +3475,8 @@ float4 PSMain(VSOut i) : SV_Target
                     if(which == 0) _psBlock4 = shader;
                     else if(which == 1) _psMeasureCell = shader;
                     else if(which == 2) _psProbe = shader;
-                    else _psClean = shader;
+                    else if(which == 3) _psClean = shader;
+                    else _psEdgeCell = shader;
                 }
                 code->Release();
             }
@@ -3522,7 +3617,7 @@ float4 PSMain(VSOut i) : SV_Target
     [
         ("VSMain", "vs_5_0"), ("PSMain", "ps_5_0"), ("PSAccum", "ps_5_0"), ("PSPhase", "ps_5_0"), ("PSOpaque", "ps_5_0"),
         ("PSFingerprint", "ps_5_0"), ("PSMatte", "ps_5_0"), ("PSTile", "ps_5_0"), ("PSDilate", "ps_5_0"), ("PSMeasure", "ps_5_0"),
-        ("PSBlock4", "ps_5_0"), ("PSMeasureCell", "ps_5_0"), ("PSProbe", "ps_5_0"), ("PSClean", "ps_5_0"),
+        ("PSBlock4", "ps_5_0"), ("PSMeasureCell", "ps_5_0"), ("PSProbe", "ps_5_0"), ("PSClean", "ps_5_0"), ("PSEdgeCell", "ps_5_0"),
     ];
 
     /// <summary>A view of the depth buffer's stencil bits, made once per depth texture.</summary>
@@ -3700,6 +3795,8 @@ float4 PSMain(VSOut i) : SV_Target
         if(_psDilate != null) _psDilate->Release();
         if(_psBlock4 != null) _psBlock4->Release();
         if(_psMeasureCell != null) _psMeasureCell->Release();
+        if(_psEdgeCell != null) _psEdgeCell->Release();
+        _psEdgeCell = null;
         if(_psProbe != null) _psProbe->Release();
         if(_psClean != null) _psClean->Release();
         _psTile = null; _psDilate = null; _psBlock4 = null; _psMeasureCell = null; _psProbe = null; _psClean = null;
