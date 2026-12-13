@@ -85,7 +85,7 @@ public static class NearbyPlayerPicker
                         // their look can only be read while they're drawn.
                         global::Brio.Game.Actor.OverworldHideService.Instance?.Exempt(player, 30);
 
-                        if(spawnService.CloneCharacter(player, out var copy, SpawnFlags.CopyPosition, disableSpawnCompanion: true))
+                        if(spawnService.CloneCharacter(player, out var copy, SpawnFlags.CopyPosition | SpawnFlags.InFrontOfCamera, disableSpawnCompanion: true))
                         {
                             Brio.Log.Info($"[Nearby] Spawned a copy of {player.Name.TextValue}.");
                             spawned = true;

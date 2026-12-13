@@ -734,7 +734,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
             // so go by what's actually in GPose: remove every GPose actor except
             // your own character, like "Override Current Scene" does minus you.
             var playerName = _objectTable.LocalPlayer?.Name.TextValue;
-            int removed = 0, kept = 0;
+            int removed = 0, kept = 0, gameMade = 0;
 
             for(int i = ActorTableHelpers.GPoseStart; i <= ActorTableHelpers.GPoseEnd; i++)
             {
@@ -752,11 +752,19 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
                     continue;
                 }
 
+                // Only BillyBrio's own actors: the game makes some GPose actors itself, and
+                // removing those can leave GPose stuck on a black screen.
+                if(!_actorSpawnService.IsBrioMade(obj))
+                {
+                    gameMade++;
+                    continue;
+                }
+
                 if(_actorSpawnService.DestroyObject(obj))
                     removed++;
             }
 
-            Brio.Log.Info($"[Clear] Removed {removed} actors, kept {kept} (your character).");
+            Brio.Log.Info($"[Clear] Removed {removed} actors, kept {kept} (your character) and {gameMade} the game made.");
             _virtualCameraManager.DestroyAll();
             _lightingService.DestroyAll();
             _worldObjectService.DestroyAll();

@@ -1213,6 +1213,14 @@ public class SettingsWindow : Window
         if(ImGui.Button("Clean up now###cleanup_now"))
             _ = global::Brio.Game.Core.CleanupService.Instance?.RunAsync(full: global::Brio.MCDF.Game.Services.MCDFService.Instance?.IsApplyingMCDF != true);
 
+        bool inFront = _configurationService.Configuration.Interface.SpawnInFrontOfCamera;
+        if(ImGui.Checkbox("Spawn in front of the camera", ref inFront))
+        {
+            _configurationService.Configuration.Interface.SpawnInFrontOfCamera = inFront;
+            _configurationService.ApplyChange();
+        }
+        ImBrio.AttachToolTip("New actors, clones and Nearby Player copies appear about 3 m in front of the camera,\non the floor and facing it. Off: they appear where the person they're copied from is standing.");
+
         bool nearbyMcdf = _configurationService.Configuration.Interface.SaveNearbyPlayerMcdfs;
         if(ImGui.Checkbox("Save an MCDF of Nearby Player copies", ref nearbyMcdf))
         {

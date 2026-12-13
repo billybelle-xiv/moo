@@ -27,6 +27,7 @@ public class InterfaceConfiguration
     public int PosingQualitySavedScale { get; set; } = 0;    // your own 3D resolution while BillyBrio has it lowered (0 = not changed)
     public int PosingQualitySavedDynamic { get; set; } = -1; // your own dynamic resolution while a screenshot runs (-1 = not changed)
     public bool CleanUpAfterGPose { get; set; } = true; // tidy leftovers and free memory after GPose / destroying actors
+    public bool SpawnInFrontOfCamera { get; set; } = true; // new actors and copies appear in front of the camera, facing it
     public bool SaveNearbyPlayerMcdfs { get; set; } = true; // Nearby Player copies: keep an MCDF so scenes can bring them back
 
     // BillyBrio: face sliders saved from a character's current expression ("Save face as slider")
