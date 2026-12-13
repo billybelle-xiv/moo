@@ -91,7 +91,13 @@ public static class CameraEditor
         if(ImGui.SliderFloat("Strength###face_strength", ref strength, 10f, 100f, "%.0f%%"))
             service.Strength = strength / 100f;
         if(ImGui.IsItemHovered())
-            ImGui.SetTooltip("How far they turn toward the camera. Lower looks more natural.\nIt's worked out once when you click: afterwards you can tweak the head\nand eyes freely, and moving the camera won't drag the face along.\nClick Face this camera again to re-aim.");
+            ImGui.SetTooltip("How far they turn toward the camera. Lower looks more natural.");
+
+        bool follow = service.Follow;
+        if(ImGui.Checkbox("Keep following###face_follow", ref follow))
+            service.Follow = follow;
+        if(ImGui.IsItemHovered())
+            ImGui.SetTooltip("On: like the game's Face Camera, they smoothly keep looking at the camera (or the actor)\nas it moves. Off: they turn once, then hold still, so you can tweak the head and eyes freely.");
 
         ImGui.Separator();
         ImGui.Spacing();
@@ -107,6 +113,25 @@ public static class CameraEditor
             service.StopFacing();
             ImGui.CloseCurrentPopup();
         }
+
+        // Look at another actor instead (couples, groups talking to each other).
+        ImGui.Spacing();
+        ImGui.TextDisabled("Or look at an actor:");
+        ImGui.Separator();
+        bool anyTarget = false;
+        foreach(var (actor, _) in service.GetActors())
+        {
+            anyTarget = true;
+            if(ImGui.Button($"{actor.FriendlyName}###look_at_{actor.GameObject.GameObjectId}"))
+            {
+                service.FaceActor(actor);
+                ImGui.CloseCurrentPopup();
+            }
+            if(ImGui.IsItemHovered())
+                ImGui.SetTooltip($"The ticked actors turn to look at {actor.FriendlyName}'s face\n(using the same parts and strength as above).");
+        }
+        if(!anyTarget)
+            ImGui.TextDisabled("No characters yet.");
     }
 
     private static void DrawPartCheckbox(global::Brio.Game.Actor.FaceCameraService service, string label, global::Brio.Game.Posing.FaceCameraParts part)

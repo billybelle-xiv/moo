@@ -284,7 +284,7 @@ public class PosingOverlayToolbarWindow : Window
             if(ImGui.Button($"{(grab ? "Grab tool: ON" : "Grab tool")}###billybrio_grab", new Vector2(button4XSize * 4 + ImGui.GetStyle().ItemSpacing.X * 3, 0)))
                 _posingService.GrabMode = !grab;
         }
-        ImBrio.AttachToolTip("Grab tool: click an actor, prop or light's circle (or a selected actor's body) and drag it around.\nDrag: slide along the ground  |  Hold Shift: up/down\nMouse wheel while dragging: turn (Ctrl: fine)  |  Right-click or Esc: cancel\nBones still use the normal gizmo.");
+        ImBrio.AttachToolTip("Grab tool: click an actor, prop or light's circle (or a selected actor's body) and drag it around.\nDrag: slide along the ground  |  Hold Shift: up/down\nMouse wheel while dragging: turn (Ctrl: fine)  |  Alt while dragging props: drop a copy  |  Right-click or Esc: cancel\nBones still use the normal gizmo.");
 
         // Snap to ground: the selected things drop onto the floor under them.
         float halfWidth = (button4XSize * 4 + ImGui.GetStyle().ItemSpacing.X * 3 - ImGui.GetStyle().ItemSpacing.X) / 2f;

@@ -76,6 +76,21 @@ guide:
       - "Drag any edge or corner of the main window to resize it."
       
 changelog:
+  - version: "1.0.29"
+    date: "December 12th 2026"
+    tagline: "Clean starts and smooth scrubbing"
+    items:
+      - "Fixed: scrubbing to the very end of an animation made the character flash between a T-pose and the idle stance. The scrubber now stops one frame before the end."
+      - "GPose now starts with your character in its idle stance instead of carrying over the emote or animation you were doing (setting: 'Start GPose in your idle stance', on by default; mounts and instruments are left alone)."
+      - "Animation Control: an Idle row (at the top) with every /cpose stance. Pick the kind (standing, weapon drawn, sitting in a chair or on the ground, sleeping) and click a number to switch the actor to that stance."
+      - "BillyDrop color swatches: the + button saves the current color; click a swatch to use it, right-click to remove it (in the BillyDrop panel and the color square's popup)."
+      - "BillyDrop gradient: blend from your color into a second one, as a straight fade (any angle) or a circle/spotlight (center, size). Midpoint, softness and balance sliders, a swap button and a reset. Normal screenshots include it; transparent ones aren't affected."
+      - "Look at an actor: in the Face this camera popup, pick an actor and the ticked actors turn their head and eyes to look at their face (great for couples and groups)."
+      - "Grab tool: tap Alt while dragging props to drop a copy right there and keep going (stamp a row of candles in one drag)."
+      - "Save power when nothing moves (on by default): in GPose, when the camera is still and you're not touching the mouse or keyboard, the game draws fewer frames (30 by default) so your PC runs cooler. Full speed the moment you move anything; never during screenshots. In Settings."
+      - "Glamourer designs in the Apply Design dropdown are organized in your Glamourer folders (searching shows a flat list with each design's folder)."
+      - "Face this camera / Look at an actor rebuilt to feel like the game's own: it eases in smoothly (eyes first, then head, then body), keeps following the camera or the other actor as they move ('Keep following', on by default), turns heads left/right and up/down without the odd sideways tilt (with smaller up/down limits), and eases back when you stop instead of snapping."
+
   - version: "1.0.28"
     date: "December 12th 2026"
     tagline: "A pause that really pauses"

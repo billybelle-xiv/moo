@@ -16,6 +16,7 @@ public class InterfaceConfiguration
     public bool ShrinkBigTransparentPngs { get; set; } = true; // > 4K wide: save at half size (supersampled)
     public int ScreenshotMode { get; set; } = 0;                 // 0 = transparent background, 1 = normal screenshot
     public bool SupersampleTransparentPngs { get; set; } = true;
+    public bool StartGPoseIdle { get; set; } = true; // GPose starts with your character in its idle stance, not mid-emote
     public bool TransparentAutoCrop { get; set; } = true; // trim the empty space around the character in transparent PNGs
     public bool TransparentMatchHair { get; set; } = true; // center the backdrop colors on the brightness of your hair/edges
     public bool TransparentAllColors { get; set; } = true; // always all 12 colors (least speckle); off = stop early when clean // render at 2x the PNG size, then shrink
@@ -35,6 +36,13 @@ public class InterfaceConfiguration
     public System.Collections.Generic.List<string> FavoriteEmotes { get; set; } = [];
     public System.Collections.Generic.List<string> RecentEmotes { get; set; } = [];
     public bool EmoteOnAllSelected { get; set; } = false;
+
+    // BillyDrop: saved backdrop colors ("#RRGGBB").
+    public System.Collections.Generic.List<string> BillyDropSwatches { get; set; } = [];
+
+    // Still camera: draw fewer frames while nothing moves (full speed the moment you touch anything).
+    public bool IdleFrameCap { get; set; } = true;
+    public int IdleFrameCapFps { get; set; } = 30;
 
     // BillyBrio: hide people and things out in the world while in GPose
     public bool HideOverworldInGPose { get; set; } = false;

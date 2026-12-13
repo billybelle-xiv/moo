@@ -29,6 +29,12 @@ public class FaceCameraService : IDisposable
     private readonly HashSet<ulong> _excluded = [];
     private bool _busy;
 
+    /// <summary>
+    /// Keep following the camera (or the other actor) smoothly as it moves, like the game's own
+    /// Face Camera. Off: aim once and hold (then the head can be tweaked freely).
+    /// </summary>
+    public bool Follow { get; set; } = true;
+
     /// <summary>Which body parts turn to the camera (eyes and head by default).</summary>
     public FaceCameraParts Parts { get; set; } = FaceCameraParts.Default;
 
@@ -90,7 +96,7 @@ public class FaceCameraService : IDisposable
 
         if(_cameraManager.TryGetCameraPosition(camera) is Vector3 position)
         {
-            FaceAt(position);
+            FaceAt(position, provider: () => _cameraManager.TryGetCameraPosition(camera));
             return;
         }
 
@@ -128,12 +134,49 @@ public class FaceCameraService : IDisposable
         }
     }
 
-    private void FaceAt(Vector3 position)
+    /// <summary>
+    /// Ticked actors look at another actor's head (couple and group shots).
+    /// The one being looked at is left as is.
+    /// </summary>
+    public unsafe void FaceActor(ActorEntity target)
+    {
+        if(_busy || !_gPoseService.IsGPosing || Parts == FaceCameraParts.None)
+            return;
+        if(HeadOf(target) is not Vector3 at)
+            return;
+
+        // Follows them if they move (their head bobbing in an animation, or you dragging them).
+        FaceAt(at, except: target, provider: () => HeadOf(target));
+    }
+
+    /// <summary>Roughly where an actor's eyes are: the head bone, a little up.</summary>
+    private static unsafe Vector3? HeadOf(ActorEntity actor)
+    {
+        if(!actor.TryGetCapability<SkeletonPosingCapability>(out var posing) || posing.CharacterSkeleton is not { IsValid: true } skeleton)
+            return null;
+        var charaBase = skeleton.CharacterBase;
+        if(charaBase == null)
+            return null;
+
+        var model = new global::Brio.Core.Transform
+        {
+            Position = (Vector3)charaBase->CharacterBase.DrawObject.Object.Position,
+            Rotation = (Quaternion)charaBase->CharacterBase.DrawObject.Object.Rotation,
+            Scale = (Vector3)charaBase->CharacterBase.DrawObject.Object.Scale * charaBase->ScaleFactor,
+        }.ToMatrix();
+
+        var head = skeleton.GetFirstVisibleBone("j_kao");
+        return head is null
+            ? (Vector3)charaBase->CharacterBase.DrawObject.Object.Position + new Vector3(0, 1.6f, 0)
+            : Vector3.Transform(head.LastTransform.Position, model) + new Vector3(0, 0.06f, 0);
+    }
+
+    private void FaceAt(Vector3 position, ActorEntity? except = null, Func<Vector3?>? provider = null)
     {
         int count = 0;
         foreach(var (actor, face) in GetActors())
         {
-            if(!IsIncluded(actor))
+            if(!IsIncluded(actor) || actor == except)
                 continue;
 
             if(!actor.TryGetCapability<SkeletonPosingCapability>(out var posing) || posing.CharacterSkeleton is null)
@@ -142,7 +185,7 @@ public class FaceCameraService : IDisposable
             // Brio's own Face Control look-at would fight this, so switch it off.
             face.StopFacingCamera();
 
-            FaceCameraAim.Set(posing.CharacterSkeleton, position, Parts, Strength);
+            FaceCameraAim.Set(posing.CharacterSkeleton, position, Parts, Strength, follow: Follow && provider is not null, target: provider);
             count++;
         }
 

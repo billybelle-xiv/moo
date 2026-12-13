@@ -44,10 +44,163 @@ public class BillydropWidget(BillydropCapability capability) : Widget<BillydropC
         bool hideCreatures = s.HideCreatures;
         if(ImGui.Checkbox("Hide people, NPCs, mobs and minions###billydrop_quick_creatures", ref hideCreatures))
             s.HideCreatures = hideCreatures;
+        DrawSwatches(s, "quick");
         ImGui.TextDisabled("All settings: click BillyDrop in the list.");
     }
 
     private static float _lastHue;
+
+    // ---------- Saved colors ----------
+
+    private static string ToHex(Vector3 c) =>
+        $"#{(int)MathF.Round(Math.Clamp(c.X, 0f, 1f) * 255):X2}{(int)MathF.Round(Math.Clamp(c.Y, 0f, 1f) * 255):X2}{(int)MathF.Round(Math.Clamp(c.Z, 0f, 1f) * 255):X2}";
+
+    private static bool TryFromHex(string hex, out Vector3 c)
+    {
+        c = default;
+        hex = hex.TrimStart('#');
+        if(hex.Length != 6 || !int.TryParse(hex, System.Globalization.NumberStyles.HexNumber, null, out int v))
+            return false;
+        c = new Vector3(((v >> 16) & 255) / 255f, ((v >> 8) & 255) / 255f, (v & 255) / 255f);
+        return true;
+    }
+
+    /// <summary>Saved backdrop colors: click to use, + to save the current one, right-click to remove.</summary>
+    private static void DrawSwatches(FlatBackgroundSettings s, string id)
+    {
+        var cfg = global::Brio.Config.ConfigurationService.Instance;
+        if(cfg is null)
+            return;
+        var list = cfg.Configuration.Interface.BillyDropSwatches;
+        float size = ImGui.GetFrameHeight();
+        float right = ImGui.GetContentRegionAvail().X;
+        float used = 0;
+        string? remove = null;
+
+        for(int i = 0; i < list.Count; i++)
+        {
+            if(!TryFromHex(list[i], out var c))
+                continue;
+            if(used > 0 && used + size + 4 < right)
+                ImGui.SameLine(0, 4);
+            else if(used > 0)
+                used = 0;
+            if(ImGui.ColorButton($"{list[i]}###swatch_{id}_{i}", new Vector4(c, 1f), ImGuiColorEditFlags.NoTooltip, new Vector2(size)))
+            {
+                s.Color = c;
+                s.Enabled = true;
+            }
+            if(ImGui.IsItemHovered())
+                ImGui.SetTooltip($"{list[i]}\nClick: use this color.  Right-click: remove it.");
+            if(ImGui.IsItemClicked(ImGuiMouseButton.Right))
+                remove = list[i];
+            used += size + 4;
+        }
+
+        if(used > 0 && used + size + 4 < right)
+            ImGui.SameLine(0, 4);
+        if(ImGui.Button($"+###swatch_add_{id}", new Vector2(size)))
+        {
+            var hex = ToHex(s.Color);
+            if(!list.Contains(hex))
+            {
+                list.Add(hex);
+                cfg.ApplyChange();
+            }
+        }
+        if(ImGui.IsItemHovered())
+            ImGui.SetTooltip("Save the current color as a swatch.");
+
+        if(remove != null)
+        {
+            list.Remove(remove);
+            cfg.ApplyChange();
+        }
+    }
+
+    // ---------- Gradient ----------
+
+    private static void DrawGradientControls(FlatBackgroundSettings s)
+    {
+        bool on = s.GradientEnabled;
+        if(ImGui.Checkbox("Gradient###flatbg_grad_on", ref on))
+            s.GradientEnabled = on;
+        ImBrio.AttachToolTip("Blends from the color above into a second color, for a studio backdrop look.\nTransparent screenshots ignore it (they have no background); normal screenshots include it.");
+        if(!s.GradientEnabled)
+            return;
+
+        ImGui.Indent();
+
+        var c2 = s.GradientColor;
+        ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - 90);
+        if(ImGui.ColorEdit3("Second color###flatbg_grad_color", ref c2))
+            s.GradientColor = c2;
+        ImGui.SameLine();
+        if(ImGui.SmallButton("Swap###flatbg_grad_swap"))
+        {
+            var first = s.Color;
+            s.Color = s.GradientColor;
+            s.GradientColor = first;
+        }
+        ImBrio.AttachToolTip("Swap the two colors.");
+
+        int type = s.GradientRadial ? 1 : 0;
+        if(ImGui.RadioButton("Straight###flatbg_grad_linear", ref type, 0))
+            s.GradientRadial = false;
+        ImGui.SameLine();
+        if(ImGui.RadioButton("Circle (spotlight)###flatbg_grad_radial", ref type, 1))
+            s.GradientRadial = true;
+
+        if(!s.GradientRadial)
+        {
+            float angle = s.GradientAngle;
+            ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - 90);
+            if(ImGui.SliderFloat("Angle###flatbg_grad_angle", ref angle, -180f, 180f, "%.0f°"))
+                s.GradientAngle = angle;
+            ImBrio.AttachToolTip("0° = first color at the top, second at the bottom. 90° = left to right.");
+        }
+        else
+        {
+            float cx = s.GradientCenterX, cy = s.GradientCenterY;
+            ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - 90);
+            if(ImGui.SliderFloat("Center left/right###flatbg_grad_cx", ref cx, 0f, 1f, "%.2f"))
+                s.GradientCenterX = cx;
+            ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - 90);
+            if(ImGui.SliderFloat("Center up/down###flatbg_grad_cy", ref cy, 0f, 1f, "%.2f"))
+                s.GradientCenterY = cy;
+            float size = s.GradientSize;
+            ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - 90);
+            if(ImGui.SliderFloat("Size###flatbg_grad_size", ref size, 0.05f, 2f, "%.2f"))
+                s.GradientSize = size;
+            ImBrio.AttachToolTip("How far the first color reaches from the center (1 = the screen's height).");
+        }
+
+        float mid = s.GradientMidpoint;
+        ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - 90);
+        if(ImGui.SliderFloat("Midpoint###flatbg_grad_mid", ref mid, 0f, 1f, "%.2f"))
+            s.GradientMidpoint = mid;
+        ImBrio.AttachToolTip("Where the two colors meet half-way.");
+
+        float soft = s.GradientSoftness;
+        ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - 90);
+        if(ImGui.SliderFloat("Softness###flatbg_grad_soft", ref soft, 0.01f, 2f, "%.2f"))
+            s.GradientSoftness = soft;
+        ImBrio.AttachToolTip("How wide the blend is. Low = a crisp line between the colors, high = a long, gentle fade.");
+
+        float curve = s.GradientCurve;
+        ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - 90);
+        if(ImGui.SliderFloat("Balance###flatbg_grad_curve", ref curve, 0.2f, 4f, "%.2f", ImGuiSliderFlags.Logarithmic))
+            s.GradientCurve = curve;
+        ImBrio.AttachToolTip("Above 1: the first color holds on longer. Below 1: the second color takes over sooner.");
+
+        if(ImGui.SmallButton("Reset gradient###flatbg_grad_reset"))
+        {
+            s.GradientAngle = 0f; s.GradientMidpoint = 0.5f; s.GradientSoftness = 1f;
+            s.GradientCenterX = 0.5f; s.GradientCenterY = 0.45f; s.GradientSize = 0.75f; s.GradientCurve = 1f;
+        }
+
+        ImGui.Unindent();
+    }
 
 
     private static void DrawExactColorControls(FlatBackgroundSettings s)
@@ -190,7 +343,12 @@ public class BillydropWidget(BillydropCapability capability) : Widget<BillydropC
         if(hslChanged)
             s.Color = HslToRgb(hue, saturation, lightness);
 
+        DrawSwatches(s, "main");
+
         DrawExactColorControls(s);
+
+        if(s.ExactColor)
+            DrawGradientControls(s);
 
         // Only for the soft gradient look (solid color off).
         if(!s.ExactColor)

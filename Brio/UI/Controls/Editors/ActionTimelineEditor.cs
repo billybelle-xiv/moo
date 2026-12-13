@@ -88,6 +88,7 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
 
         ImBrio.SeparatorText("Current Animation");
 
+        DrawIdlePoses(); // most used: first
         DrawEmotePicker();
         DrawBaseOverride();
         DrawBlend();
@@ -403,6 +404,80 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
             }
         }
         ImGui.TextDisabled("Star an emote to keep it at the top. Stop: the Stop button next to Base.");
+    }
+
+    // ---------- BillyBrio: /cpose idle stances ----------
+
+    private static int s_poseKind;
+    private static readonly (string Name, FFXIVClientStructs.FFXIV.Client.Game.Control.EmoteController.PoseType Type)[] PoseKinds =
+    [
+        ("Standing", FFXIVClientStructs.FFXIV.Client.Game.Control.EmoteController.PoseType.Idle),
+        ("Weapon drawn", FFXIVClientStructs.FFXIV.Client.Game.Control.EmoteController.PoseType.WeaponDrawn),
+        ("Sitting (chair)", FFXIVClientStructs.FFXIV.Client.Game.Control.EmoteController.PoseType.Sit),
+        ("Sitting (ground)", FFXIVClientStructs.FFXIV.Client.Game.Control.EmoteController.PoseType.GroundSit),
+        ("Sleeping", FFXIVClientStructs.FFXIV.Client.Game.Control.EmoteController.PoseType.Doze),
+    ];
+
+    private unsafe void DrawIdlePoses()
+    {
+        var chara = _capability.Character.Native();
+        if(chara == null)
+            return;
+
+        ImGui.SetNextItemWidth(130 * ImGuiHelpers.GlobalScale);
+        using(var combo = ImRaii.Combo("###idle_pose_kind", PoseKinds[s_poseKind].Name))
+        {
+            if(combo.Success)
+            {
+                for(int i = 0; i < PoseKinds.Length; i++)
+                    if(ImGui.Selectable(PoseKinds[i].Name, i == s_poseKind))
+                        s_poseKind = i;
+            }
+        }
+        if(ImGui.IsItemHovered())
+            ImGui.SetTooltip("Which kind of idle stance (like /cpose).\nStanding works anywhere; the sitting and sleeping ones need the actor to be sitting / lying down first.");
+
+        var kind = PoseKinds[s_poseKind].Type;
+        int count;
+        try { count = FFXIVClientStructs.FFXIV.Client.Game.Control.EmoteController.GetAvailablePoses(kind) + 1; }
+        catch { count = 1; }
+        count = Math.Clamp(count, 1, 12);
+
+        bool current = chara->EmoteController.CurrentPoseType == kind;
+        for(int i = 0; i < count; i++)
+        {
+            ImGui.SameLine(0, 3);
+            bool active = current && chara->EmoteController.CPoseState == i;
+            using(ImRaii.PushColor(ImGuiCol.Button, ImGui.GetStyle().Colors[(int)ImGuiCol.ButtonActive], active))
+            {
+                if(ImGui.Button($"{i + 1}###idle_pose_{i}", new Vector2(ImGui.GetTextLineHeight() * 1.5f, 0)))
+                    SetIdlePose(kind, (byte)i);
+            }
+            if(ImGui.IsItemHovered())
+                ImGui.SetTooltip($"{PoseKinds[s_poseKind].Name} stance {i + 1}");
+        }
+        ImGui.SameLine();
+        ImGui.SetCursorPosX(LabelStart);
+        ImGui.Text("Idle");
+    }
+
+    private unsafe void SetIdlePose(FFXIVClientStructs.FFXIV.Client.Game.Control.EmoteController.PoseType kind, byte index)
+    {
+        try
+        {
+            // An emote playing on top would hide the stance: stop it, and unpause.
+            if(kind == FFXIVClientStructs.FFXIV.Client.Game.Control.EmoteController.PoseType.Idle && _capability.HasBaseOverride)
+                _capability.ResetBaseOverride();
+            if(_capability.SpeedMultiplier == 0f || _capability.IsPaused)
+                _capability.ResetOverallSpeedOverride();
+
+            var chara = _capability.Character.Native();
+            chara->EmoteController.SetPose((int)kind, index);
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Warning(ex, "[BillyBrio] Couldn't change the idle stance.");
+        }
     }
 
     private void DrawEmoteRow(EmoteChoice e, EmoteChoice? playing, float icon, string section)

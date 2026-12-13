@@ -102,13 +102,28 @@ public class ActionTimelineCapability : ActorCharacterCapability
         return list;
     }
 
+    /// <summary>
+    /// A time the game will still show: at the very last instant (or past it) it treats the
+    /// animation as finished and lets go of it for a frame (T-pose flashing). Stay one frame before.
+    /// </summary>
+    private static unsafe float SafeTime(FFXIVClientStructs.Havok.Animation.Playback.Control.Default.hkaDefaultAnimationControl* control, float time)
+    {
+        var binding = control->hkaAnimationControl.Binding.ptr;
+        if(binding == null || binding->Animation.ptr == null)
+            return time;
+        float duration = binding->Animation.ptr->Duration;
+        if(duration <= 0f)
+            return 0f;
+        return Math.Clamp(time, 0f, Math.Max(0f, duration - 1f / 30f));
+    }
+
     private unsafe void HoldAnimations()
     {
         _held.Clear();
         foreach(var ptr in GetAnimationControls())
         {
             var control = (FFXIVClientStructs.Havok.Animation.Playback.Control.Default.hkaDefaultAnimationControl*)ptr;
-            _held[ptr] = (control->hkaAnimationControl.LocalTime, control->PlaybackSpeed);
+            _held[ptr] = (SafeTime(control, control->hkaAnimationControl.LocalTime), control->PlaybackSpeed);
         }
         _holding = true;
         if(!_holdHooked)
@@ -167,9 +182,10 @@ public class ActionTimelineCapability : ActorCharacterCapability
                 same = (nint)control->hkaAnimationControl.Binding.ptr->Animation.ptr == anim;
             if(!same)
                 continue;
-            control->hkaAnimationControl.LocalTime = time;
+            float safe = SafeTime(control, time);
+            control->hkaAnimationControl.LocalTime = safe;
             float speed = _held.TryGetValue(ptr, out var h) ? h.Speed : control->PlaybackSpeed;
-            _held[ptr] = (time, speed);
+            _held[ptr] = (safe, speed);
         }
     }
 
@@ -190,7 +206,7 @@ public class ActionTimelineCapability : ActorCharacterCapability
                 if(!_held.TryGetValue(ptr, out var held))
                 {
                     // A part that started playing while paused: freeze it where it is too.
-                    held = (control->hkaAnimationControl.LocalTime, control->PlaybackSpeed);
+                    held = (SafeTime(control, control->hkaAnimationControl.LocalTime), control->PlaybackSpeed);
                     _held[ptr] = held;
                 }
                 control->PlaybackSpeed = 0f;
