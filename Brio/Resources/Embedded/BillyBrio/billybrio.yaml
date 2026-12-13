@@ -101,6 +101,12 @@ guide:
       - "This guide is always here in the Guide tab of the What's New window."
 
 changelog:
+  - version: "1.0.36"
+    date: "December 13th 2026"
+    tagline: "Cleared means cleared"
+    items:
+      - "Clear scene: the other plugins' actors it hides now stay fully gone: their weapons, emote props and effects are hidden too (they came back after a moment before), and they're left off the actor list and the posing overlay."
+
   - version: "1.0.35"
     date: "December 12th 2026"
     tagline: "No more endless loading"
