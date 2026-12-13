@@ -228,37 +228,46 @@ public class ActorSpawnService : MediatorSubscriberBase
 
     public void ClearAll()
     {
-        int skipped = 0;
+        if(AnyGPoseActorStillLoading(out var loadingName))
+        {
+            Brio.Log.Info($"[Clear] Skipped destroying all: {loadingName} is still loading.");
+            Brio.PopToast($"{loadingName} is still loading. Give it a moment, then try again.", "Brio", Dalamud.Interface.ImGuiNotification.NotificationType.Warning);
+            return;
+        }
+
         for(int i = ActorTableHelpers.GPoseStart; i <= ActorTableHelpers.GPoseEnd; i++)
         {
             var obj = _objectTable[i];
             if(obj == null)
                 continue;
 
-            if(!IsBrioMade(obj))
-            {
-                skipped++;
-                continue;
-            }
             DestroyObject(obj);
         }
-        if(skipped > 0)
-            Brio.Log.Info($"[Clear] Left {skipped} GPose actor(s) the game made alone (removing those can freeze GPose).");
     }
 
     /// <summary>
-    /// BillyBrio: an actor BillyBrio spawned (this session, or named like one: "Brio One"...).
-    /// The game makes GPose actors of its own (you, and sometimes party members / others);
-    /// deleting those out from under it can leave GPose stuck on a black screen.
+    /// BillyBrio: true while any GPose actor's model is still being loaded (deleting one
+    /// mid-load can leave GPose on an endless loading screen).
     /// </summary>
-    public bool IsBrioMade(IGameObject obj)
+    public unsafe bool AnyGPoseActorStillLoading(out string name)
     {
-        if(obj is null)
-            return false;
-        if(_createdIndexes.ContainsKey(obj.ObjectIndex))
-            return true;
-        var name = obj.Name.TextValue;
-        return name.StartsWith("Brio ", StringComparison.Ordinal);
+        name = "";
+        for(int i = ActorTableHelpers.GPoseStart; i <= ActorTableHelpers.GPoseEnd; i++)
+        {
+            var obj = _objectTable[i];
+            if(obj == null || !obj.IsValid())
+                continue;
+            var native = obj.Native();
+            if(!native->IsCharacter())
+                continue;
+            // (Not RenderFlags: an actor you hid with the eye button has them set too.)
+            if(native->DrawObject == null || !native->IsReadyToDraw())
+            {
+                name = obj.Name.TextValue.Length > 0 ? obj.Name.TextValue : "An actor";
+                return true;
+            }
+        }
+        return false;
     }
 
     public bool DestroyObject(int objectIndex)
