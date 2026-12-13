@@ -48,7 +48,19 @@ public class FaceCameraService : IDisposable
     private bool _follow = true;
 
     /// <summary>Which body parts turn to the camera (eyes and head by default).</summary>
-    public FaceCameraParts Parts { get; set; } = FaceCameraParts.Default;
+    public FaceCameraParts Parts
+    {
+        get => _parts;
+        set
+        {
+            if(_parts == value)
+                return;
+            _parts = value;
+            if(value != FaceCameraParts.None)
+                FaceCameraAim.SetParts(value);
+        }
+    }
+    private FaceCameraParts _parts = FaceCameraParts.Default;
 
     /// <summary>How far they turn toward the camera (0..1). Lower = subtler, more natural.</summary>
     public float Strength { get; set; } = 0.7f;

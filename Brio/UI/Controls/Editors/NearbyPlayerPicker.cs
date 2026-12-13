@@ -98,6 +98,12 @@ public static class NearbyPlayerPicker
                                 {
                                     // Ktisis-style: tell Penumbra this copy belongs to that player, so it
                                     // wears their current mods live (works for synced players too).
+                                    // First, dress the copy the way they look on screen right now. Sync
+                                    // plugins dress people through Glamourer, which only changes the drawn
+                                    // model, so the copy would otherwise wear their plain in-game gear.
+                                    try { await CopyVisibleLookAsync(source, copy).ConfigureAwait(false); }
+                                    catch(Exception ex) { Brio.Log.Warning(ex, "[Nearby] Couldn't copy how they look on screen."); }
+
                                     bool linked = false;
                                     try { linked = await mcdf.LinkCopyToPlayerAsync(source, copy).ConfigureAwait(false); }
                                     catch(Exception ex) { Brio.Log.Warning(ex, "[Nearby] Couldn't link the copy to its player."); }
@@ -132,6 +138,64 @@ public static class NearbyPlayerPicker
         }
 
         return spawned;
+    }
+
+    // ---------- Copying how they look on screen ----------
+
+    /// <summary>
+    /// Copies the face/body settings and gear that are actually drawn for <paramref name="source"/>
+    /// (what you see, after Glamourer) onto the copy. Only the model numbers you can already see:
+    /// nothing is read from sync plugins and nothing is saved. Waits up to 3 s for them to be drawn.
+    /// </summary>
+    private static async Task CopyVisibleLookAsync(IPlayerCharacter source, Dalamud.Game.ClientState.Objects.Types.ICharacter copy)
+    {
+        if(!Brio.TryGetService<IFramework>(out var framework))
+            return;
+
+        for(int attempt = 0; attempt < 30; attempt++)
+        {
+            bool done = await framework.RunOnFrameworkThread(() => TryCopyVisibleLook(source, copy)).ConfigureAwait(false);
+            if(done)
+                return;
+            await Task.Delay(100).ConfigureAwait(false);
+        }
+        Brio.Log.Info($"[Nearby] {source.Name.TextValue} wasn't drawn in time; the copy keeps their in-game gear.");
+    }
+
+    private static unsafe bool TryCopyVisibleLook(IPlayerCharacter source, Dalamud.Game.ClientState.Objects.Types.ICharacter copy)
+    {
+        if(source.Address == 0 || copy.Address == 0)
+            return true; // gone: nothing to do
+
+        var src = (FFXIVClientStructs.FFXIV.Client.Game.Character.Character*)source.Address;
+        var dst = (FFXIVClientStructs.FFXIV.Client.Game.Character.Character*)copy.Address;
+        var drawObject = src->GameObject.DrawObject;
+        if(drawObject == null)
+            return false;
+        var charaBase = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.CharacterBase*)drawObject;
+        if(charaBase->GetModelType() != FFXIVClientStructs.FFXIV.Client.Graphics.Scene.CharacterBase.ModelType.Human)
+            return true; // not a regular character model: the normal copy is all there is
+        var human = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.Human*)charaBase;
+
+        int changed = 0;
+        dst->DrawData.CustomizeData = human->Customize;
+        for(int i = 0; i < 10; i++)
+        {
+            var seen = human->EquipmentModels[i];
+            ref var mine = ref dst->DrawData.EquipmentModelIds[i];
+            if(mine.Value != seen.Value)
+            {
+                mine = seen;
+                changed++;
+            }
+        }
+        if(dst->DrawData.GlassesIds[0] != human->Glasses0.Id)
+        {
+            dst->DrawData.GlassesIds[0] = human->Glasses0.Id;
+            changed++;
+        }
+        Brio.Log.Info($"[Nearby] Copied how {source.Name.TextValue} looks on screen ({changed} gear pieces different from their in-game gear).");
+        return true;
     }
 
     // ---------- Keeping an MCDF of each copy ----------

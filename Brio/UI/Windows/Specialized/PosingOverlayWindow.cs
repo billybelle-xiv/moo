@@ -351,6 +351,11 @@ public unsafe class PosingOverlayWindow : MediatorWindow
             if(clickable.Kind == OverlayItem.OverlayItemKind.Bone && uiState.MultiEntitySelected)
                 continue;
 
+            // Grab tool on: bones can't be clicked (they cover the whole body, so clicking the
+            // body would pick a bone instead of grabbing the actor).
+            if(clickable.Kind == OverlayItem.OverlayItemKind.Bone && _posingService.GrabMode)
+                continue;
+
             var start = clickable.ScreenPosition - new Vector2(clickable.Size);
             var end = clickable.ScreenPosition + new Vector2(clickable.Size);
 
@@ -756,6 +761,12 @@ public unsafe class PosingOverlayWindow : MediatorWindow
 
     private void HandleGrab(OverlayUIState uiState)
     {
+        try { HandleGrabInner(uiState); }
+        finally { global::Brio.Game.Camera.VirtualCameraManager.HoldFreeCamMovement = _grabbing; }
+    }
+
+    private void HandleGrabInner(OverlayUIState uiState)
+    {
         if(!_posingService.GrabMode)
         {
             if(_grabbing)
@@ -782,7 +793,20 @@ public unsafe class PosingOverlayWindow : MediatorWindow
             }
             // ...or anywhere on a selected actor's body (the circle at their feet is easy to miss).
             if(grabbed == null && _clickedIndices.Count == 0 && !uiState.AnyWindowHovered && !uiState.PopupOpen)
+            {
                 grabbed = SelectedUnderMouse(out grabbedName);
+                // Not selected yet: any actor whose body is under the mouse (selecting it).
+                if(grabbed == null)
+                {
+                    var hit = ActorUnderMouse();
+                    if(hit is not null)
+                    {
+                        hit.OnClick?.Invoke(hit, false);
+                        grabbed = hit.Transformable;
+                        grabbedName = hit.DisplayName;
+                    }
+                }
+            }
             if(grabbed == null)
                 return;
 
@@ -922,6 +946,38 @@ public unsafe class PosingOverlayWindow : MediatorWindow
             }
         }
         return null;
+    }
+
+    /// <summary>The closest unfrozen actor (from the overlay's actor circles) whose body is under the mouse.</summary>
+    private OverlayItem? ActorUnderMouse()
+    {
+        var camera = _cameraService.GetCurrentCamera();
+        if(camera == null)
+            return null;
+        var mouse = MouseOnScreen();
+        OverlayItem? best = null;
+        float bestDist = float.MaxValue;
+        foreach(var item in _clickables)
+        {
+            if(item.Kind != OverlayItem.OverlayItemKind.Transformable || item.Transformable is not ActorEntity actor || actor.IsTransformFrozen)
+                continue;
+            var pos = actor.Transform.Position;
+            if(!camera->WorldToScreen(pos, out var feet) || !camera->WorldToScreen(pos + new Vector3(0, 1.7f, 0), out var head))
+                continue;
+            float pad = 30f * ImGuiHelpers.GlobalScale;
+            var min = Vector2.Min(feet, head) - new Vector2(pad);
+            var max = Vector2.Max(feet, head) + new Vector2(pad);
+            if(mouse.X < min.X || mouse.X > max.X || mouse.Y < min.Y || mouse.Y > max.Y)
+                continue;
+            // Several overlapping: the one nearest the camera wins.
+            float dist = Vector3.Distance(pos, camera->Position);
+            if(dist < bestDist)
+            {
+                bestDist = dist;
+                best = item;
+            }
+        }
+        return best;
     }
 
     /// <summary>The mouse, in the same screen space as the overlay's circles.</summary>

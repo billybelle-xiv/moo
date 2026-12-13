@@ -101,6 +101,17 @@ guide:
       - "This guide is always here in the Guide tab of the What's New window."
 
 changelog:
+  - version: "1.0.32"
+    date: "December 12th 2026"
+    tagline: "Grab them anywhere"
+    items:
+      - "Grab tool: grab actors by clicking anywhere on their body, not just the circle at their feet (works on actors that aren't selected yet too; the closest one wins). Bones can't be clicked while the Grab tool is on."
+      - "Face camera: Chest and Waist now turn noticeably (they only turned a few degrees before), and ticking or unticking parts applies right away while they're already facing."
+      - "Gradient outline, take two: your character's edge pixels are now compared with your character's own color just inside the edge, so only the backdrop part of them is swapped for the gradient."
+      - "Grab tool: the free camera holds still while you drag, so Shift (also the free cam's down key) only lifts what you're holding."
+      - "Nearby players: copies now wear what the player looks like on screen (their synced outfit, face and body settings), not their plain in-game gear, together with their live mods."
+      - "Fixed: some leftover weapons, tools and emote props (a spear on the ground, a crafting tool, a quill and book) stayed visible with hiding on. A prop now only counts as held by your actors if it's right next to them."
+
   - version: "1.0.31"
     date: "December 12th 2026"
     tagline: "Heads face the camera properly"

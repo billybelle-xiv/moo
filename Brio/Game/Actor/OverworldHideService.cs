@@ -480,8 +480,12 @@ public class OverworldHideService : IDisposable
                 else if(objType == FFXIVClientStructs.FFXIV.Client.Graphics.Scene.ObjectType.CharacterBase)
                 {
                     // Held by one of your actors (an emote's spear, book, pen...): theirs, not a leftover.
-                    if(!keep.Contains((nint)obj) && IsAttachedToKept((FFXIVClientStructs.FFXIV.Client.Graphics.Scene.CharacterBase*)obj, keep, keepSkeletons))
+                    // (It must also be right next to one of them: a dropped weapon of someone who was
+                    // unloaded can still point at memory that is now one of your actors'.)
+                    if(!keep.Contains((nint)obj) && IsAttachedToKept((FFXIVClientStructs.FFXIV.Client.Graphics.Scene.CharacterBase*)obj, keep, keepSkeletons)
+                        && IsNearKeptActor(obj->Position, keptAt))
                     {
+                        LogKeptProp((nint)obj, obj->Position, keptAt);
                         if(_strayHidden.Remove((nint)obj))
                             ((FFXIVClientStructs.FFXIV.Client.Graphics.Scene.DrawObject*)obj)->IsVisible = true; // hid it by mistake earlier
                     }
@@ -515,6 +519,27 @@ public class OverworldHideService : IDisposable
                     break;
             }
         }
+    }
+
+    /// <summary>Within 4 m of one of your actors (held weapons and emote props are always that close).</summary>
+    private static bool IsNearKeptActor(Vector3 at, List<Vector3> keptAt)
+    {
+        foreach(var p in keptAt)
+            if(Vector3.DistanceSquared(at, p) <= 16f)
+                return true;
+        return false;
+    }
+
+    // Each kept prop is logged once per GPose session, so a stray that still slips through can be tracked down.
+    private readonly HashSet<nint> _loggedKept = [];
+    private void LogKeptProp(nint model, Vector3 at, List<Vector3> keptAt)
+    {
+        if(_loggedKept.Count >= 40 || !_loggedKept.Add(model))
+            return;
+        float nearest = float.MaxValue;
+        foreach(var p in keptAt)
+            nearest = MathF.Min(nearest, Vector3.Distance(at, p));
+        Brio.Log.Debug($"[Hide] Kept a prop/weapon held by one of your actors ({nearest:0.0} m from them).");
     }
 
     private readonly List<Vector3> _keptPositions = [];
@@ -784,6 +809,7 @@ public class OverworldHideService : IDisposable
         }
         else
         {
+            _loggedKept.Clear();
             _gposeStarted.Restart();
             _gposeActorReady = false;
             _gposeActorSeenFrames = 0;

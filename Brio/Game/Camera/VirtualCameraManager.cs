@@ -371,10 +371,28 @@ public class VirtualCameraManager : IDisposable
     public Vector2 _lastMousePosition;
     private double _lastMoveTime;
 
+    /// <summary>
+    /// BillyBrio: set while the Grab tool is dragging something, so the free camera doesn't move
+    /// (Shift lifts the grabbed thing, and is also the free camera's "down" key).
+    /// </summary>
+    public static bool HoldFreeCamMovement
+    {
+        // Renewed every frame while dragging; lapses by itself if the overlay stops drawing.
+        get => Environment.TickCount64 - s_holdTicks < 250;
+        set => s_holdTicks = value ? Environment.TickCount64 : 0;
+    }
+    private static long s_holdTicks;
+
     public unsafe void Update(MouseFrame* mouseFrame)
     {
         if(mouseFrame is null || CurrentCamera is null || IsCurrentCameraLocked)
         {
+            return;
+        }
+
+        if(HoldFreeCamMovement)
+        {
+            mouseFrame->ScrollValue = 0; // the wheel turns what you're dragging instead
             return;
         }
 

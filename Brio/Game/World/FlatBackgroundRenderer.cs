@@ -595,10 +595,32 @@ float4 GradientEdge(int2 px)
 
     float3 here = SceneAt(px);
     float3 back = Color.rgb - BgShift.rgb;
-    // How much of this pixel is the first color: by its neighbourhood, but never more
-    // than its own color allows (a solid dark pixel next to the edge stays as it is).
-    float looks = 1.0 - saturate(length(here - back) / 0.35);
-    float bg = saturate(min(f * 1.5, looks + 0.15));
+
+    // Your character's own color just inside the edge: of the nearby character pixels,
+    // the one least like the first color.
+    static const int2 dirs[8] = { int2(1,0), int2(-1,0), int2(0,1), int2(0,-1), int2(1,1), int2(-1,1), int2(1,-1), int2(-1,-1) };
+    float3 inside = here; float best = -1;
+    [loop] for (int k = 0; k < 8; k++)
+    {
+        [loop] for (int r = 2; r <= 3; r++)
+        {
+            int2 q = px + dirs[k] * r;
+            if (!OnScreen(q) || IsBackground(q))
+                continue;
+            float3 c = SceneAt(q);
+            float d = dot(c - back, c - back);
+            if (d > best) { best = d; inside = c; }
+        }
+    }
+
+    // How much of this pixel is the first color (the rest is your character).
+    float bg;
+    float3 span = inside - back;
+    if (dot(span, span) > 0.004)
+        bg = 1.0 - saturate(dot(here - back, span) / dot(span, span));
+    else
+        bg = saturate(f * 1.25); // character about the same color as the backdrop: by area
+    bg = min(bg, saturate(f * 3.0)); // never deep inside the character
     return float4(saturate(here + (Paint(px) - back) * bg), 1);
 }
 
