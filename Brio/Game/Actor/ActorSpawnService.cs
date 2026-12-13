@@ -146,6 +146,15 @@ public class ActorSpawnService : MediatorSubscriberBase
                     position = sourceNative->GameObject.DrawObject->Object.Position;
                 }
 
+                // BillyBrio: in front of the camera, on the floor, facing it (unless turned off).
+                if(flags.HasFlag(SpawnFlags.InFrontOfCamera) && TryInFrontOfCamera(new System.Numerics.Vector3(position.X, position.Y, position.Z), out var front, out var facing))
+                {
+                    position.X = front.X;
+                    position.Y = front.Y;
+                    position.Z = front.Z;
+                    rotation = facing;
+                }
+
                 targetNative->GameObject.DefaultPosition = position;
                 targetNative->GameObject.Position = position;
                 targetNative->GameObject.Rotation = rotation;
@@ -171,16 +180,85 @@ public class ActorSpawnService : MediatorSubscriberBase
         return false;
     }
 
+    /// <summary>
+    /// About 3 m in front of the current GPose camera, dropped onto the floor below, turned to
+    /// face the camera. False if there's no camera (or the option is off).
+    /// </summary>
+    private unsafe bool TryInFrontOfCamera(System.Numerics.Vector3 fallback, out System.Numerics.Vector3 position, out float rotation)
+    {
+        position = fallback;
+        rotation = 0;
+        try
+        {
+            if(global::Brio.Config.ConfigurationService.Instance?.Configuration.Interface.SpawnInFrontOfCamera != true)
+                return false;
+            if(!global::Brio.Brio.TryGetService<global::Brio.Game.Camera.CameraService>(out var cameraService))
+                return false;
+            var camera = cameraService.GetCurrentCamera();
+            if(camera == null)
+                return false;
+
+            var scene = &camera->Camera.CameraBase.SceneCamera;
+            System.Numerics.Vector3 camPos = new(scene->Position.X, scene->Position.Y, scene->Position.Z);
+            System.Numerics.Vector3 lookAt = new(scene->LookAtVector.X, scene->LookAtVector.Y, scene->LookAtVector.Z);
+            var forward = lookAt - camPos;
+            forward.Y = 0;
+            if(forward.LengthSquared() < 1e-6f)
+                return false;
+            forward = System.Numerics.Vector3.Normalize(forward);
+
+            var spot = camPos + forward * 3f;
+            // Stand on whatever is below (floor, stairs, a table top); else at the camera's
+            // height minus a typical eye height, but never under the old spot's floor level.
+            if(global::Brio.Game.Posing.GroundSnap.FloorBelow(spot, lookFromAbove: 1.0f, maxDrop: 20f) is float floor)
+                spot.Y = floor;
+            else
+                spot.Y = MathF.Max(camPos.Y - 1.5f, fallback.Y);
+
+            position = spot;
+            rotation = MathF.Atan2(-forward.X, -forward.Z); // face back toward the camera
+            return true;
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Debug(ex, "[Spawn] Couldn't work out the spot in front of the camera.");
+            return false;
+        }
+    }
+
     public void ClearAll()
     {
+        int skipped = 0;
         for(int i = ActorTableHelpers.GPoseStart; i <= ActorTableHelpers.GPoseEnd; i++)
         {
             var obj = _objectTable[i];
             if(obj == null)
                 continue;
 
+            if(!IsBrioMade(obj))
+            {
+                skipped++;
+                continue;
+            }
             DestroyObject(obj);
         }
+        if(skipped > 0)
+            Brio.Log.Info($"[Clear] Left {skipped} GPose actor(s) the game made alone (removing those can freeze GPose).");
+    }
+
+    /// <summary>
+    /// BillyBrio: an actor BillyBrio spawned (this session, or named like one: "Brio One"...).
+    /// The game makes GPose actors of its own (you, and sometimes party members / others);
+    /// deleting those out from under it can leave GPose stuck on a black screen.
+    /// </summary>
+    public bool IsBrioMade(IGameObject obj)
+    {
+        if(obj is null)
+            return false;
+        if(_createdIndexes.ContainsKey(obj.ObjectIndex))
+            return true;
+        var name = obj.Name.TextValue;
+        return name.StartsWith("Brio ", StringComparison.Ordinal);
     }
 
     public bool DestroyObject(int objectIndex)
@@ -404,8 +482,9 @@ public enum SpawnFlags
     ReserveCompanionSlot = 1 << 1,
     CopyPosition = 1 << 2,
     WorldActor = 1 << 4,
+    InFrontOfCamera = 1 << 5,      // BillyBrio: with CopyPosition, put it in front of the camera instead
     SetDefaultAppearance = 1 << 16,
 
-    WithCompanionSlot = ReserveCompanionSlot | CopyPosition,
-    Default = CopyPosition,
+    WithCompanionSlot = ReserveCompanionSlot | CopyPosition | InFrontOfCamera,
+    Default = CopyPosition | InFrontOfCamera,
 }

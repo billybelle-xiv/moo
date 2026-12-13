@@ -101,6 +101,13 @@ guide:
       - "This guide is always here in the Guide tab of the What's New window."
 
 changelog:
+  - version: "1.0.33"
+    date: "December 12th 2026"
+    tagline: "Spawn right in front of you"
+    items:
+      - "New: actors, clones and Nearby Player copies now spawn about 3 m in front of the camera, standing on the floor and facing it, instead of wherever the original is in the world. Settings: Spawn in front of the camera (on by default)."
+      - "Fixed: Clear scene / New project (and Destroy all, and loading a scene over the current one) removed every GPose actor except you, including ones the game made itself (like party members' GPose actors). That could leave GPose stuck on a black screen with no way to end group pose. Now only BillyBrio's own actors are removed."
+
   - version: "1.0.32"
     date: "December 12th 2026"
     tagline: "Grab them anywhere"
