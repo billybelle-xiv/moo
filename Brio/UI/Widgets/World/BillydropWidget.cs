@@ -1,3 +1,4 @@
+using Dalamud.Interface.Utility;
 using Brio.Capabilities.World;
 using Brio.Game.World;
 using Brio.UI.Controls.Stateless;
@@ -132,7 +133,12 @@ public class BillydropWidget(BillydropCapability capability) : Widget<BillydropC
         ImGui.Indent();
 
         var c2 = s.GradientColor;
-        ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - 90);
+        // Leave room for the label and the Swap button so nothing ends up under the scrollbar.
+        var style = ImGui.GetStyle();
+        float swapW = ImGui.CalcTextSize("Swap").X + style.FramePadding.X * 2f;
+        float labelW = ImGui.CalcTextSize("Second color").X;
+        float pickerW = ImGui.GetContentRegionAvail().X - labelW - swapW - style.ItemInnerSpacing.X - style.ItemSpacing.X - 2f;
+        ImGui.SetNextItemWidth(Math.Max(60f * ImGuiHelpers.GlobalScale, pickerW));
         if(ImGui.ColorEdit3("Second color###flatbg_grad_color", ref c2))
             s.GradientColor = c2;
         ImGui.SameLine();

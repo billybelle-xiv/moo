@@ -119,6 +119,25 @@ public static unsafe class FaceCameraAim
         }
     }
 
+    /// <summary>
+    /// Turn following on or off for everyone already looking, right away (no need to press
+    /// Face camera again). Off: they finish easing to where they're looking now, then hold.
+    /// </summary>
+    public static void SetFollow(bool follow)
+    {
+        foreach(var aim in _aims.Values)
+        {
+            if(aim.FadingOut)
+                continue;
+            bool want = follow && aim.Target is not null;
+            if(aim.Follow == want)
+                continue;
+            aim.Follow = want;
+            aim.Settled = false;
+            aim.Since.Restart();
+        }
+    }
+
     public static void ClearAll() => _aims.Clear();
 
     public static bool IsAiming(Skeleton skeleton) => _aims.TryGetValue(skeleton, out var aim) && !aim.FadingOut;

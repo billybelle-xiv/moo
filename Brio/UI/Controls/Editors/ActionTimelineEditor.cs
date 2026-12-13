@@ -424,11 +424,29 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
         if(chara == null)
             return;
 
+        float scale = ImGuiHelpers.GlobalScale;
         // Where this row's label goes, measured from the start of the row (LabelStart
         // depends on where the cursor is, so it can't be used part-way along the row).
-        float labelX = MaxItemWidth + ImGui.GetCursorPosX() + ImGui.GetStyle().FramePadding.X * 2f;
+        float rowStartX = ImGui.GetCursorPosX();
+        float labelX = MaxItemWidth + rowStartX + ImGui.GetStyle().FramePadding.X * 2f;
+        float avail = Math.Max(0f, labelX - rowStartX - 6f * scale);
 
-        ImGui.SetNextItemWidth(112 * ImGuiHelpers.GlobalScale);
+        var kind = PoseKinds[s_poseKind].Type;
+        int count;
+        try { count = FFXIVClientStructs.FFXIV.Client.Game.Control.EmoteController.GetAvailablePoses(kind) + 1; }
+        catch { count = 1; }
+        count = Math.Clamp(count, 1, 12);
+
+        float spacing = 3f * scale;
+        float minButton = ImGui.CalcTextSize("12").X + ImGui.GetStyle().FramePadding.X * 2f;
+        float niceButton = ImGui.GetTextLineHeight() * 1.5f;
+        float comboWidth = Math.Clamp(avail * 0.4f, 70f * scale, 112f * scale);
+
+        // Everything on one line if the buttons fit beside the dropdown; otherwise the
+        // numbers get their own line underneath (never running into the label).
+        bool oneLine = comboWidth + 4f * scale + count * minButton + spacing * (count - 1) <= avail;
+
+        ImGui.SetNextItemWidth(comboWidth);
         using(var combo = ImRaii.Combo("###idle_pose_kind", PoseKinds[s_poseKind].Name))
         {
             if(combo.Success)
@@ -441,24 +459,47 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
         if(ImGui.IsItemHovered())
             ImGui.SetTooltip("Which kind of idle stance (like /cpose).\nStanding works anywhere; the sitting and sleeping ones need the actor to be sitting / lying down first.");
 
-        var kind = PoseKinds[s_poseKind].Type;
-        int count;
-        try { count = FFXIVClientStructs.FFXIV.Client.Game.Control.EmoteController.GetAvailablePoses(kind) + 1; }
-        catch { count = 1; }
-        count = Math.Clamp(count, 1, 12);
+        float buttonsStartX, buttonsRoom;
+        if(oneLine)
+        {
+            ImGui.SameLine(0, 4f * scale);
+            buttonsStartX = ImGui.GetCursorPosX();
+            buttonsRoom = labelX - buttonsStartX - 6f * scale;
+        }
+        else
+        {
+            ImGui.SameLine();
+            ImGui.SetCursorPosX(labelX);
+            ImGui.Text("Idle");
+            buttonsStartX = rowStartX;
+            buttonsRoom = Math.Max(minButton, ImGui.GetContentRegionAvail().X);
+        }
 
-        // The number buttons share the space up to the "Idle" label (never running into it).
-        ImGui.SameLine(0, 4);
-        float spacing = 3f * ImGuiHelpers.GlobalScale;
-        float room = labelX - ImGui.GetCursorPosX() - 6f * ImGuiHelpers.GlobalScale;
-        float buttonWidth = Math.Min(ImGui.GetTextLineHeight() * 1.5f, (room - spacing * (count - 1)) / count);
-        buttonWidth = Math.Max(buttonWidth, ImGui.CalcTextSize("12").X + 4f);
+        float buttonWidth = Math.Clamp((buttonsRoom - spacing * (count - 1)) / count, minButton, niceButton);
 
         bool current = chara->EmoteController.CurrentPoseType == kind;
+        float x = buttonsStartX;
         for(int i = 0; i < count; i++)
         {
             if(i > 0)
-                ImGui.SameLine(0, spacing);
+            {
+                // Wrap if a button wouldn't fit (very narrow windows).
+                if(x + spacing + buttonWidth > buttonsStartX + buttonsRoom + 0.5f)
+                {
+                    x = buttonsStartX;
+                    ImGui.SetCursorPosX(x);
+                }
+                else
+                {
+                    ImGui.SameLine(0, spacing);
+                    x += spacing;
+                }
+            }
+            else
+            {
+                ImGui.SetCursorPosX(buttonsStartX);
+            }
+
             bool active = current && chara->EmoteController.CPoseState == i;
             using(ImRaii.PushColor(ImGuiCol.Button, ImGui.GetStyle().Colors[(int)ImGuiCol.ButtonActive], active))
             {
@@ -467,10 +508,15 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
             }
             if(ImGui.IsItemHovered())
                 ImGui.SetTooltip($"{PoseKinds[s_poseKind].Name} stance {i + 1}");
+            x += buttonWidth;
         }
-        ImGui.SameLine();
-        ImGui.SetCursorPosX(labelX);
-        ImGui.Text("Idle");
+
+        if(oneLine)
+        {
+            ImGui.SameLine();
+            ImGui.SetCursorPosX(labelX);
+            ImGui.Text("Idle");
+        }
     }
 
     private unsafe void SetIdlePose(FFXIVClientStructs.FFXIV.Client.Game.Control.EmoteController.PoseType kind, byte index)

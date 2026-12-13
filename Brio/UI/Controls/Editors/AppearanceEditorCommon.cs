@@ -74,9 +74,10 @@ public static class AppearanceEditorCommon
             var configs = pluginInterface.ConfigDirectory.Parent;
             if(configs is null)
                 return result;
-            var file = System.IO.Path.Combine(configs.FullName, "Glamourer", "sort_order.json");
+            var glam = System.IO.Path.Combine(configs.FullName, "Glamourer");
+            var file = System.IO.Path.Combine(glam, "sort_order.json");
             if(!System.IO.File.Exists(file))
-                return result;
+                return LoadGlamourerFoldersNew(glam);
             using var doc = System.Text.Json.JsonDocument.Parse(System.IO.File.ReadAllText(file));
             if(!doc.RootElement.TryGetProperty("Data", out var data) || data.ValueKind != System.Text.Json.JsonValueKind.Object)
                 return result;
@@ -90,6 +91,85 @@ public static class AppearanceEditorCommon
         {
             Brio.Log.Debug(ex, "[BillyBrio] Couldn't read Glamourer's design folders.");
         }
+        return result;
+    }
+
+    // Newer Glamourer: each design file says its own folder ("FileSystemFolder"), and
+    // design_filesystem/organization.json can give folders a different display name.
+    // Design files are only re-read when they change.
+    private static readonly Dictionary<string, (DateTime Time, Guid Id, string Folder, string Name)> s_designFileCache = [];
+
+    private static Dictionary<Guid, string> LoadGlamourerFoldersNew(string glam)
+    {
+        var result = new Dictionary<Guid, string>();
+        var dir = System.IO.Path.Combine(glam, "designs");
+        if(!System.IO.Directory.Exists(dir))
+            return result;
+
+        var display = new Dictionary<string, string>(StringComparer.Ordinal);
+        try
+        {
+            var org = System.IO.Path.Combine(glam, "design_filesystem", "organization.json");
+            if(System.IO.File.Exists(org))
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(System.IO.File.ReadAllText(org));
+                if(doc.RootElement.TryGetProperty("Folders", out var folders) && folders.ValueKind == System.Text.Json.JsonValueKind.Object)
+                {
+                    foreach(var f in folders.EnumerateObject())
+                    {
+                        if(f.Value.ValueKind == System.Text.Json.JsonValueKind.Object
+                            && f.Value.TryGetProperty("DisplayName", out var dn)
+                            && dn.ValueKind == System.Text.Json.JsonValueKind.String
+                            && !string.IsNullOrWhiteSpace(dn.GetString()))
+                            display[f.Name] = dn.GetString()!;
+                    }
+                }
+            }
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Debug(ex, "[BillyBrio] Couldn't read Glamourer's folder names.");
+        }
+
+        var seen = new HashSet<string>();
+        foreach(var path in System.IO.Directory.EnumerateFiles(dir, "*.json"))
+        {
+            seen.Add(path);
+            try
+            {
+                var time = System.IO.File.GetLastWriteTimeUtc(path);
+                if(!s_designFileCache.TryGetValue(path, out var entry) || entry.Time != time)
+                {
+                    using var doc = System.Text.Json.JsonDocument.Parse(System.IO.File.ReadAllBytes(path));
+                    var root = doc.RootElement;
+                    Guid id = Guid.Empty;
+                    if(root.TryGetProperty("Identifier", out var idEl) && idEl.ValueKind == System.Text.Json.JsonValueKind.String)
+                        Guid.TryParse(idEl.GetString(), out id);
+                    string folder = root.TryGetProperty("FileSystemFolder", out var fEl) && fEl.ValueKind == System.Text.Json.JsonValueKind.String ? fEl.GetString() ?? "" : "";
+                    string name = root.TryGetProperty("Name", out var nEl) && nEl.ValueKind == System.Text.Json.JsonValueKind.String ? nEl.GetString() ?? "" : "";
+                    entry = (time, id, folder, name);
+                    s_designFileCache[path] = entry;
+                }
+                if(entry.Id == Guid.Empty || entry.Folder.Length == 0)
+                    continue;
+
+                // Each folder level shown by its display name, if it has one.
+                var parts = entry.Folder.Split('/', StringSplitOptions.RemoveEmptyEntries);
+                var shown = new string[parts.Length];
+                for(int i = 0; i < parts.Length; i++)
+                {
+                    var full = string.Join('/', parts, 0, i + 1);
+                    shown[i] = display.TryGetValue(full, out var dn) ? dn : parts[i];
+                }
+                result[entry.Id] = string.Join('/', shown) + "/" + (entry.Name.Length > 0 ? entry.Name : entry.Id.ToString());
+            }
+            catch(Exception ex)
+            {
+                Brio.Log.Debug(ex, $"[BillyBrio] Couldn't read Glamourer design {System.IO.Path.GetFileName(path)}.");
+            }
+        }
+        foreach(var gone in s_designFileCache.Keys.Where(k => !seen.Contains(k)).ToList())
+            s_designFileCache.Remove(gone);
         return result;
     }
 

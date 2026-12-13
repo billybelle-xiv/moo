@@ -540,7 +540,66 @@ float3 InjectedBackground(int2 px)
         if (max(dh.r, max(dh.g, dh.b)) < 0.012)
             return Paint(px);
     }
-    return saturate(here + (Paint(px) - back));
+    // Solid color: the game drew (nearly) this color behind, so the small leftover
+    // difference is just added.
+    if (GradColor.w < 0.5)
+        return saturate(here + (Paint(px) - back));
+
+    // Gradient: the game drew the FIRST color behind everything, which can be far from the
+    // gradient here. Only the background part of this pixel may change, or strands and
+    // edges keep a ring of the first color (or get tinted). How much of it is strand:
+    // compared with the hair right next to it, if any is found, else by how different it is.
+    float3 hairSum = 0; float hairCount = 0;
+    [loop] for (int h = 0; h < 8; h++)
+    {
+        [loop] for (int r = 2; r <= reach; r += 3)
+        {
+            int2 q = px + int2(round(dirs[h] * r));
+            if (CloseCharFast(q))
+            {
+                hairSum += SceneAt(q);
+                hairCount += 1;
+                break;
+            }
+        }
+    }
+    float amount = saturate(length(here - back) / 0.25);
+    if (hairCount > 0)
+    {
+        float3 span = hairSum / hairCount - back;
+        if (dot(span, span) > 0.0025)
+            amount = max(amount * 0.5, saturate(dot(here - back, span) / dot(span, span)));
+    }
+    return saturate(here + (Paint(px) - back) * (1.0 - amount));
+}
+
+// Gradient with the color painted inside the game: your character's own outermost pixels
+// were blended by the game against the FIRST color. Swap that part for the gradient here.
+float4 GradientEdge(int2 px)
+{
+    float covered = 0, total = 0;
+    [loop] for (int y = -2; y <= 2; y++)
+    {
+        [loop] for (int x = -2; x <= 2; x++)
+        {
+            if (x == 0 && y == 0) continue;
+            float w = 1.0 / (1.0 + x * x + y * y);
+            total += w;
+            if (IsBackground(px + int2(x, y)))
+                covered += w;
+        }
+    }
+    float f = covered / max(total, 1e-6);
+    if (f <= 0.001)
+        return float4(0, 0, 0, 0);
+
+    float3 here = SceneAt(px);
+    float3 back = Color.rgb - BgShift.rgb;
+    // How much of this pixel is the first color: by its neighbourhood, but never more
+    // than its own color allows (a solid dark pixel next to the edge stays as it is).
+    float looks = 1.0 - saturate(length(here - back) / 0.35);
+    float bg = saturate(min(f * 1.5, looks + 0.15));
+    return float4(saturate(here + (Paint(px) - back) * bg), 1);
 }
 
 // Transparent screenshot pictures:
@@ -933,6 +992,16 @@ float4 PSMain(VSOut i) : SV_Target
     // Character edges: the game blended them with whatever was behind (a bright city
     // makes a white outline). Blend them with the new color instead, by how much
     // of their neighbourhood is background.
+    if (GradColor.w >= 0.5 && BgShift.w > 0 && HasScene != 0)
+    {
+        if (!MaybeNearBackground(px))
+            discard;
+        float4 g = GradientEdge(px);
+        if (g.a <= 0)
+            discard;
+        return g;
+    }
+
     int radius = (int)EdgeRadius;
     if (radius <= 0 || !MaybeNearBackground(px))
         discard;
