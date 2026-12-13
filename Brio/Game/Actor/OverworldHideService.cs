@@ -243,6 +243,8 @@ public class OverworldHideService : IDisposable
         var localPlayerId = _objectTable.LocalPlayer?.GameObjectId;
         int length = _objectTable.Length;
         var wanted = _wanted; wanted.Clear();
+        bool allowHardHide = GPoseActorReady();
+        _hardHideBudget = HardHidesPerFrame;
 
         for(int i = 0; i < length; i++)
         {
@@ -286,8 +288,9 @@ public class OverworldHideService : IDisposable
                 {
                     System.Threading.Interlocked.Increment(ref global::Brio.Game.World.FlatBackgroundRenderer.Perf.GameReshows);
                 }
-                else
+                else if(allowHardHide && _hardHideBudget > 0)
                 {
+                    _hardHideBudget--;
                     try
                     {
                         _redrawService.DisableDraw(obj);
@@ -779,6 +782,48 @@ public class OverworldHideService : IDisposable
             SoftRestoreAll();
             RestoreAll();
         }
+        else
+        {
+            _gposeStarted.Restart();
+            _gposeActorReady = false;
+            _gposeActorSeenFrames = 0;
+            Brio.Log.Info("[BillyBrio] GPose started.");
+        }
+    }
+
+    // ---------- Entering GPose gently ----------
+    // GPose's black fade waits until your GPose character has loaded. Switching off everyone's
+    // drawing at that moment (100+ people in a busy area, all in one frame, with the game
+    // trying to bring them back) floods the game's loading and left you on a long black screen.
+    // So: until your GPose character is ready, people are only hidden with the free invisible
+    // flag; after that, the full switch-off happens a few people per frame.
+
+    private readonly System.Diagnostics.Stopwatch _gposeStarted = System.Diagnostics.Stopwatch.StartNew();
+    private bool _gposeActorReady;
+    private int _gposeActorSeenFrames;
+    private int _hardHideBudget;
+    private const int HardHidesPerFrame = 6;
+
+    private unsafe bool GPoseActorReady()
+    {
+        if(_gposeActorReady)
+            return true;
+
+        bool drawn = false;
+        if(ActorTableHelpers.GPoseStart < _objectTable.Length && _objectTable[ActorTableHelpers.GPoseStart] is { } me && me.Address != 0)
+        {
+            var native = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)me.Address;
+            drawn = native->DrawObject != null && native->DrawObject->IsVisible && native->RenderFlags == 0;
+        }
+        _gposeActorSeenFrames = drawn ? _gposeActorSeenFrames + 1 : 0;
+
+        // Drawn steadily for a moment, or (just in case) 15 seconds have passed.
+        if(_gposeActorSeenFrames >= 20 || _gposeStarted.Elapsed.TotalSeconds > 15)
+        {
+            _gposeActorReady = true;
+            Brio.Log.Info($"[BillyBrio] GPose: your character was ready {_gposeStarted.Elapsed.TotalSeconds:0.0}s after GPose started{(_gposeActorSeenFrames >= 20 ? "" : " (gave up waiting)")}.");
+        }
+        return _gposeActorReady;
     }
 
     public void Dispose()

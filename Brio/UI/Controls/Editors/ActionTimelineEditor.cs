@@ -424,7 +424,11 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
         if(chara == null)
             return;
 
-        ImGui.SetNextItemWidth(130 * ImGuiHelpers.GlobalScale);
+        // Where this row's label goes, measured from the start of the row (LabelStart
+        // depends on where the cursor is, so it can't be used part-way along the row).
+        float labelX = MaxItemWidth + ImGui.GetCursorPosX() + ImGui.GetStyle().FramePadding.X * 2f;
+
+        ImGui.SetNextItemWidth(112 * ImGuiHelpers.GlobalScale);
         using(var combo = ImRaii.Combo("###idle_pose_kind", PoseKinds[s_poseKind].Name))
         {
             if(combo.Success)
@@ -443,21 +447,29 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
         catch { count = 1; }
         count = Math.Clamp(count, 1, 12);
 
+        // The number buttons share the space up to the "Idle" label (never running into it).
+        ImGui.SameLine(0, 4);
+        float spacing = 3f * ImGuiHelpers.GlobalScale;
+        float room = labelX - ImGui.GetCursorPosX() - 6f * ImGuiHelpers.GlobalScale;
+        float buttonWidth = Math.Min(ImGui.GetTextLineHeight() * 1.5f, (room - spacing * (count - 1)) / count);
+        buttonWidth = Math.Max(buttonWidth, ImGui.CalcTextSize("12").X + 4f);
+
         bool current = chara->EmoteController.CurrentPoseType == kind;
         for(int i = 0; i < count; i++)
         {
-            ImGui.SameLine(0, 3);
+            if(i > 0)
+                ImGui.SameLine(0, spacing);
             bool active = current && chara->EmoteController.CPoseState == i;
             using(ImRaii.PushColor(ImGuiCol.Button, ImGui.GetStyle().Colors[(int)ImGuiCol.ButtonActive], active))
             {
-                if(ImGui.Button($"{i + 1}###idle_pose_{i}", new Vector2(ImGui.GetTextLineHeight() * 1.5f, 0)))
+                if(ImGui.Button($"{i + 1}###idle_pose_{i}", new Vector2(buttonWidth, 0)))
                     SetIdlePose(kind, (byte)i);
             }
             if(ImGui.IsItemHovered())
                 ImGui.SetTooltip($"{PoseKinds[s_poseKind].Name} stance {i + 1}");
         }
         ImGui.SameLine();
-        ImGui.SetCursorPosX(LabelStart);
+        ImGui.SetCursorPosX(labelX);
         ImGui.Text("Idle");
     }
 
