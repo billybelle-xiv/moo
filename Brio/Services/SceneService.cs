@@ -727,7 +727,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
         }
 
         // Deleting an actor while its model is still loading can leave GPose stuck on an endless
-        // loading screen, so wait until everyone has finished loading.
+        // loading screen, so wait until BillyBrio's own actors have finished loading.
         if(_actorSpawnService.AnyGPoseActorStillLoading(out var loadingName))
         {
             Brio.Log.Info($"[Clear] Skipped: {loadingName} is still loading.");
@@ -743,7 +743,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
             // so go by what's actually in GPose: remove every GPose actor except
             // your own character, like "Override Current Scene" does minus you.
             var playerName = _objectTable.LocalPlayer?.Name.TextValue;
-            int removed = 0, kept = 0;
+            int removed = 0, kept = 0, hiddenOthers = 0;
 
             for(int i = ActorTableHelpers.GPoseStart; i <= ActorTableHelpers.GPoseEnd; i++)
             {
@@ -761,12 +761,21 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
                     continue;
                 }
 
+                // Not BillyBrio's (sync plugins make GPose copies of your synced people and keep
+                // working on them): hide instead of deleting, which could freeze GPose.
+                if(!_actorSpawnService.IsBrioMade(obj))
+                {
+                    _overworldHideService.HideGPoseActor(obj);
+                    hiddenOthers++;
+                    continue;
+                }
+
 
                 if(_actorSpawnService.DestroyObject(obj))
                     removed++;
             }
 
-            Brio.Log.Info($"[Clear] Removed {removed} actors, kept {kept} (your character).");
+            Brio.Log.Info($"[Clear] Removed {removed} actors, kept {kept} (your character), hid {hiddenOthers} made by other plugins (they stay hidden until GPose ends).");
             _virtualCameraManager.DestroyAll();
             _lightingService.DestroyAll();
             _worldObjectService.DestroyAll();
