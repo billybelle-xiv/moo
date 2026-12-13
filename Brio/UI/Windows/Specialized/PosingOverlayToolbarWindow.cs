@@ -276,6 +276,15 @@ public class PosingOverlayToolbarWindow : Window
         }
         ImBrio.AttachToolTip("Universal");
 
+        // BillyBrio Grab tool (like MakePlace / Burning Down the House): drag things with the mouse.
+        bool grab = _posingService.GrabMode;
+        using(ImRaii.PushColor(ImGuiCol.Text, grab ? UIConstants.ToggleButtonActive : ThemeManager.CurrentTheme.Text.Text))
+        {
+            if(ImGui.Button($"{(grab ? "Grab tool: ON" : "Grab tool")}###billybrio_grab", new Vector2(button4XSize * 4 + ImGui.GetStyle().ItemSpacing.X * 3, 0)))
+                _posingService.GrabMode = !grab;
+        }
+        ImBrio.AttachToolTip("Grab tool: click an actor, prop or light's circle and drag it around.\nDrag: slide along the ground  |  Hold Shift: up/down\nMouse wheel while dragging: turn (Ctrl: fine)  |  Right-click or Esc: cancel\nBones still use the normal gizmo.");
+
         //
         // ------------- Entity Specific
         //

@@ -21,6 +21,9 @@ public class PosingService
 
     public PosingCoordinateMode CoordinateMode { get; set; } = PosingCoordinateMode.Local;
 
+    /// <summary>BillyBrio Grab tool: click an actor/prop/light's circle and drag it around with the mouse.</summary>
+    public bool GrabMode { get; set; } = false;
+
     public bool GizmoStaysWhenAllBonesAreDisabled { get; set; } = false;
 
     public BoneCategories BoneCategories { get { field ??= new BoneCategories(); return field; } }

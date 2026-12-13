@@ -49,17 +49,8 @@ public unsafe class ActionTimelineService : IDisposable
     {
         bool result = _calculateAndApplyOverallSpeedHook.Original(a1);
 
-        // BillyBrio: this runs for every character every frame. Open-world people (not you or
-        // your minion in slots 0 and 1) are never Brio actors, so skip the lookup for them.
-        // (Freezing hidden people's animations here was removed: the game set the speed back
-        // every frame, so it re-applied every animation of every hidden person every frame.)
-        var owner = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)a1->OwnerObject;
-        if(owner != null)
-        {
-            int index = owner->ObjectIndex;
-            if(index >= 2 && index <= ActorTableHelpers.OverworldEnd)
-                return result;
-        }
+        // (BillyBrio's old shortcut that skipped open-world slots here was removed: Brio actors
+        // can live in those slots too, and then Pause and Speed were ignored for them.)
 
         if(_entityManager.TryGetEntity(a1->OwnerObject, out var entity))
         {

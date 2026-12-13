@@ -76,6 +76,17 @@ guide:
       - "Drag any edge or corner of the main window to resize it."
       
 changelog:
+  - version: "1.0.27"
+    date: "December 11th 2026"
+    tagline: "Smart preview camera"
+    items:
+      - "Project previews: if you didn't pick a preview camera (or forgot), BillyBrio looks through every camera and uses the one with the best view of the people in your scene: faces in frame, a nice size, facing the camera, roughly centered. Your selected actor counts the most. Picking a preview camera yourself still wins."
+      - "Fixed: pausing an animation sometimes didn't stick and it kept playing (a 1.0.16 speed shortcut skipped some actors). Holding the scrubber now pauses right away too, so it no longer keeps sliding."
+      - "Fixed the 'Animation Scruber' typo."
+      - "New in the posing toolbar: the Grab tool. Turn it on, then click an actor, prop or light's circle and drag it: it slides along the ground under your mouse. Hold Shift to move it up and down, use the mouse wheel to turn it (Ctrl for fine turns), right-click or Esc to cancel. Moves everything you have selected, and works with undo."
+      - "Animation Control has an Emote picker: pick any body emote by name (with icons and a search box) and the actor plays it right away."
+      - "'Hide the game's windows in GPose' never hides the game's confirmation boxes anymore (like 'End group pose? Yes / No'), so you can always leave GPose."
+
   - version: "1.0.26"
     date: "December 11th 2026"
     tagline: "Sharp transparent shots every time"
