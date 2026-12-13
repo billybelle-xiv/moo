@@ -1101,7 +1101,7 @@ public class SettingsWindow : Window
             _configurationService.ApplyChange();
         }
         if(ImGui.IsItemHovered())
-            ImGui.SetTooltip("Hides Group Pose Settings, the GPose tips panel, the chat and the rest of the game's UI\nwhile you're in GPose, so only BillyBrio's windows are on screen (other plugins stay too).\nHidden windows can't be clicked. They come back when you turn this off or leave GPose.");
+            ImGui.SetTooltip("Hides Group Pose Settings, the GPose tips panel, the chat and the rest of the game's UI\nwhile you're in GPose, so only BillyBrio's windows are on screen (other plugins stay too).\nThe End Group Pose window always stays, so you can always leave GPose.\nHidden windows can't be clicked. They come back when you turn this off or leave GPose.");
 
         if(hideWindows)
         {

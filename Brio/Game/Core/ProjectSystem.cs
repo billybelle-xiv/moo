@@ -1,4 +1,8 @@
+using Brio.Capabilities.Posing;
 using Brio.Config;
+using Brio.Core;
+using Brio.Entities;
+using Brio.Entities.Actor;
 using Brio.Game.Camera;
 using Brio.Game.GPose;
 using Brio.Services;
@@ -55,6 +59,7 @@ public class ProjectSystem : IDisposable
     private readonly ITextureReadbackProvider _textureReadback;
     private readonly VirtualCameraManager _cameraManager;
     private readonly ConfigurationService _configurationService;
+    private readonly EntityManager _entityManager;
 
     // Longest side of a project preview picture, in pixels.
     private const int PreviewMaxSize = 640;
@@ -78,8 +83,9 @@ public class ProjectSystem : IDisposable
 
     public ProjectSystem(IDalamudPluginInterface pluginInterface, IFramework framework, SceneService sceneService, GPoseService gPoseService,
         IClientState clientState, IDataManager dataManager, ITextureProvider textureProvider, ITextureReadbackProvider textureReadback,
-        VirtualCameraManager cameraManager, ConfigurationService configurationService)
+        VirtualCameraManager cameraManager, ConfigurationService configurationService, EntityManager entityManager)
     {
+        _entityManager = entityManager;
         _pluginInterface = pluginInterface;
         _framework = framework;
         _gPoseService = gPoseService;
@@ -277,9 +283,40 @@ public class ProjectSystem : IDisposable
 
         try
         {
-            if(previewCamera is not null && previewCamera != originalCamera)
+            // No preview camera picked (or forgotten): look through every camera and use the
+            // one with the best view of the people in the scene.
+            bool looked = false;
+            if(previewCamera is null)
             {
-                _cameraManager.SelectCamera(previewCamera);
+                try
+                {
+                    previewCamera = await PickBestPreviewCameraAsync(originalCamera);
+                    looked = previewCamera is not null;
+                }
+                catch(Exception ex)
+                {
+                    Brio.Log.Warning(ex, "[Preview] Couldn't pick the best camera; using the current one.");
+                    previewCamera = null;
+                }
+                if(_cameraManager.CurrentCamera != originalCamera)
+                {
+                    if(previewCamera is null)
+                    {
+                        // Nothing better found: back to the camera you were using for the shot.
+                        RestoreCamera(originalCamera);
+                        await _framework.DelayTicks(5);
+                    }
+                    else
+                    {
+                        switched = true; // looking around moved the view: put it back afterwards
+                    }
+                }
+            }
+
+            if(previewCamera is not null && (previewCamera != originalCamera || looked))
+            {
+                if(_cameraManager.CurrentCamera != previewCamera)
+                    _cameraManager.SelectCamera(previewCamera);
                 switched = true;
 
                 // Let the game draw a few frames through the new camera.
@@ -368,6 +405,155 @@ public class ProjectSystem : IDisposable
 
             _isCapturingPreview = false;
         }
+    }
+
+    // ---------- Automatic preview camera ----------
+
+    private readonly record struct FocusActor(Vector3 Head, Vector3 Waist, Vector3 Feet, Vector3 Forward, float Weight);
+
+    /// <summary>
+    /// Looks through each camera for a few frames and scores how well it shows the people in
+    /// the scene (the selected actor counts most). Returns null when there's nothing to choose.
+    /// Leaves whichever camera was looked at last selected.
+    /// </summary>
+    private async Task<VirtualCamera?> PickBestPreviewCameraAsync(VirtualCamera? originalCamera)
+    {
+        var cameras = _cameraManager.GetAllCameras().Select(c => c.VirtualCamera).Distinct().ToList();
+        if(cameras.Count < 2)
+            return null;
+
+        var focus = GatherFocus();
+        if(focus.Count == 0)
+            return null;
+
+        // The current camera first: no switch needed for it.
+        if(originalCamera is not null && cameras.Remove(originalCamera))
+            cameras.Insert(0, originalCamera);
+
+        VirtualCamera? best = null;
+        float bestScore = 0;
+        foreach(var camera in cameras)
+        {
+            if(_cameraManager.CurrentCamera != camera)
+            {
+                _cameraManager.SelectCamera(camera);
+                await _framework.DelayTicks(4);
+            }
+            float score = ScoreView(focus, camera);
+            Brio.Log.Debug($"[Preview] Camera {camera.CameraID}: score {score:0.000}");
+            if(score > bestScore)
+            {
+                bestScore = score;
+                best = camera;
+            }
+        }
+        Brio.Log.Info($"[Preview] No preview camera picked: using camera {best?.CameraID.ToString() ?? "(current)"} (score {bestScore:0.000}).");
+        return best;
+    }
+
+    private unsafe List<FocusActor> GatherFocus()
+    {
+        var list = new List<FocusActor>();
+        var selected = _entityManager.SelectedEntity as ActorEntity;
+        foreach(var actor in _entityManager.TryGetAllActors())
+        {
+            try
+            {
+                if(!actor.TryGetCapability<PosingCapability>(out var posing))
+                    continue;
+                var skeleton = posing.SkeletonPosing.CharacterSkeleton;
+                if(skeleton is null || !skeleton.IsValid)
+                    continue;
+                var charaBase = skeleton.CharacterBase;
+                if(charaBase == null || !charaBase->CharacterBase.DrawObject.IsVisible)
+                    continue;
+
+                var root = (Vector3)charaBase->CharacterBase.DrawObject.Object.Position;
+                var rotation = (Quaternion)charaBase->CharacterBase.DrawObject.Object.Rotation;
+                var model = new Transform
+                {
+                    Position = root,
+                    Rotation = rotation,
+                    Scale = (Vector3)charaBase->CharacterBase.DrawObject.Object.Scale * charaBase->ScaleFactor,
+                }.ToMatrix();
+
+                var headBone = skeleton.GetFirstVisibleBone("j_kao");
+                var waistBone = skeleton.GetFirstVisibleBone("j_kosi");
+                var head = headBone is null ? root + new Vector3(0, 1.6f, 0) : Vector3.Transform(headBone.LastTransform.Position, model);
+                var waist = waistBone is null ? root + new Vector3(0, 0.9f, 0) : Vector3.Transform(waistBone.LastTransform.Position, model);
+                var forward = Vector3.Transform(Vector3.UnitZ, rotation);
+
+                list.Add(new FocusActor(head, waist, root, forward, actor == selected ? 3f : 1f));
+            }
+            catch(Exception ex)
+            {
+                Brio.Log.Debug(ex, "[Preview] Skipped an actor while picking the camera.");
+            }
+        }
+        return list;
+    }
+
+    private unsafe float ScoreView(List<FocusActor> focus, VirtualCamera camera)
+    {
+        var brioCamera = camera.BrioCamera;
+        var device = FFXIVClientStructs.FFXIV.Client.Graphics.Kernel.Device.Instance();
+        if(brioCamera == null || device == null || device->Width == 0 || device->Height == 0)
+            return 0;
+        var screen = new Vector2(device->Width, device->Height);
+        var cameraPos = camera.ViewPosition;
+
+        bool OnScreen(Vector2 p, float margin) =>
+            p.X >= screen.X * margin && p.X <= screen.X * (1 - margin) && p.Y >= screen.Y * margin && p.Y <= screen.Y * (1 - margin);
+
+        float total = 0, weights = 0;
+        var center = Vector2.Zero;
+        float centerWeights = 0;
+        foreach(var f in focus)
+        {
+            weights += f.Weight;
+            if(!brioCamera->WorldToScreen(f.Head, out var head) || !OnScreen(head, 0.02f))
+                continue; // no face in the picture: this person scores nothing
+
+            float s = 0.35f;
+            bool waistOk = brioCamera->WorldToScreen(f.Waist, out var waist) && OnScreen(waist, 0f);
+            bool feetOk = brioCamera->WorldToScreen(f.Feet, out var feet) && OnScreen(feet, 0f);
+            if(waistOk) s += 0.15f;
+            if(feetOk) s += 0.05f;
+
+            // Size: head to waist taking roughly 15-50% of the picture height is a nice framing.
+            if(waistOk)
+            {
+                float span = MathF.Abs(waist.Y - head.Y) / screen.Y;
+                float size = span < 0.15f ? span / 0.15f : span > 0.5f ? MathF.Max(0f, 1f - (span - 0.5f) / 0.5f) : 1f;
+                s += 0.2f * size;
+            }
+
+            // Facing the camera (front or three-quarter view) beats their back.
+            var toCamera = cameraPos - f.Head;
+            toCamera.Y = 0;
+            var forward = f.Forward;
+            forward.Y = 0;
+            if(toCamera.LengthSquared() > 1e-4f && forward.LengthSquared() > 1e-4f)
+            {
+                float facing = Vector3.Dot(Vector3.Normalize(toCamera), Vector3.Normalize(forward));
+                s += 0.25f * Math.Clamp((facing + 0.3f) / 1.3f, 0f, 1f);
+            }
+
+            total += s * f.Weight;
+            var mid = waistOk ? (head + waist) * 0.5f : head;
+            center += mid * f.Weight;
+            centerWeights += f.Weight;
+        }
+
+        if(weights <= 0 || centerWeights <= 0)
+            return 0;
+
+        // The people as a whole roughly in the middle of the picture.
+        center /= centerWeights;
+        var off = (center - screen * 0.5f) / (screen * 0.5f);
+        float centered = 1f - 0.25f * Math.Clamp(off.Length(), 0f, 1.5f);
+
+        return total / weights * centered;
     }
 
     private void RestoreCamera(VirtualCamera? camera)

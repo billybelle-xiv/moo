@@ -15,6 +15,7 @@ using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
 using FFXIVClientStructs.FFXIV.Client.Graphics.Scene;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Numerics;
 using static Brio.Game.Actor.ActionTimelineService;
@@ -87,13 +88,14 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
 
         ImBrio.SeparatorText("Current Animation");
 
+        DrawEmotePicker();
         DrawBaseOverride();
         DrawBlend();
         DrawOverallSpeed(drawAdvanced);
 
         if(!drawAdvanced)
         {
-            ImBrio.SeparatorText("Animation Scruber");
+            ImBrio.SeparatorText("Animation Scrubber");
 
             DrawFirstScrub();
         }
@@ -285,6 +287,98 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
         }
     }
 
+    // ---------- BillyBrio: Emote picker ----------
+
+    private sealed record EmoteChoice(string Name, ushort Timeline, uint Icon, string Category);
+    private static List<EmoteChoice>? s_emotes;
+    private static string s_emoteSearch = string.Empty;
+
+    private static List<EmoteChoice> Emotes()
+    {
+        if(s_emotes != null)
+            return s_emotes;
+
+        var list = new List<EmoteChoice>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            foreach(var emote in GameDataProvider.Instance.GetExcelSheet<Lumina.Excel.Sheets.Emote>())
+            {
+                // Body emotes (General and Special). Facial expressions live in the Expression library.
+                if(emote.EmoteCategory.RowId is not (1 or 2))
+                    continue;
+                var name = emote.Name.ToString();
+                if(string.IsNullOrWhiteSpace(name) || !seen.Add(name))
+                    continue;
+                uint timeline = emote.ActionTimeline[0].RowId != 0 ? emote.ActionTimeline[0].RowId : emote.ActionTimeline[1].RowId;
+                if(timeline == 0 || timeline > ushort.MaxValue)
+                    continue;
+                list.Add(new EmoteChoice(name, (ushort)timeline, emote.Icon, emote.EmoteCategory.RowId == 2 ? "Special" : "General"));
+            }
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Warning(ex, "[BillyBrio] Couldn't read the emote list.");
+        }
+        list.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
+        s_emotes = list;
+        return list;
+    }
+
+    private void DrawEmotePicker()
+    {
+        var playing = _capability.HasBaseOverride ? Emotes().Find(e => e.Timeline == _capability.SlotedBaseAnimation) : null;
+
+        ImGui.SetNextItemWidth(MaxItemWidth);
+        if(ImGui.Button($"{(playing != null ? playing.Name : "Pick an emote")}  \u25BC###emote_picker_button", new Vector2(MaxItemWidth, 0)))
+        {
+            s_emoteSearch = string.Empty;
+            ImGui.OpenPopup("emote_picker_popup");
+        }
+        ImGui.SameLine();
+        ImGui.SetCursorPosX(LabelStart);
+        ImGui.Text("Emote");
+
+        using var popup = ImRaii.Popup("emote_picker_popup");
+        if(!popup.Success)
+            return;
+
+        if(ImGui.IsWindowAppearing())
+            ImGui.SetKeyboardFocusHere();
+        ImGui.SetNextItemWidth(280 * ImGuiHelpers.GlobalScale);
+        ImGui.InputTextWithHint("###emote_search", "Search emotes (e.g. dance, sit, cheer)...", ref s_emoteSearch, 64);
+
+        float icon = ImGui.GetTextLineHeight() * 1.6f;
+        using(var child = ImRaii.Child("###emote_list", new Vector2(280 * ImGuiHelpers.GlobalScale, 320 * ImGuiHelpers.GlobalScale), true))
+        {
+            if(child.Success)
+            {
+                foreach(var e in Emotes())
+                {
+                    if(s_emoteSearch.Length > 0 && !e.Name.Contains(s_emoteSearch, StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    var tex = UIManager.Instance.TextureProvider.GetFromGameIcon(e.Icon).GetWrapOrEmpty();
+                    ImGui.Image(tex.Handle, new Vector2(icon));
+                    ImGui.SameLine();
+                    var y = ImGui.GetCursorPosY();
+                    ImGui.SetCursorPosY(y + (icon - ImGui.GetTextLineHeight()) * 0.5f);
+                    bool isPlaying = playing == e;
+                    if(ImGui.Selectable($"{e.Name}###emote_{e.Timeline}", isPlaying))
+                    {
+                        _capability.SlotedBaseAnimation = e.Timeline;
+                        if(_capability.SpeedMultiplier == 0f || _capability.IsPaused)
+                            _capability.ResetOverallSpeedOverride();
+                        _capability.ApplyBaseOverride(e.Timeline, true);
+                    }
+                    if(ImGui.IsItemHovered())
+                        ImGui.SetTooltip($"/{e.Name.ToLowerInvariant()}  ({e.Category})\nClick to play it on this actor.");
+                }
+            }
+        }
+        ImGui.TextDisabled("Stop it with the Stop button next to Base.");
+    }
+
     private void DrawBlend()
     {
         const string blendLabel = "Blend";
@@ -405,7 +499,7 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
                 {
                     control->hkaAnimationControl.LocalTime = time;
                 }
-                if(ImGui.IsItemClicked(ImGuiMouseButton.Left))
+                if(ImGui.IsItemActive() && _capability.SpeedMultiplier != 0f)
                 {
                     _capability.SetOverallSpeedOverride(0f);
                 }
@@ -458,11 +552,14 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
         var time = control->hkaAnimationControl.LocalTime;
 
         ImBrio.CenterNextElementWithPadding(10);
-        if(ImGui.SliderFloat($"###scrub_001", ref time, 0f, duration, "%.2f", ImGuiSliderFlags.AlwaysClamp))
-        {
+        if(duration <= 0.001f)
+            duration = 0.001f; // a zero-length animation made the scrubber impossible to move
+        if(ImGui.SliderFloat($"###scrub_001_{_capability.Entity.Id}", ref time, 0f, duration, "%.2f", ImGuiSliderFlags.AlwaysClamp))
             control->hkaAnimationControl.LocalTime = time;
+        // Holding the scrubber pauses the animation, even before the value changes (otherwise
+        // it kept playing underneath and the bar kept sliding).
+        if(ImGui.IsItemActive() && _capability.SpeedMultiplier != 0f)
             _capability.SetOverallSpeedOverride(0f);
-        }
     }
 
     private void DrawSlots()

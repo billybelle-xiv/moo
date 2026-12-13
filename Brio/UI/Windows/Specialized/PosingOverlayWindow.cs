@@ -129,6 +129,7 @@ public unsafe class PosingOverlayWindow : MediatorWindow
 
         GetAllOverlayItems(overlayConfig);
         HandleInput(uiState, overlayConfig);
+        HandleGrab(uiState);
         DrawPopup();
         DrawSkeletonDotsAndLines(uiState, overlayConfig);
 
@@ -401,7 +402,7 @@ public unsafe class PosingOverlayWindow : MediatorWindow
                 ImGui.End();
             }
 
-            var wheel = ImGui.GetIO().MouseWheel;
+            var wheel = _grabbing ? 0 : ImGui.GetIO().MouseWheel;
             if(wheel != 0)
             {
                 ref readonly var first = ref span[_hoveredIndices[0]];
@@ -583,6 +584,10 @@ public unsafe class PosingOverlayWindow : MediatorWindow
         if(_lastSelected == null)
             return;
 
+        // Grab tool on: actors, props and lights are moved by dragging them instead (bones keep the gizmo).
+        if(_posingService.GrabMode && _lastSelected.Kind is not OverlayItem.OverlayItemKind.Bone)
+            return;
+
 
         PosingCapability? posing = null;
         if(_lastSelected.Kind is OverlayItem.OverlayItemKind.Bone
@@ -740,6 +745,215 @@ public unsafe class PosingOverlayWindow : MediatorWindow
 
             return true;
         }
+    }
+
+    // ---------- BillyBrio Grab tool ----------
+
+    private bool _grabbing;
+    private bool _grabVertical;
+    private ITransformable? _grabPrimary;
+    private Vector3 _grabOffset;
+    private readonly List<(ITransformable Target, Transform Start)> _grabTargets = [];
+
+    private void HandleGrab(OverlayUIState uiState)
+    {
+        if(!_posingService.GrabMode)
+        {
+            if(_grabbing)
+                EndGrab(cancel: false);
+            return;
+        }
+
+        if(!_grabbing)
+        {
+            // Start: exactly one thing clicked this frame, and it's an actor / prop / light circle.
+            if(!ImGui.IsMouseClicked(ImGuiMouseButton.Left) || _clickedIndices.Count != 1 || _clickedIndices[0] >= _clickables.Count)
+                return;
+            var clicked = _clickables[_clickedIndices[0]];
+            if(clicked.Kind != OverlayItem.OverlayItemKind.Transformable || clicked.Transformable is null || clicked.Transformable.IsTransformFrozen)
+                return;
+
+            _grabTargets.Clear();
+            foreach(var (_, target, _) in _entityManager.GetAllSelectedTransformables())
+                if(!target.IsTransformFrozen)
+                    _grabTargets.Add((target, target.Transform));
+            if(!_grabTargets.Any(t => ReferenceEquals(t.Target, clicked.Transformable)))
+                _grabTargets.Add((clicked.Transformable, clicked.Transformable.Transform));
+
+            _grabPrimary = clicked.Transformable;
+            _grabVertical = ImGui.GetIO().KeyShift;
+            if(!TryAnchorGrab())
+            {
+                _grabTargets.Clear();
+                _grabPrimary = null;
+                return;
+            }
+            _grabbing = true;
+        }
+
+        ImGui.SetNextFrameWantCaptureMouse(true); // keep the game camera still while dragging
+
+        if(ImGui.IsKeyPressed(ImGuiKey.Escape) || ImGui.IsMouseClicked(ImGuiMouseButton.Right))
+        {
+            EndGrab(cancel: true);
+            return;
+        }
+        if(!ImGui.IsMouseDown(ImGuiMouseButton.Left) || _grabPrimary is null)
+        {
+            EndGrab(cancel: false);
+            return;
+        }
+
+        // Switching between sliding and up/down mid-drag: re-anchor so nothing jumps.
+        bool vertical = ImGui.GetIO().KeyShift;
+        if(vertical != _grabVertical)
+        {
+            _grabVertical = vertical;
+            TryAnchorGrab();
+        }
+
+        var current = _grabPrimary.Transform.Position;
+        if(TryGrabPoint(current, out var hit))
+        {
+            var wanted = hit + _grabOffset;
+            if(_grabVertical)
+                wanted = new Vector3(current.X, wanted.Y, current.Z);
+            else
+                wanted.Y = current.Y;
+
+            var delta = wanted - current;
+            if(delta.LengthSquared() > 1e-10f)
+            {
+                foreach(var (target, _) in _grabTargets)
+                {
+                    var t = target.Transform;
+                    t.Position += delta;
+                    target.Transform = t;
+                }
+            }
+        }
+
+        // Mouse wheel turns everything being dragged around the grabbed one.
+        float wheel = ImGui.GetIO().MouseWheel;
+        if(wheel != 0)
+        {
+            float step = ImGui.GetIO().KeyCtrl ? 2.5f : 15f;
+            var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, wheel * step * MathF.PI / 180f);
+            var pivot = _grabPrimary.Transform.Position;
+            foreach(var (target, _) in _grabTargets)
+                target.Transform = TransformHelper.RotateAroundPivot(target.Transform, pivot, turn);
+        }
+
+        // A small hint by the mouse.
+        ImGui.SetNextWindowPos(VerticalPreviewMapping.RealMousePos + new Vector2(18, 14), ImGuiCond.Always);
+        if(ImGui.Begin("billybrio_grab_hint", ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoInputs | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoFocusOnAppearing))
+        {
+            ImGui.TextUnformatted(_grabVertical ? "Up / down" : "Sliding");
+            ImGui.TextDisabled("Shift: up/down  Wheel: turn  Right-click: cancel");
+        }
+        ImGui.End();
+    }
+
+    /// <summary>Remember where on the drag surface the mouse grabbed the thing, so it doesn't jump.</summary>
+    private bool TryAnchorGrab()
+    {
+        if(_grabPrimary is null)
+            return false;
+        var pos = _grabPrimary.Transform.Position;
+        if(!TryGrabPoint(pos, out var hit))
+            return false;
+        _grabOffset = pos - hit;
+        return true;
+    }
+
+    /// <summary>
+    /// Where the mouse points on the drag surface: the flat ground plane through the object,
+    /// or (holding Shift) an upright plane through it facing the camera.
+    /// </summary>
+    private bool TryGrabPoint(Vector3 through, out Vector3 hit)
+    {
+        hit = default;
+        if(!TryMouseRay(out var origin, out var dir, out var forward))
+            return false;
+
+        Vector3 normal;
+        if(_grabVertical)
+        {
+            normal = new Vector3(forward.X, 0, forward.Z);
+            if(normal.LengthSquared() < 1e-6f)
+                return false;
+            normal = Vector3.Normalize(normal);
+        }
+        else
+        {
+            normal = Vector3.UnitY;
+        }
+
+        float denom = Vector3.Dot(dir, normal);
+        if(MathF.Abs(denom) < 1e-4f)
+            return false;
+        float t = Vector3.Dot(through - origin, normal) / denom;
+        if(t <= 0f || t > 150f)
+            return false; // behind the camera or off toward the horizon
+        hit = origin + dir * t;
+        return true;
+    }
+
+    private bool TryMouseRay(out Vector3 origin, out Vector3 dir, out Vector3 forward)
+    {
+        origin = dir = forward = default;
+        var camera = _cameraService.GetCurrentCamera();
+        if(camera == null)
+            return false;
+
+        var view = camera->GetViewMatrix();
+        var proj = camera->GetProjectionMatrix();
+        if(!Matrix4x4.Invert(view, out var invView) || !Matrix4x4.Invert(view * proj, out var invViewProj))
+            return false;
+        origin = invView.Translation;
+
+        var io = ImGui.GetIO();
+        if(io.DisplaySize.X <= 0 || io.DisplaySize.Y <= 0)
+            return false;
+        var mouse = ImGui.GetMousePos() - ImGui.GetMainViewport().Pos;
+
+        bool Unproject(float x, float y, out Vector3 point)
+        {
+            var p = Vector4.Transform(new Vector4(x, y, 0.5f, 1f), invViewProj);
+            point = default;
+            if(MathF.Abs(p.W) < 1e-8f)
+                return false;
+            point = new Vector3(p.X, p.Y, p.Z) / p.W;
+            return true;
+        }
+
+        if(!Unproject(mouse.X / io.DisplaySize.X * 2f - 1f, 1f - mouse.Y / io.DisplaySize.Y * 2f, out var mousePoint)
+            || !Unproject(0f, 0f, out var centerPoint))
+            return false;
+
+        var d = mousePoint - origin;
+        var f = centerPoint - origin;
+        if(d.LengthSquared() < 1e-12f || f.LengthSquared() < 1e-12f)
+            return false;
+        dir = Vector3.Normalize(d);
+        forward = Vector3.Normalize(f);
+        return true;
+    }
+
+    private void EndGrab(bool cancel)
+    {
+        if(cancel)
+        {
+            foreach(var (target, start) in _grabTargets)
+                target.Transform = start;
+        }
+        else if(_grabTargets.Count > 0)
+        {
+            TransformHelper.SnapshotAll(_grabTargets.Select(t => t.Target)); // for undo
+        }
+        _grabTargets.Clear();
+        _grabPrimary = null;
+        _grabbing = false;
     }
 
     private void ReconcileSelectedGizmoItem()
