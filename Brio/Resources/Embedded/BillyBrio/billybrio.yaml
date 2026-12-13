@@ -101,6 +101,17 @@ guide:
       - "This guide is always here in the Guide tab of the What's New window."
 
 changelog:
+  - version: "1.0.31"
+    date: "December 12th 2026"
+    tagline: "Heads face the camera properly"
+    items:
+      - "Fixed: Face this camera could leave heads stuck tilted (often looking up). The game's own look-at kept turning heads toward the game's camera, which with a free cam is parked somewhere else. BillyBrio now points the game's look-at straight ahead while facing, so only the smooth aim turns the head."
+      - "Idle row in narrow windows: the dropdown shrinks too, and when the numbers still don't fit they move to their own line under it instead of running into the Idle label."
+      - "Fixed: a light (or dark) outline around your character with the BillyDrop gradient on, mostly on the lower half. The game blends your edges against the first color; BillyBrio now swaps just that part for the gradient behind each spot, and keeps hair strands their own color."
+      - "Fixed: the gradient's Swap button could hide under the scrollbar; the Second color picker now leaves room for it."
+      - "Fixed: unticking Keep following didn't stop them following until you pressed Face camera again. It now applies right away (and ticking it back on resumes following)."
+      - "Fixed: Apply Design wasn't showing your Glamourer folders with newer Glamourer versions (they keep each design's folder in the design itself now). Both the old and new ways work, including renamed folders."
+
   - version: "1.0.30"
     date: "December 12th 2026"
     tagline: "Faster GPose in busy areas"

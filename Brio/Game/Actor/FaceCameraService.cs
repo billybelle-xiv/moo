@@ -34,7 +34,18 @@ public class FaceCameraService : IDisposable
     /// Keep following the camera (or the other actor) smoothly as it moves, like the game's own
     /// Face Camera. Off: aim once and hold (then the head can be tweaked freely).
     /// </summary>
-    public bool Follow { get; set; } = true;
+    public bool Follow
+    {
+        get => _follow;
+        set
+        {
+            if(_follow == value)
+                return;
+            _follow = value;
+            global::Brio.Game.Posing.FaceCameraAim.SetFollow(value);
+        }
+    }
+    private bool _follow = true;
 
     /// <summary>Which body parts turn to the camera (eyes and head by default).</summary>
     public FaceCameraParts Parts { get; set; } = FaceCameraParts.Default;
@@ -183,8 +194,19 @@ public class FaceCameraService : IDisposable
             if(!actor.TryGetCapability<SkeletonPosingCapability>(out var posing) || posing.CharacterSkeleton is null)
                 continue;
 
-            // Brio's own Face Control look-at would fight this, so switch it off.
-            face.StopFacingCamera();
+            // The game's own look-at keeps turning heads toward the GAME camera, which with a
+            // free cam is parked somewhere else (often up and away): that left heads tilted.
+            // Keep Brio's look-at in charge, pointed straight ahead, so the game adds no turn
+            // of its own; our smooth aim does all of it.
+            if(StraightAheadOf(actor) is Vector3 ahead)
+            {
+                face.FaceCameraAt(ahead, global::Brio.Game.Actor.LookAtTargetType.All);
+                _neutralized.Add(actor.GameObject.GameObjectId);
+            }
+            else
+            {
+                face.StopFacingCamera();
+            }
 
             FaceCameraAim.Set(posing.CharacterSkeleton, position, Parts, Strength, follow: Follow && provider is not null, target: provider);
             count++;
@@ -196,11 +218,45 @@ public class FaceCameraService : IDisposable
     /// <summary>Ticked actors stop facing the camera (Dynamic Face Control off).</summary>
     public void StopFacing()
     {
-        foreach(var (actor, _) in GetActors())
+        var released = new List<ActorDynamicPoseCapability>();
+        foreach(var (actor, face) in GetActors())
         {
             if(IsIncluded(actor) && actor.TryGetCapability<SkeletonPosingCapability>(out var posing) && posing.CharacterSkeleton is not null)
                 FaceCameraAim.Clear(posing.CharacterSkeleton);
+            if(IsIncluded(actor) && _neutralized.Remove(actor.GameObject.GameObjectId))
+                released.Add(face);
         }
+
+        // Once the head has eased back, hand the look-at back to how it was.
+        if(released.Count > 0)
+        {
+            _ = _framework.RunOnTick(() =>
+            {
+                foreach(var face in released)
+                {
+                    try { face.StopFacingCamera(); }
+                    catch { }
+                }
+            }, TimeSpan.FromSeconds(1));
+        }
+    }
+
+    // Actors whose game look-at we pointed straight ahead (to release when they stop facing).
+    private readonly HashSet<ulong> _neutralized = [];
+
+    /// <summary>A spot far straight in front of an actor's face: the game's look-at aimed there adds no turn.</summary>
+    private static unsafe Vector3? StraightAheadOf(ActorEntity actor)
+    {
+        if(HeadOf(actor) is not Vector3 head)
+            return null;
+        if(!actor.TryGetCapability<SkeletonPosingCapability>(out var posing) || posing.CharacterSkeleton is not { IsValid: true } skeleton || skeleton.CharacterBase == null)
+            return null;
+        var rotation = (Quaternion)skeleton.CharacterBase->CharacterBase.DrawObject.Object.Rotation;
+        var forward = Vector3.Transform(Vector3.UnitZ, rotation);
+        forward.Y = 0;
+        if(forward.LengthSquared() < 1e-6f)
+            return null;
+        return head + Vector3.Normalize(forward) * 20f;
     }
 
     private void OnGPoseStateChange(bool newState)
@@ -208,6 +264,7 @@ public class FaceCameraService : IDisposable
         if(!newState)
         {
             _excluded.Clear();
+            _neutralized.Clear();
             FaceCameraAim.ClearAll();
         }
     }
