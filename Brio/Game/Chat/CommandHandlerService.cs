@@ -76,6 +76,14 @@ public class CommandHandlerService : IDisposable
                 _uiManager.ToggleMCDFWindow();
                 break;
 
+            case "leftovers":
+                if(Brio.TryGetService<global::Brio.Game.Actor.OverworldHideService>(out var hide))
+                {
+                    int n = hide.LogLeftovers();
+                    _chatGui.Print($"[BillyBrio] Wrote {n} visible leftover model(s)/effect(s) to the log (/xllog).");
+                }
+                break;
+
             case "mediator":
                 _mediator.PrintSubscriberInfo();
                 break;
