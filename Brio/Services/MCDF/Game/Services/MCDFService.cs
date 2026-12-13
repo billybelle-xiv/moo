@@ -393,8 +393,8 @@ public class MCDFService : IDisposable
             return _penumbraService.SetCutsceneParent(copy.ObjectIndex, source.ObjectIndex);
         }).ConfigureAwait(false);
 
-        if(linked)
-            await _penumbraService.Redraw(copy).ConfigureAwait(false);
+        // Redraw either way: the copy may also have just been dressed the way they look on screen.
+        await _penumbraService.Redraw(copy).ConfigureAwait(false);
         return linked;
     }
 

@@ -53,13 +53,13 @@ public static unsafe class FaceCameraAim
     // (bone, share of the remaining turn, max left/right degrees, max up/down degrees, how fast it catches up)
     private readonly record struct Joint(string Name, float Weight, float MaxYaw, float MaxPitch, float Speed);
 
-    private static readonly Joint[] WaistBones = [new("j_kosi", 0.20f, 20f, 5f, 4f)];
+    private static readonly Joint[] WaistBones = [new("j_kosi", 0.35f, 30f, 6f, 4f)];
 
     private static readonly Joint[] ChestBones =
     [
-        new("j_sebo_a", 0.12f, 8f, 4f, 5f),
-        new("j_sebo_b", 0.15f, 10f, 5f, 5f),
-        new("j_sebo_c", 0.20f, 12f, 6f, 5.5f),
+        new("j_sebo_a", 0.22f, 14f, 5f, 5f),
+        new("j_sebo_b", 0.28f, 16f, 6f, 5f),
+        new("j_sebo_c", 0.34f, 20f, 8f, 5.5f),
     ];
 
     private static readonly Joint[] HeadBones =
@@ -133,6 +133,19 @@ public static unsafe class FaceCameraAim
             if(aim.Follow == want)
                 continue;
             aim.Follow = want;
+            aim.Settled = false;
+            aim.Since.Restart();
+        }
+    }
+
+    /// <summary>Change which parts turn for everyone already looking (unticked parts ease back).</summary>
+    public static void SetParts(FaceCameraParts parts)
+    {
+        foreach(var aim in _aims.Values)
+        {
+            if(aim.FadingOut || aim.Parts == parts)
+                continue;
+            aim.Parts = parts;
             aim.Settled = false;
             aim.Since.Restart();
         }
