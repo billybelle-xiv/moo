@@ -23,6 +23,7 @@ using Dalamud.Interface.Windowing;
 using Dalamud.Plugin.Services;
 using OneOf.Types;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using System.Numerics;
 
 namespace Brio.UI.Windows.Specialized;
@@ -283,7 +284,18 @@ public class PosingOverlayToolbarWindow : Window
             if(ImGui.Button($"{(grab ? "Grab tool: ON" : "Grab tool")}###billybrio_grab", new Vector2(button4XSize * 4 + ImGui.GetStyle().ItemSpacing.X * 3, 0)))
                 _posingService.GrabMode = !grab;
         }
-        ImBrio.AttachToolTip("Grab tool: click an actor, prop or light's circle and drag it around.\nDrag: slide along the ground  |  Hold Shift: up/down\nMouse wheel while dragging: turn (Ctrl: fine)  |  Right-click or Esc: cancel\nBones still use the normal gizmo.");
+        ImBrio.AttachToolTip("Grab tool: click an actor, prop or light's circle (or a selected actor's body) and drag it around.\nDrag: slide along the ground  |  Hold Shift: up/down\nMouse wheel while dragging: turn (Ctrl: fine)  |  Right-click or Esc: cancel\nBones still use the normal gizmo.");
+
+        // Snap to ground: the selected things drop onto the floor under them.
+        float halfWidth = (button4XSize * 4 + ImGui.GetStyle().ItemSpacing.X * 3 - ImGui.GetStyle().ItemSpacing.X) / 2f;
+        if(ImGui.Button("Snap to ground###billybrio_snap", new Vector2(halfWidth, 0)))
+            SnapSelectedToGround();
+        ImBrio.AttachToolTip("Drops the selected actors and props straight down onto the floor under them.");
+        ImGui.SameLine();
+        bool snapDrag = _posingService.GrabSnapToGround;
+        if(ImGui.Checkbox("Stick to floor###billybrio_snapdrag", ref snapDrag))
+            _posingService.GrabSnapToGround = snapDrag;
+        ImBrio.AttachToolTip("Grab tool: keep things on the floor while sliding them around (follows steps and slopes).\nHold Shift while dragging to lift them anyway.");
 
         //
         // ------------- Entity Specific
@@ -677,5 +689,18 @@ public class PosingOverlayToolbarWindow : Window
                 PosingEditorCommon.DrawBoneFilterEditor(actorEntity.OverlayFilter, _posingService);
             }
         }
+    }
+
+    private void SnapSelectedToGround()
+    {
+        var targets = _entityManager.GetAllSelectedTransformables();
+        int snapped = 0;
+        foreach(var (_, target, _) in targets)
+            if(global::Brio.Game.Posing.GroundSnap.Snap(target))
+                snapped++;
+        if(snapped > 0)
+            global::Brio.Core.TransformHelper.SnapshotAll(targets.Select(t => t.target)); // undo
+        else if(targets.Count > 0)
+            Brio.NotifyInfo("Couldn't find a floor under the selection.");
     }
 }

@@ -3,6 +3,7 @@ using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Plugin.Services;
 using System;
 using System.Collections.Generic;
+using System.Numerics;
 
 namespace Brio.Game.Actor;
 
@@ -405,6 +406,33 @@ public class OverworldHideService : IDisposable
             }
         }
 
+        // Their skeletons too: emote props and held items hang on a skeleton, not in a weapon slot.
+        var keepSkeletons = _keepSkeletons; keepSkeletons.Clear();
+        foreach(var ptr in keep)
+        {
+            var cb = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.CharacterBase*)ptr;
+            if(((FFXIVClientStructs.FFXIV.Client.Graphics.Scene.Object*)cb)->GetObjectType() == FFXIVClientStructs.FFXIV.Client.Graphics.Scene.ObjectType.CharacterBase && cb->Skeleton != null)
+                keepSkeletons.Add((nint)cb->Skeleton);
+        }
+
+        // Where your actors and the hidden people stand (for effects floating loose in the world).
+        var keptAt = _keptPositions; keptAt.Clear();
+        foreach(var i in slots)
+        {
+            if(i >= _objectTable.Length)
+                continue;
+            var o = _objectTable[i];
+            if(o is not null && o.Address != 0)
+                keptAt.Add(((FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)o.Address)->Position);
+        }
+        var hiddenAt = _hiddenPositions; hiddenAt.Clear();
+        foreach(var (index, nativePtr) in _hiddenNative)
+        {
+            if(_softHidden.ContainsKey(index) && nativePtr != 0 && index < _objectTable.Length && _objectTable[index] is { } ho && ho.Address == nativePtr)
+                hiddenAt.Add(((FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)nativePtr)->Position);
+        }
+        var underStray = _underStray; underStray.Clear();
+
         var world = FFXIVClientStructs.FFXIV.Client.Graphics.Scene.World.Instance();
         if(world == null)
             return;
@@ -416,6 +444,7 @@ public class OverworldHideService : IDisposable
         while(stack.Count > 0 && guard++ < 200000)
         {
             var parent = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.Object*)stack.Pop();
+            bool parentIsStray = underStray.Contains((nint)parent);
             var first = parent->ChildObject;
             var obj = first;
             for(int n = 0; obj != null && n < 100000; n++)
@@ -423,9 +452,37 @@ public class OverworldHideService : IDisposable
                 if(!seen.Add((nint)obj))
                     break;
 
-                if(obj->GetObjectType() == FFXIVClientStructs.FFXIV.Client.Graphics.Scene.ObjectType.CharacterBase)
+                var objType = obj->GetObjectType();
+                if(objType == FFXIVClientStructs.FFXIV.Client.Graphics.Scene.ObjectType.VfxObject)
                 {
-                    if(!keep.Contains((nint)obj))
+                    // Effects (modded emote glows, distortion...): hide the ones that belong to
+                    // hidden people. Attached to one of them = theirs; floating loose = whoever
+                    // it's sitting on.
+                    if(parentIsStray || IsNearHiddenPerson(obj->Position, keptAt, hiddenAt))
+                    {
+                        var vfx = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.DrawObject*)obj;
+                        if(vfx->IsVisible)
+                        {
+                            vfx->IsVisible = false;
+                            _vfxHidden.Add((nint)obj);
+                        }
+                    }
+                    if(obj->ChildObject != null)
+                    {
+                        if(parentIsStray)
+                            underStray.Add((nint)obj);
+                        stack.Push((nint)obj);
+                    }
+                }
+                else if(objType == FFXIVClientStructs.FFXIV.Client.Graphics.Scene.ObjectType.CharacterBase)
+                {
+                    // Held by one of your actors (an emote's spear, book, pen...): theirs, not a leftover.
+                    if(!keep.Contains((nint)obj) && IsAttachedToKept((FFXIVClientStructs.FFXIV.Client.Graphics.Scene.CharacterBase*)obj, keep, keepSkeletons))
+                    {
+                        if(_strayHidden.Remove((nint)obj))
+                            ((FFXIVClientStructs.FFXIV.Client.Graphics.Scene.DrawObject*)obj)->IsVisible = true; // hid it by mistake earlier
+                    }
+                    else if(!keep.Contains((nint)obj))
                     {
                         var drawObject = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.DrawObject*)obj;
                         // Only models that were showing are ours to bring back later
@@ -436,12 +493,17 @@ public class OverworldHideService : IDisposable
                             _strayHidden.Add((nint)obj);
                         }
                         if(obj->ChildObject != null)
+                        {
+                            underStray.Add((nint)obj); // whatever hangs off it isn't yours either
                             stack.Push((nint)obj);
+                        }
                     }
                     // a kept actor: leave it and everything attached to it alone
                 }
                 else if(obj->ChildObject != null)
                 {
+                    if(parentIsStray)
+                        underStray.Add((nint)obj);
                     stack.Push((nint)obj);
                 }
 
@@ -452,8 +514,94 @@ public class OverworldHideService : IDisposable
         }
     }
 
+    private readonly List<Vector3> _keptPositions = [];
+    private readonly List<Vector3> _hiddenPositions = [];
+    private readonly HashSet<nint> _underStray = [];
+    private readonly HashSet<nint> _vfxHidden = [];
+
+    /// <summary>An effect within 4 m of a hidden person, and closer to them than to any of your actors.</summary>
+    private static bool IsNearHiddenPerson(Vector3 at, List<Vector3> keptAt, List<Vector3> hiddenAt)
+    {
+        if(hiddenAt.Count == 0)
+            return false;
+        float nearestHidden = float.MaxValue;
+        foreach(var p in hiddenAt)
+            nearestHidden = MathF.Min(nearestHidden, Vector3.DistanceSquared(at, p));
+        if(nearestHidden > 16f)
+            return false;
+        foreach(var p in keptAt)
+            if(Vector3.DistanceSquared(at, p) <= nearestHidden)
+                return false;
+        return true;
+    }
+
+    /// <summary>Shows the effects we hid that are still in the scene.</summary>
+    private unsafe void RestoreEffects()
+    {
+        if(_vfxHidden.Count == 0)
+            return;
+        var world = FFXIVClientStructs.FFXIV.Client.Graphics.Scene.World.Instance();
+        if(world != null)
+        {
+            var stack = new Stack<nint>();
+            var seen = new HashSet<nint>();
+            stack.Push((nint)world);
+            int guard = 0;
+            while(stack.Count > 0 && guard++ < 200000)
+            {
+                var parent = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.Object*)stack.Pop();
+                var first = parent->ChildObject;
+                var obj = first;
+                for(int n = 0; obj != null && n < 100000; n++)
+                {
+                    if(!seen.Add((nint)obj))
+                        break;
+                    if(_vfxHidden.Contains((nint)obj))
+                        ((FFXIVClientStructs.FFXIV.Client.Graphics.Scene.DrawObject*)obj)->IsVisible = true;
+                    if(obj->ChildObject != null)
+                        stack.Push((nint)obj);
+                    obj = obj->NextSiblingObject;
+                    if(obj == first)
+                        break;
+                }
+            }
+        }
+        _vfxHidden.Clear();
+    }
+
+    private readonly HashSet<nint> _keepSkeletons = [];
+
+    /// <summary>
+    /// Is this model attached (directly or through a chain, e.g. prop -> weapon -> actor) to one
+    /// of the actors we keep? Weapons and emote props record the skeleton they hang on.
+    /// </summary>
+    private static unsafe bool IsAttachedToKept(FFXIVClientStructs.FFXIV.Client.Graphics.Scene.CharacterBase* model, HashSet<nint> keep, HashSet<nint> keepSkeletons)
+    {
+        var current = model;
+        for(int depth = 0; depth < 4 && current != null; depth++)
+        {
+            var attach = &current->Attach;
+            if(attach->ExecuteType is not (3 or 4))
+                return false;
+
+            var target = attach->TargetSkeleton;
+            var owner = (nint)attach->OwnerSkeleton; // a skeleton (type 4) or a character (type 3)
+            if(target != null && keepSkeletons.Contains((nint)target))
+                return true;
+            if(owner != 0 && (keepSkeletons.Contains(owner) || keep.Contains(owner)))
+                return true;
+
+            // Hanging on something else that might itself hang on a kept actor.
+            current = target != null ? target->Owner : null;
+            if(current != null && keep.Contains((nint)current))
+                return true;
+        }
+        return false;
+    }
+
     private unsafe void RestoreStrayModels()
     {
+        RestoreEffects();
         if(_strayHidden.Count == 0)
             return;
 

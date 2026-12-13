@@ -1,0 +1,91 @@
+using Brio.Capabilities.Actor;
+using Brio.Entities;
+using Brio.Game.GPose;
+using Brio.Game.Posing;
+using Brio.Input;
+using Dalamud.Plugin.Services;
+using System;
+using System.Linq;
+
+namespace Brio.Game.Input;
+
+/// <summary>
+/// BillyBrio's own hotkeys (rebindable in Brio's keybind settings): Grab tool on/off,
+/// pause/play every actor, take the screenshot, snap the selection to the ground.
+/// </summary>
+public class BillyBrioHotkeys : IDisposable
+{
+    private readonly IFramework _framework;
+    private readonly GPoseService _gPoseService;
+    private readonly EntityManager _entityManager;
+    private readonly PosingService _posingService;
+
+    public BillyBrioHotkeys(IFramework framework, GPoseService gPoseService, EntityManager entityManager, PosingService posingService)
+    {
+        _framework = framework;
+        _gPoseService = gPoseService;
+        _entityManager = entityManager;
+        _posingService = posingService;
+        _framework.Update += OnUpdate;
+    }
+
+    private void OnUpdate(IFramework framework)
+    {
+        if(!_gPoseService.IsGPosing)
+            return;
+
+        try
+        {
+            if(InputManagerService.ActionKeysPressedLastFrame(InputAction.BillyBrio_GrabTool))
+            {
+                _posingService.GrabMode = !_posingService.GrabMode;
+                Brio.PopToast(_posingService.GrabMode ? "Grab tool on" : "Grab tool off", "BillyBrio");
+            }
+
+            if(InputManagerService.ActionKeysPressedLastFrame(InputAction.BillyBrio_PauseAll))
+                TogglePauseAll();
+
+            if(InputManagerService.ActionKeysPressedLastFrame(InputAction.BillyBrio_Screenshot))
+                global::Brio.Game.World.FlatBackgroundRenderer.RequestCapture();
+
+            if(InputManagerService.ActionKeysPressedLastFrame(InputAction.BillyBrio_SnapToGround))
+            {
+                var targets = _entityManager.GetAllSelectedTransformables();
+                int snapped = targets.Count(t => GroundSnap.Snap(t.target));
+                if(snapped > 0)
+                    global::Brio.Core.TransformHelper.SnapshotAll(targets.Select(t => t.target));
+            }
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Warning(ex, "[BillyBrio] A hotkey failed.");
+        }
+    }
+
+    /// <summary>Anything playing: pause everyone. Everyone paused: play everyone.</summary>
+    private void TogglePauseAll()
+    {
+        var caps = _entityManager.TryGetAllActors()
+            .Select(a => a.TryGetCapability<ActionTimelineCapability>(out var c) ? c : null)
+            .Where(c => c != null)
+            .ToList();
+        if(caps.Count == 0)
+            return;
+
+        bool anyPlaying = caps.Any(c => c!.SpeedMultiplier != 0f);
+        foreach(var cap in caps)
+        {
+            if(anyPlaying)
+                cap!.SetOverallSpeedOverride(0f);
+            else
+                cap!.ResetOverallSpeedOverride();
+        }
+        Brio.PopToast(anyPlaying ? "Paused all actors" : "Playing all actors", "BillyBrio");
+    }
+
+    public void Dispose()
+    {
+        _framework.Update -= OnUpdate;
+        GC.SuppressFinalize(this);
+    }
+}

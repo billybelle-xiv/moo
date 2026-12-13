@@ -49,8 +49,14 @@ public class AutoSaveService : MediatorSubscriberBase, IDisposable
 
     public bool IsEnabled { get; set; } = true;
 
-    public AutoSaveService(IDalamudPluginInterface pluginInterface, IFramework framework, GPoseService gPoseService, Mediator mediator, SceneService sceneService, MCDFService mCDFService) : base(mediator)
+    private readonly IAddonLifecycle _addonLifecycle;
+
+    public AutoSaveService(IDalamudPluginInterface pluginInterface, IFramework framework, GPoseService gPoseService, Mediator mediator, SceneService sceneService, MCDFService mCDFService, IAddonLifecycle addonLifecycle) : base(mediator)
     {
+        _addonLifecycle = addonLifecycle;
+        // BillyBrio: one more save the moment the game asks "End group pose?" (the scene still
+        // exists then), so the last minute of work isn't lost when you leave GPose.
+        _addonLifecycle.RegisterListener(Dalamud.Game.Addon.Lifecycle.AddonEvent.PostSetup, "SelectYesno", OnConfirmationOpened);
         _pluginInterface = pluginInterface;
         _framework = framework;
         _sceneService = sceneService;
@@ -97,6 +103,19 @@ public class AutoSaveService : MediatorSubscriberBase, IDisposable
         {
             CleanOldSaves();
         }
+    }
+
+    private DateTime _lastConfirmSave = DateTime.MinValue;
+
+    private void OnConfirmationOpened(Dalamud.Game.Addon.Lifecycle.AddonEvent type, Dalamud.Game.Addon.Lifecycle.AddonArgTypes.AddonArgs args)
+    {
+        if(!IsEnabled || !_gPoseService.IsGPosing || _sceneService.IsLoading)
+            return;
+        if(DateTime.Now - _lastConfirmSave < TimeSpan.FromSeconds(10))
+            return;
+        _lastConfirmSave = DateTime.Now;
+        Brio.Log.Info("[BillyBrio] A question popped up in GPose (like \"End group pose?\"): auto-saving the scene first.");
+        AutoSave();
     }
 
     private void OnElapsed(object? sender, ElapsedEventArgs e)
@@ -318,6 +337,7 @@ public class AutoSaveService : MediatorSubscriberBase, IDisposable
     public override void Dispose()
     {
         base.Dispose();
+        _addonLifecycle.UnregisterListener(Dalamud.Game.Addon.Lifecycle.AddonEvent.PostSetup, "SelectYesno", OnConfirmationOpened);
 
         Stop();
         _timer?.Dispose();

@@ -752,7 +752,6 @@ public unsafe class PosingOverlayWindow : MediatorWindow
     private bool _grabbing;
     private bool _grabVertical;
     private ITransformable? _grabPrimary;
-    private Vector3 _grabOffset;
     private readonly List<(ITransformable Target, Transform Start)> _grabTargets = [];
 
     private void HandleGrab(OverlayUIState uiState)
@@ -766,28 +765,44 @@ public unsafe class PosingOverlayWindow : MediatorWindow
 
         if(!_grabbing)
         {
-            // Start: exactly one thing clicked this frame, and it's an actor / prop / light circle.
-            if(!ImGui.IsMouseClicked(ImGuiMouseButton.Left) || _clickedIndices.Count != 1 || _clickedIndices[0] >= _clickables.Count)
+            if(!ImGui.IsMouseClicked(ImGuiMouseButton.Left))
                 return;
-            var clicked = _clickables[_clickedIndices[0]];
-            if(clicked.Kind != OverlayItem.OverlayItemKind.Transformable || clicked.Transformable is null || clicked.Transformable.IsTransformFrozen)
+
+            // Start: an actor / prop / light circle clicked this frame...
+            ITransformable? grabbed = null;
+            string grabbedName = "";
+            if(_clickedIndices.Count == 1 && _clickedIndices[0] < _clickables.Count)
+            {
+                var clicked = _clickables[_clickedIndices[0]];
+                if(clicked.Kind == OverlayItem.OverlayItemKind.Transformable && clicked.Transformable is { IsTransformFrozen: false })
+                {
+                    grabbed = clicked.Transformable;
+                    grabbedName = clicked.DisplayName;
+                }
+            }
+            // ...or anywhere on a selected actor's body (the circle at their feet is easy to miss).
+            if(grabbed == null && _clickedIndices.Count == 0 && !uiState.AnyWindowHovered && !uiState.PopupOpen)
+                grabbed = SelectedUnderMouse(out grabbedName);
+            if(grabbed == null)
                 return;
 
             _grabTargets.Clear();
             foreach(var (_, target, _) in _entityManager.GetAllSelectedTransformables())
                 if(!target.IsTransformFrozen)
                     _grabTargets.Add((target, target.Transform));
-            if(!_grabTargets.Any(t => ReferenceEquals(t.Target, clicked.Transformable)))
-                _grabTargets.Add((clicked.Transformable, clicked.Transformable.Transform));
+            if(!_grabTargets.Any(t => ReferenceEquals(t.Target, grabbed)))
+                _grabTargets.Add((grabbed, grabbed.Transform));
 
-            _grabPrimary = clicked.Transformable;
+            _grabPrimary = grabbed;
             _grabVertical = ImGui.GetIO().KeyShift;
             if(!TryAnchorGrab())
             {
+                Brio.Log.Info("[Grab] Couldn't start: the grabbed thing isn't on screen.");
                 _grabTargets.Clear();
                 _grabPrimary = null;
                 return;
             }
+            Brio.Log.Debug($"[Grab] Started on {grabbedName} ({_grabTargets.Count} selected).");
             _grabbing = true;
         }
 
@@ -813,13 +828,17 @@ public unsafe class PosingOverlayWindow : MediatorWindow
         }
 
         var current = _grabPrimary.Transform.Position;
-        if(TryGrabPoint(current, out var hit))
+        if(TryGrabPoint(current, out var wanted))
         {
-            var wanted = hit + _grabOffset;
             if(_grabVertical)
                 wanted = new Vector3(current.X, wanted.Y, current.Z);
             else
+            {
                 wanted.Y = current.Y;
+                // Stick to floor: follow steps, slopes and table tops under it.
+                if(_posingService.GrabSnapToGround && GroundSnap.FloorBelow(wanted, lookFromAbove: 1.2f, maxDrop: 30f) is float floor)
+                    wanted.Y = floor;
+            }
 
             var delta = wanted - current;
             if(delta.LengthSquared() > 1e-10f)
@@ -854,89 +873,106 @@ public unsafe class PosingOverlayWindow : MediatorWindow
         ImGui.End();
     }
 
-    /// <summary>Remember where on the drag surface the mouse grabbed the thing, so it doesn't jump.</summary>
+    private Vector2 _grabScreenOffset;
+
+    /// <summary>A selected thing whose on-screen body (feet to about head height) is under the mouse.</summary>
+    private ITransformable? SelectedUnderMouse(out string name)
+    {
+        name = "";
+        var camera = _cameraService.GetCurrentCamera();
+        if(camera == null)
+            return null;
+        var mouse = MouseOnScreen();
+        foreach(var (_, target, _) in _entityManager.GetAllSelectedTransformables())
+        {
+            if(target.IsTransformFrozen)
+                continue;
+            var pos = target.Transform.Position;
+            float height = target is ActorEntity ? 1.7f : 0.3f;
+            if(!camera->WorldToScreen(pos, out var feet) || !camera->WorldToScreen(pos + new Vector3(0, height, 0), out var head))
+                continue;
+            float pad = 45f * ImGuiHelpers.GlobalScale;
+            var min = Vector2.Min(feet, head) - new Vector2(pad);
+            var max = Vector2.Max(feet, head) + new Vector2(pad);
+            if(mouse.X >= min.X && mouse.X <= max.X && mouse.Y >= min.Y && mouse.Y <= max.Y)
+            {
+                name = (target as Entity)?.FriendlyName ?? "selection";
+                return target;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>The mouse, in the same screen space as the overlay's circles.</summary>
+    private static Vector2 MouseOnScreen() => ImGui.GetMousePos() - ImGui.GetMainViewport().Pos;
+
+    /// <summary>Remember where on the thing the mouse grabbed it, so it doesn't jump.</summary>
     private bool TryAnchorGrab()
     {
         if(_grabPrimary is null)
             return false;
-        var pos = _grabPrimary.Transform.Position;
-        if(!TryGrabPoint(pos, out var hit))
+        var camera = _cameraService.GetCurrentCamera();
+        if(camera == null || !camera->WorldToScreen(_grabPrimary.Transform.Position, out var screen))
             return false;
-        _grabOffset = pos - hit;
+        _grabScreenOffset = MouseOnScreen() - screen;
         return true;
     }
 
     /// <summary>
-    /// Where the mouse points on the drag surface: the flat ground plane through the object,
-    /// or (holding Shift) an upright plane through it facing the camera.
+    /// Where the grabbed thing should go so it sits under the mouse: on the flat ground through
+    /// it, or (holding Shift) straight up/down. Uses the same screen math as the overlay's
+    /// circles, a few small steps at a time.
     /// </summary>
-    private bool TryGrabPoint(Vector3 through, out Vector3 hit)
+    private bool TryGrabPoint(Vector3 current, out Vector3 result)
     {
-        hit = default;
-        if(!TryMouseRay(out var origin, out var dir, out var forward))
-            return false;
-
-        Vector3 normal;
-        if(_grabVertical)
-        {
-            normal = new Vector3(forward.X, 0, forward.Z);
-            if(normal.LengthSquared() < 1e-6f)
-                return false;
-            normal = Vector3.Normalize(normal);
-        }
-        else
-        {
-            normal = Vector3.UnitY;
-        }
-
-        float denom = Vector3.Dot(dir, normal);
-        if(MathF.Abs(denom) < 1e-4f)
-            return false;
-        float t = Vector3.Dot(through - origin, normal) / denom;
-        if(t <= 0f || t > 150f)
-            return false; // behind the camera or off toward the horizon
-        hit = origin + dir * t;
-        return true;
-    }
-
-    private bool TryMouseRay(out Vector3 origin, out Vector3 dir, out Vector3 forward)
-    {
-        origin = dir = forward = default;
+        result = current;
         var camera = _cameraService.GetCurrentCamera();
         if(camera == null)
             return false;
 
-        var view = camera->GetViewMatrix();
-        var proj = camera->GetProjectionMatrix();
-        if(!Matrix4x4.Invert(view, out var invView) || !Matrix4x4.Invert(view * proj, out var invViewProj))
-            return false;
-        origin = invView.Translation;
-
-        var io = ImGui.GetIO();
-        if(io.DisplaySize.X <= 0 || io.DisplaySize.Y <= 0)
-            return false;
-        var mouse = ImGui.GetMousePos() - ImGui.GetMainViewport().Pos;
-
-        bool Unproject(float x, float y, out Vector3 point)
+        var target = MouseOnScreen() - _grabScreenOffset;
+        const float h = 0.05f;
+        var p = current;
+        for(int iter = 0; iter < 8; iter++)
         {
-            var p = Vector4.Transform(new Vector4(x, y, 0.5f, 1f), invViewProj);
-            point = default;
-            if(MathF.Abs(p.W) < 1e-8f)
-                return false;
-            point = new Vector3(p.X, p.Y, p.Z) / p.W;
-            return true;
+            if(!camera->WorldToScreen(p, out var s))
+            {
+                if(iter == 0)
+                    return false;
+                break; // went off screen: keep the last good spot
+            }
+            var err = target - s;
+            if(err.LengthSquared() < 0.25f)
+                break;
+
+            if(_grabVertical)
+            {
+                if(!camera->WorldToScreen(p + new Vector3(0, h, 0), out var sy))
+                    break;
+                float perMeter = (sy.Y - s.Y) / h;
+                if(MathF.Abs(perMeter) < 1e-3f)
+                    break;
+                p.Y += Math.Clamp(err.Y / perMeter, -5f, 5f);
+            }
+            else
+            {
+                if(!camera->WorldToScreen(p + new Vector3(h, 0, 0), out var sx) || !camera->WorldToScreen(p + new Vector3(0, 0, h), out var sz))
+                    break;
+                var a = (sx - s) / h; // screen movement per meter along X
+                var b = (sz - s) / h; // ... along Z
+                float det = a.X * b.Y - a.Y * b.X;
+                if(MathF.Abs(det) < 1e-4f)
+                    break; // looking straight along the ground: can't tell
+                float dx = (err.X * b.Y - err.Y * b.X) / det;
+                float dz = (a.X * err.Y - a.Y * err.X) / det;
+                var step = new Vector2(dx, dz);
+                if(step.Length() > 10f)
+                    step = Vector2.Normalize(step) * 10f;
+                p.X += step.X;
+                p.Z += step.Y;
+            }
         }
-
-        if(!Unproject(mouse.X / io.DisplaySize.X * 2f - 1f, 1f - mouse.Y / io.DisplaySize.Y * 2f, out var mousePoint)
-            || !Unproject(0f, 0f, out var centerPoint))
-            return false;
-
-        var d = mousePoint - origin;
-        var f = centerPoint - origin;
-        if(d.LengthSquared() < 1e-12f || f.LengthSquared() < 1e-12f)
-            return false;
-        dir = Vector3.Normalize(d);
-        forward = Vector3.Normalize(f);
+        result = p;
         return true;
     }
 

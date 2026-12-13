@@ -43,7 +43,13 @@ public enum InputAction
 
     Brio_Ctrl,
     Brio_Alt,
-    Brio_Shift
+    Brio_Shift,
+
+    // BillyBrio (added at the end so existing saved key bindings keep their meaning)
+    BillyBrio_GrabTool,
+    BillyBrio_PauseAll,
+    BillyBrio_Screenshot,
+    BillyBrio_SnapToGround,
 }
 
 public enum InputOverlayAction

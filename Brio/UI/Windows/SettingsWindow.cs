@@ -1420,6 +1420,14 @@ public class SettingsWindow : Window
                 DrawKeyBind(InputAction.Posing_Universal);
                 DrawKeyBind(InputAction.Posing_ToggleWorld);
             }
+
+            if(ImGui.CollapsingHeader("BillyBrio"))
+            {
+                DrawKeyBind(InputAction.BillyBrio_GrabTool);
+                DrawKeyBind(InputAction.BillyBrio_PauseAll);
+                DrawKeyBind(InputAction.BillyBrio_Screenshot);
+                DrawKeyBind(InputAction.BillyBrio_SnapToGround);
+            }
         }
 
         ImBrio.SeparatorText("Advanced");
@@ -1437,7 +1445,14 @@ public class SettingsWindow : Window
 
     private void DrawKeyBind(InputAction keyAction)
     {
-        string evtText = Localize.Get($"keys.{keyAction}") ?? keyAction.ToString();
+        string evtText = keyAction switch
+        {
+            InputAction.BillyBrio_GrabTool => "Grab tool on/off",
+            InputAction.BillyBrio_PauseAll => "Pause / play all actors",
+            InputAction.BillyBrio_Screenshot => "Take screenshot (transparent or normal, as picked)",
+            InputAction.BillyBrio_SnapToGround => "Snap selection to the ground",
+            _ => Localize.Get($"keys.{keyAction}") ?? keyAction.ToString(),
+        };
 
         if(KeybindEditor.KeySelector(evtText, keyAction, _configurationService.Configuration.InputManager))
         {

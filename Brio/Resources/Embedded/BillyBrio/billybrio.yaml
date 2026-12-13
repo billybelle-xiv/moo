@@ -76,6 +76,24 @@ guide:
       - "Drag any edge or corner of the main window to resize it."
       
 changelog:
+  - version: "1.0.28"
+    date: "December 12th 2026"
+    tagline: "A pause that really pauses"
+    items:
+      - "Pausing an animation now holds it exactly where it is, every frame (body and face). Fixes the animation still playing after pausing, and the scrubber getting stuck at the end of an animation."
+      - "Scrubbing moves the face with the body, and the animation stays where you drop it."
+      - "Turning off 'Hide the game's windows in GPose' brings the windows back more reliably (and the log says how many came back)."
+      - "Fixed: hiding people made your own actors' emote props and held weapons vanish (like the spear in Simulation F, or a prop once you scrubbed). Anything attached to one of your GPose actors is now always left alone."
+      - "Grab tool fixed: it now uses the same screen math as the overlay's circles (more reliable), and you can grab a selected actor by clicking anywhere on their body, not just the small circle at their feet."
+      - "'Hide people, NPCs, mobs and minions' now hides their effects too (modded emote glows, distortion and so on), so they don't show up in GPose or warp BillyDrop. Your own actors' effects stay."
+      - "Emote picker: star your favorite emotes to keep them at the top, and your recently played ones show up there too."
+      - "Emote picker: 'Play on every selected actor' plays the emote on all the actors you have selected at once (great for group shots)."
+      - "Snap to ground: a new button in the posing toolbar drops the selected actors and props onto the floor under them. The Grab tool can stick things to the floor while you drag them (follows steps, slopes and table tops; on by default)."
+      - "Transparent screenshots trim the empty space around you (with a small margin), so the PNG is ready to post. Toggle: 'Trim the empty space around you'."
+      - "Click the 'screenshot saved' popup to open the folder with your picture selected."
+      - "Auto-save also saves your scene the moment the game asks 'End group pose?', so the last minute of work isn't lost when you leave GPose. (Brio's Auto-Save window has your saves.)"
+      - "New hotkeys (Settings > Keybinds > BillyBrio): Grab tool on/off (Ctrl+G), Pause / play all actors (Ctrl+P), Take screenshot and Snap to ground (set your own keys)."
+
   - version: "1.0.27"
     date: "December 11th 2026"
     tagline: "Smart preview camera"

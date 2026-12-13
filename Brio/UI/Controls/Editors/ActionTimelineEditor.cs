@@ -327,6 +327,7 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
 
     private void DrawEmotePicker()
     {
+        var ui = _configService.Configuration.Interface;
         var playing = _capability.HasBaseOverride ? Emotes().Find(e => e.Timeline == _capability.SlotedBaseAnimation) : null;
 
         ImGui.SetNextItemWidth(MaxItemWidth);
@@ -348,35 +349,124 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
         ImGui.SetNextItemWidth(280 * ImGuiHelpers.GlobalScale);
         ImGui.InputTextWithHint("###emote_search", "Search emotes (e.g. dance, sit, cheer)...", ref s_emoteSearch, 64);
 
+        bool allSelected = ui.EmoteOnAllSelected;
+        if(ImGui.Checkbox("Play on every selected actor###emote_all_selected", ref allSelected))
+        {
+            ui.EmoteOnAllSelected = allSelected;
+            _configService.ApplyChange();
+        }
+        if(ImGui.IsItemHovered())
+            ImGui.SetTooltip("On: the emote plays on all the actors you have selected (Shift+click actors to select several).\nOff: only on this actor.");
+
         float icon = ImGui.GetTextLineHeight() * 1.6f;
         using(var child = ImRaii.Child("###emote_list", new Vector2(280 * ImGuiHelpers.GlobalScale, 320 * ImGuiHelpers.GlobalScale), true))
         {
             if(child.Success)
             {
-                foreach(var e in Emotes())
-                {
-                    if(s_emoteSearch.Length > 0 && !e.Name.Contains(s_emoteSearch, StringComparison.OrdinalIgnoreCase))
-                        continue;
+                var all = Emotes();
+                bool searching = s_emoteSearch.Length > 0;
 
-                    var tex = UIManager.Instance.TextureProvider.GetFromGameIcon(e.Icon).GetWrapOrEmpty();
-                    ImGui.Image(tex.Handle, new Vector2(icon));
-                    ImGui.SameLine();
-                    var y = ImGui.GetCursorPosY();
-                    ImGui.SetCursorPosY(y + (icon - ImGui.GetTextLineHeight()) * 0.5f);
-                    bool isPlaying = playing == e;
-                    if(ImGui.Selectable($"{e.Name}###emote_{e.Timeline}", isPlaying))
+                if(!searching)
+                {
+                    var favorites = all.FindAll(e => ui.FavoriteEmotes.Contains(e.Name));
+                    if(favorites.Count > 0)
                     {
-                        _capability.SlotedBaseAnimation = e.Timeline;
-                        if(_capability.SpeedMultiplier == 0f || _capability.IsPaused)
-                            _capability.ResetOverallSpeedOverride();
-                        _capability.ApplyBaseOverride(e.Timeline, true);
+                        ImGui.TextDisabled("Favorites");
+                        foreach(var e in favorites)
+                            DrawEmoteRow(e, playing, icon, "fav");
+                        ImGui.Separator();
                     }
-                    if(ImGui.IsItemHovered())
-                        ImGui.SetTooltip($"/{e.Name.ToLowerInvariant()}  ({e.Category})\nClick to play it on this actor.");
+
+                    var recents = new List<EmoteChoice>();
+                    foreach(var name in ui.RecentEmotes)
+                    {
+                        var e = all.Find(x => x.Name == name);
+                        if(e != null && !ui.FavoriteEmotes.Contains(e.Name))
+                            recents.Add(e);
+                    }
+                    if(recents.Count > 0)
+                    {
+                        ImGui.TextDisabled("Recent");
+                        foreach(var e in recents)
+                            DrawEmoteRow(e, playing, icon, "recent");
+                        ImGui.Separator();
+                    }
+                    ImGui.TextDisabled("All emotes");
+                }
+
+                foreach(var e in all)
+                {
+                    if(searching && !e.Name.Contains(s_emoteSearch, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    DrawEmoteRow(e, playing, icon, "all");
                 }
             }
         }
-        ImGui.TextDisabled("Stop it with the Stop button next to Base.");
+        ImGui.TextDisabled("Star an emote to keep it at the top. Stop: the Stop button next to Base.");
+    }
+
+    private void DrawEmoteRow(EmoteChoice e, EmoteChoice? playing, float icon, string section)
+    {
+        var ui = _configService.Configuration.Interface;
+        using var id = ImRaii.PushId($"{section}_{e.Timeline}");
+
+        // Star: add/remove from favorites.
+        bool fav = ui.FavoriteEmotes.Contains(e.Name);
+        using(ImRaii.PushColor(ImGuiCol.Text, fav ? new Vector4(1f, 0.82f, 0.25f, 1f) : ImGui.GetStyle().Colors[(int)ImGuiCol.TextDisabled]))
+        using(ImRaii.PushFont(Dalamud.Interface.UiBuilder.IconFont))
+        {
+            if(ImGui.Selectable($"{FontAwesomeIcon.Star.ToIconString()}###star", false, ImGuiSelectableFlags.None, new Vector2(ImGui.GetTextLineHeight() * 1.2f, icon)))
+            {
+                if(fav) ui.FavoriteEmotes.Remove(e.Name);
+                else ui.FavoriteEmotes.Add(e.Name);
+                _configService.ApplyChange();
+            }
+        }
+        if(ImGui.IsItemHovered())
+            ImGui.SetTooltip(fav ? "Remove from favorites" : "Add to favorites");
+        ImGui.SameLine();
+
+        var tex = UIManager.Instance.TextureProvider.GetFromGameIcon(e.Icon).GetWrapOrEmpty();
+        ImGui.Image(tex.Handle, new Vector2(icon));
+        ImGui.SameLine();
+        var y = ImGui.GetCursorPosY();
+        ImGui.SetCursorPosY(y + (icon - ImGui.GetTextLineHeight()) * 0.5f);
+        if(ImGui.Selectable($"{e.Name}###emote", playing == e))
+            PlayEmote(e);
+        if(ImGui.IsItemHovered())
+            ImGui.SetTooltip($"/{e.Name.ToLowerInvariant()}  ({e.Category})\nClick to play it.");
+    }
+
+    private void PlayEmote(EmoteChoice e)
+    {
+        var ui = _configService.Configuration.Interface;
+
+        var targets = new List<ActionTimelineCapability> { _capability };
+        if(ui.EmoteOnAllSelected)
+        {
+            foreach(var id in _entityManager.SelectedEntities)
+            {
+                if(_entityManager.TryGetEntity(id, out var entity)
+                    && entity.TryGetCapability<ActionTimelineCapability>(out var other)
+                    && !targets.Contains(other))
+                    targets.Add(other);
+            }
+        }
+
+        foreach(var cap in targets)
+        {
+            cap.SlotedBaseAnimation = e.Timeline;
+            if(cap.SpeedMultiplier == 0f || cap.IsPaused)
+                cap.ResetOverallSpeedOverride();
+            cap.ApplyBaseOverride(e.Timeline, true);
+        }
+
+        // Most recent first, 8 at most.
+        ui.RecentEmotes.Remove(e.Name);
+        ui.RecentEmotes.Insert(0, e.Name);
+        if(ui.RecentEmotes.Count > 8)
+            ui.RecentEmotes.RemoveRange(8, ui.RecentEmotes.Count - 8);
+        _configService.ApplyChange();
     }
 
     private void DrawBlend()
@@ -495,9 +585,9 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
                 var duration = anim->Duration;
                 var time = control->hkaAnimationControl.LocalTime;
                 ImGui.SetNextItemWidth(width);
-                if(ImGui.SliderFloat($"###scrub_{p}_{c}", ref time, 0f, duration, "%.2f", ImGuiSliderFlags.AlwaysClamp))
+                if(ImGui.SliderFloat($"###scrub_{p}_{c}", ref time, 0f, Math.Max(duration, 0.001f), "%.2f", ImGuiSliderFlags.AlwaysClamp))
                 {
-                    control->hkaAnimationControl.LocalTime = time;
+                    _capability.ScrubTo((nint)control, time, sameAnimationToo: false);
                 }
                 if(ImGui.IsItemActive() && _capability.SpeedMultiplier != 0f)
                 {
@@ -555,7 +645,7 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
         if(duration <= 0.001f)
             duration = 0.001f; // a zero-length animation made the scrubber impossible to move
         if(ImGui.SliderFloat($"###scrub_001_{_capability.Entity.Id}", ref time, 0f, duration, "%.2f", ImGuiSliderFlags.AlwaysClamp))
-            control->hkaAnimationControl.LocalTime = time;
+            _capability.ScrubTo((nint)control, time);
         // Holding the scrubber pauses the animation, even before the value changes (otherwise
         // it kept playing underneath and the bar kept sliding).
         if(ImGui.IsItemActive() && _capability.SpeedMultiplier != 0f)
