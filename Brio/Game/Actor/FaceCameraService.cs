@@ -1,4 +1,5 @@
 using Brio.Capabilities.Actor;
+using Brio.Core;
 using Brio.Capabilities.Posing;
 using Brio.Game.Posing;
 using Brio.Entities;
