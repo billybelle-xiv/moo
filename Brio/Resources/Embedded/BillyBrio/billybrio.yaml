@@ -101,6 +101,13 @@ guide:
       - "This guide is always here in the Guide tab of the What's New window."
 
 changelog:
+  - version: "1.0.30"
+    date: "December 12th 2026"
+    tagline: "Faster GPose in busy areas"
+    items:
+      - "Fixed: with many idle stances, the number buttons ran into the Idle label. They now shrink to fit."
+      - "Entering GPose in busy areas: BillyBrio no longer switches off everyone's drawing in the very first frames (100+ people at once flooded the game's loading, which is likely what kept you on a long black screen). Until your GPose character has loaded, people are only made invisible; after that they're switched off a few per frame. The log now says how long your character took to be ready."
+
   - version: "1.0.29"
     date: "December 12th 2026"
     tagline: "Clean starts and smooth scrubbing"
