@@ -61,6 +61,12 @@ public unsafe class FlatBackgroundRenderer : IDisposable
         public uint CapScale;        // 1 = full size, 2 = shrunk to half (each pixel = a 2x2 average)
         public float CapWeight;      // 1 / frames averaged per color
         public uint CapPhase;        // which background color is being added in (0-based)
+        // Gradient backdrop: color 2 (w = 1: on), the line (direction xy, midpoint, softness),
+        // the circle (center xy, size, curve), type (x = 1: circle).
+        public Vector4 GradColor;
+        public Vector4 GradLine;
+        public Vector4 GradShape;
+        public Vector4 GradType;
     }
 
     private const string ShaderSource = @"
@@ -96,6 +102,10 @@ cbuffer Params : register(b0)
     uint   CapScale;
     float  CapWeight;
     uint   CapPhase;
+    float4 GradColor;
+    float4 GradLine;
+    float4 GradShape;
+    float4 GradType;
 };
 
 Texture2D DepthTex : register(t0);
@@ -319,6 +329,31 @@ float4 PSDilate(VSOut2 i) : SV_Target
     return float4(chara, back, 0, 0);
 }
 
+// The backdrop color at a pixel: the solid color, or the gradient when it's on.
+float3 Paint(int2 px)
+{
+    if (GradColor.w < 0.5)
+        return Color.rgb;
+    float2 p = (float2(px) + 0.5) / ScreenSize;
+    float t;
+    if (GradType.x > 0.5)
+    {
+        float2 d = (p - GradShape.xy) * float2(ScreenSize.x / ScreenSize.y, 1);
+        t = length(d) / max(GradShape.z, 0.001);
+    }
+    else
+    {
+        t = dot(p - 0.5, GradLine.xy) + 0.5;
+    }
+    t = saturate((t - GradLine.z) / max(GradLine.w, 0.001) + 0.5);
+    t = pow(t, max(GradShape.w, 0.05));
+    t = t * t * (3.0 - 2.0 * t);
+    float3 c = lerp(Color.rgb, GradColor.rgb, t);
+    // A touch of noise so the blend has no visible bands.
+    float n = frac(sin(dot(float2(px), float2(12.9898, 78.233))) * 43758.5453) - 0.5;
+    return saturate(c + n / 255.0);
+}
+
 float3 SceneAt(int2 px)
 {
     return SceneTex.Load(int3(clamp(px, int2(0, 0), int2(ScreenSize) - 1), 0)).rgb;
@@ -331,7 +366,7 @@ float3 SceneAt(int2 px)
 float3 ReplaceBackground(int2 px)
 {
     if (HasScene == 0 || StencilKeepMask == 0 || HasStencil == 0 || FringeRadius == 0)
-        return Color.rgb;
+        return Paint(px);
 
     static const float2 dirs[8] = {
         float2(1, 0), float2(-1, 0), float2(0, 1), float2(0, -1),
@@ -351,7 +386,7 @@ float3 ReplaceBackground(int2 px)
         }
     }
     if (!nearChar)
-        return Color.rgb;
+        return Paint(px);
 
     float3 hairSum = 0; float hairCount = 0;
     float3 backSum = 0; float backCount = 0;
@@ -382,7 +417,7 @@ float3 ReplaceBackground(int2 px)
     }
 
     if (hairCount == 0 || backCount == 0)
-        return Color.rgb;
+        return Paint(px);
 
     float3 hair = hairSum / hairCount;
     float3 back = backSum / backCount;
@@ -392,12 +427,12 @@ float3 ReplaceBackground(int2 px)
     // scenery is still behind this spot (ground, buildings), just paint it, so the
     // scenery can't show through as a ring around you.
     if (length(back - Color.rgb) > 0.08 || length(here - Color.rgb) > length(hair - Color.rgb) + 0.15)
-        return Color.rgb;
+        return Paint(px);
 
     float3 span = hair - back;
     float amount = saturate(dot(here - back, span) / max(dot(span, span), 0.0004));
 
-    return saturate(here + (Color.rgb - back) * (1.0 - amount));
+    return saturate(here + (Paint(px) - back) * (1.0 - amount));
 }
 
 // With the color painted inside the game's drawing: near your characters keep the game's
@@ -455,7 +490,7 @@ float3 InjectedBackground(int2 px)
         float2(0.7071, 0.7071), float2(-0.7071, 0.7071), float2(0.7071, -0.7071), float2(-0.7071, -0.7071) };
 
     if (HasScene == 0 || StencilKeepMask == 0 || HasStencil == 0)
-        return Color.rgb;
+        return Paint(px);
 
     int reach = max((int)FringeRadius, 8);
     bool nearChar = false;
@@ -472,7 +507,7 @@ float3 InjectedBackground(int2 px)
     // Long flyaway strands can reach far from the solid hair: inside your actors' area,
     // anything the game drew over the color is kept wherever it is.
     if (!nearChar && (!InMyActorArea(px) || InGameWindow(px)))
-        return Color.rgb;
+        return Paint(px);
 
     // Away from the solid hair, a pixel that is just the background the game drew (most of
     // your actors' box) is plain color: no need to look around it.
@@ -480,7 +515,7 @@ float3 InjectedBackground(int2 px)
     {
         float3 dg = abs(SceneAt(px) - (Color.rgb - BgShift.rgb));
         if (max(dg.r, max(dg.g, dg.b)) < 0.012)
-            return Color.rgb;
+            return Paint(px);
     }
 
     // The background the game drew around here (just outside the hair).
@@ -496,16 +531,16 @@ float3 InjectedBackground(int2 px)
     float3 here = SceneAt(px);
 
     if (IsBrightenedBackground(here, back))
-        return Color.rgb;
+        return Paint(px);
 
     if (!nearChar)
     {
         // Far from the solid hair: only keep it if something was really drawn here.
         float3 dh = abs(here - back);
         if (max(dh.r, max(dh.g, dh.b)) < 0.012)
-            return Color.rgb;
+            return Paint(px);
     }
-    return saturate(here + (Color.rgb - back));
+    return saturate(here + (Paint(px) - back));
 }
 
 // Transparent screenshot pictures:
@@ -842,7 +877,7 @@ float4 PSMain(VSOut i) : SV_Target
             {
                 if (IsCloseCharacter(px))
                     discard;
-                return float4(Color.rgb, 1);
+                return float4(Paint(px), 1);
             }
 
             // With the color painted inside the game, the window was drawn on top of the
@@ -867,7 +902,7 @@ float4 PSMain(VSOut i) : SV_Target
             float a = saturate(length(here - back) / 0.2);
             if (a >= 0.999)
                 discard;
-            return float4(saturate(here + (Color.rgb - back) * (1.0 - a)), 1);
+            return float4(saturate(here + (Paint(px) - back) * (1.0 - a)), 1);
         }
     }
 
@@ -888,7 +923,7 @@ float4 PSMain(VSOut i) : SV_Target
                 float2 suv = (float2(px) + 0.5) / ScreenSize;
                 uint st = StencilTex.Load(int3(int2(suv * DepthUvScale * DepthSize), 0)).g;
                 if ((st & StencilKeepMask) != 0)
-                    return float4(Color.rgb, 1);
+                    return float4(Paint(px), 1);
             }
             return float4(InjectedBackground(px), 1);
         }
@@ -920,7 +955,7 @@ float4 PSMain(VSOut i) : SV_Target
         discard;
 
     // Output alpha = how much color to mix in (alpha blending is on).
-    return float4(Color.rgb, saturate(f * 1.25));
+    return float4(Paint(px), saturate(f * 1.25));
 }";
 
     // Depth-like textures in the game's RenderTargetManager, tried in this order.
@@ -961,6 +996,7 @@ float4 PSMain(VSOut i) : SV_Target
 
     // Read by the draw callback (render thread = the thread that runs Draw).
     public static Vector3 PaintColor;
+    private static FlatBackgroundSettings? Gradient;
     public static int DebugView;          // 0 off, 1 background mask (for testing only)
     public static int DepthSourceIndex;
     public static float Epsilon = 0.000001f;
@@ -1135,6 +1171,7 @@ float4 PSMain(VSOut i) : SV_Target
             return;
 
         PaintColor = flat.Settings.Color;
+        Gradient = flat.Settings;
         StencilKeepMask = (uint)Math.Clamp(flat.EffectiveStencilKeepMask, 0, 255);
         KeepGameWindows = flat.Settings.KeepGameWindows;
         KeepCharacters = flat.Settings.KeepMyStuffAnyDistance;
@@ -2277,6 +2314,16 @@ float4 PSMain(VSOut i) : SV_Target
                     HasTiles = tilesReady ? 1u : 0u,
                     CapDone = (uint)Math.Max(1, _capDone),
                 };
+                // Gradient backdrop (never during a transparent shot: that needs the plain colors).
+                var g = Gradient;
+                if(g is { GradientEnabled: true } && !(IsCapturing && !s_normalShot))
+                {
+                    float a = g.GradientAngle * MathF.PI / 180f;
+                    prm.GradColor = new Vector4(g.GradientColor, 1f);
+                    prm.GradLine = new Vector4(MathF.Sin(a), MathF.Cos(a), g.GradientMidpoint, Math.Max(0.01f, g.GradientSoftness));
+                    prm.GradShape = new Vector4(g.GradientCenterX, g.GradientCenterY, Math.Max(0.01f, g.GradientSize), Math.Clamp(g.GradientCurve, 0.1f, 5f));
+                    prm.GradType = new Vector4(g.GradientRadial ? 1f : 0f, 0, 0, 0);
+                }
                 for(int c = 0; c < MaxCapColors; c++)
                 {
                     prm.CapBack[c * 4] = _capBack[c].X;

@@ -4,6 +4,8 @@ using FFXIVClientStructs.Havok.Animation.Rig;
 using FFXIVClientStructs.Havok.Common.Base.Math.Quaternion;
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Diagnostics;
 using System.Numerics;
 using static FFXIVClientStructs.Havok.Animation.Rig.hkaPose;
 
@@ -22,65 +24,104 @@ public enum FaceCameraParts
 }
 
 /// <summary>
-/// "Face this camera": Brio turns the bones itself, right after it applies the pose.
-/// The game's own look-at runs earlier, so posed or physics bones (eyes in the face
-/// skeleton, breasts) didn't follow it. Turning bones here makes everything attached
-/// to them follow, the same as rotating them with the gizmo.
+/// "Face this camera" / "Look at an actor": Brio turns the bones itself, right after it applies
+/// the pose (so posed and physics bones follow, like rotating them with the gizmo).
+///
+/// Made to feel like the game's own look-at:
+///  - it eases in (eyes first and quick, then the head, then the body) instead of snapping;
+///  - it can keep following the camera / the other actor smoothly as they move;
+///  - heads turn left/right and up/down without tilting sideways, with smaller up/down limits;
+///  - stopping eases back to the pose instead of snapping.
 /// </summary>
 public static unsafe class FaceCameraAim
 {
-    private class AimState
+    private sealed class AimState
     {
         public Vector3 WorldTarget;
+        public Func<Vector3?>? Target;   // following: where to look this frame (null result = keep the last spot)
         public FaceCameraParts Parts;
         public float Strength = 0.7f;
-        // Worked out ONCE, the first frame after the click (each bone's turn, in model space),
-        // then reused every frame. So it doesn't keep re-aiming: you can tweak the head
-        // afterwards with the gizmo, and moving the camera doesn't drag the face along.
-        public System.Collections.Generic.Dictionary<string, Quaternion>? BodyTurns;
-        public System.Collections.Generic.Dictionary<string, Quaternion>? EyeTurns;
+        public bool Follow;
+        public bool FadingOut;
+        public bool Settled;             // not following: stop re-aiming once it has eased in (the head can then be tweaked)
+        public readonly Stopwatch Since = Stopwatch.StartNew();
+        public long LastTicks = Stopwatch.GetTimestamp();
+        public float Dt = 1f / 60f;
+        public readonly Dictionary<string, Quaternion> Smoothed = [];
     }
 
-    // (bone name, share of the remaining turn this bone takes, max degrees for this bone)
-    private static readonly (string Name, float Weight, float MaxDegrees)[] WaistBones =
+    // (bone, share of the remaining turn, max left/right degrees, max up/down degrees, how fast it catches up)
+    private readonly record struct Joint(string Name, float Weight, float MaxYaw, float MaxPitch, float Speed);
+
+    private static readonly Joint[] WaistBones = [new("j_kosi", 0.20f, 20f, 5f, 4f)];
+
+    private static readonly Joint[] ChestBones =
     [
-        ("j_kosi", 0.25f, 15f),
+        new("j_sebo_a", 0.12f, 8f, 4f, 5f),
+        new("j_sebo_b", 0.15f, 10f, 5f, 5f),
+        new("j_sebo_c", 0.20f, 12f, 6f, 5.5f),
     ];
 
-    private static readonly (string Name, float Weight, float MaxDegrees)[] ChestBones =
+    private static readonly Joint[] HeadBones =
     [
-        ("j_sebo_a", 0.15f, 8f),
-        ("j_sebo_b", 0.20f, 8f),
-        ("j_sebo_c", 0.25f, 10f),
+        new("j_kubi", 0.40f, 30f, 15f, 7f),
+        new("j_kao", 0.70f, 50f, 25f, 8f),
     ];
 
-    private static readonly (string Name, float Weight, float MaxDegrees)[] HeadBones =
+    private static readonly Joint[] EyeBones =
     [
-        ("j_kubi", 0.35f, 18f),
-        ("j_kao", 0.75f, 35f),
+        new("j_f_eye_l", 1.00f, 28f, 18f, 18f),
+        new("j_f_eye_r", 1.00f, 28f, 18f, 18f),
     ];
 
-    private static readonly (string Name, float Weight, float MaxDegrees)[] EyeBones =
-    [
-        ("j_f_eye_l", 1.00f, 22f),
-        ("j_f_eye_r", 1.00f, 22f),
-    ];
+    private const float SettleSeconds = 1.2f;   // not following: re-aim for this long, then hold still
+    private const float FadeOutSeconds = 0.9f;
 
     private static readonly ConcurrentDictionary<Skeleton, AimState> _aims = new();
 
-    public static void Set(Skeleton skeleton, Vector3 worldTarget, FaceCameraParts parts, float strength = 0.7f)
+    /// <summary>
+    /// Start looking at <paramref name="worldTarget"/>. With <paramref name="follow"/> and a
+    /// <paramref name="target"/>, keep following where it says each frame.
+    /// </summary>
+    public static void Set(Skeleton skeleton, Vector3 worldTarget, FaceCameraParts parts, float strength = 0.7f, bool follow = false, Func<Vector3?>? target = null)
     {
         if(parts == FaceCameraParts.None)
-            _aims.TryRemove(skeleton, out _);
-        else
-            _aims[skeleton] = new AimState { WorldTarget = worldTarget, Parts = parts, Strength = Math.Clamp(strength, 0f, 1f) };
+        {
+            Clear(skeleton);
+            return;
+        }
+
+        var state = new AimState
+        {
+            WorldTarget = worldTarget,
+            Parts = parts,
+            Strength = Math.Clamp(strength, 0f, 1f),
+            Follow = follow && target is not null,
+            Target = target,
+        };
+        // Already looking somewhere: carry on from where the bones are now (no jump back first).
+        if(_aims.TryGetValue(skeleton, out var old))
+        {
+            foreach(var kv in old.Smoothed)
+                state.Smoothed[kv.Key] = kv.Value;
+        }
+        _aims[skeleton] = state;
     }
 
-    public static void Clear(Skeleton skeleton) => _aims.TryRemove(skeleton, out _);
+    /// <summary>Stop looking: eases back to the pose.</summary>
+    public static void Clear(Skeleton skeleton)
+    {
+        if(_aims.TryGetValue(skeleton, out var aim) && !aim.FadingOut)
+        {
+            aim.FadingOut = true;
+            aim.Settled = false;
+            aim.Since.Restart();
+        }
+    }
 
     public static void ClearAll() => _aims.Clear();
 
-    public static bool IsAiming(Skeleton skeleton) => _aims.ContainsKey(skeleton);
+    public static bool IsAiming(Skeleton skeleton) => _aims.TryGetValue(skeleton, out var aim) && !aim.FadingOut;
 
     /// <summary>Waist, chest and head (the body skeleton). Run before face partials are reparented.</summary>
     public static void ApplyBody(Skeleton skeleton)
@@ -90,44 +131,60 @@ public static unsafe class FaceCameraAim
 
         try
         {
+            // Frame time (this runs first each frame).
+            long now = Stopwatch.GetTimestamp();
+            aim.Dt = Math.Clamp((now - aim.LastTicks) / (float)Stopwatch.Frequency, 0f, 0.1f);
+            aim.LastTicks = now;
+
+            if(aim.FadingOut && aim.Since.Elapsed.TotalSeconds > FadeOutSeconds)
+            {
+                _aims.TryRemove(skeleton, out _);
+                return;
+            }
+            if(!aim.Follow && !aim.FadingOut && !aim.Settled && aim.Since.Elapsed.TotalSeconds > SettleSeconds)
+                aim.Settled = true;
+
+            if(aim.Follow && !aim.FadingOut && aim.Target is not null)
+            {
+                try
+                {
+                    if(aim.Target() is Vector3 t)
+                        aim.WorldTarget = t;
+                }
+                catch
+                {
+                    // the camera / actor went away: keep looking at the last spot
+                }
+            }
+
             if(!TryGetTargetInModelSpace(skeleton, aim.WorldTarget, out var target))
                 return;
 
             var body = skeleton.Partials.Count > 0 ? skeleton.Partials[0] : null;
             if(body is null)
                 return;
-
             var pose = body.GetBestPose();
             if(pose == null)
                 return;
 
-            if(aim.BodyTurns is { } turns)
-            {
-                Replay(body, pose, turns);
-                return;
-            }
-
-            turns = new System.Collections.Generic.Dictionary<string, Quaternion>();
-            if(aim.Parts.HasFlag(FaceCameraParts.Waist))
-                AimChain(body, pose, WaistBones, target, null, aim.Strength, turns);
-            if(aim.Parts.HasFlag(FaceCameraParts.Chest))
-                AimChain(body, pose, ChestBones, target, null, aim.Strength, turns);
-            if(aim.Parts.HasFlag(FaceCameraParts.Head))
-                AimChain(body, pose, HeadBones, target, null, aim.Strength, turns);
-            aim.BodyTurns = turns;
+            // All chains run: parts you unticked ease back instead of snapping.
+            AimChain(body, pose, WaistBones, target, null, aim, "", aim.Parts.HasFlag(FaceCameraParts.Waist));
+            AimChain(body, pose, ChestBones, target, null, aim, "", aim.Parts.HasFlag(FaceCameraParts.Chest));
+            AimChain(body, pose, HeadBones, target, null, aim, "", aim.Parts.HasFlag(FaceCameraParts.Head));
         }
         catch(Exception ex)
         {
-            Brio.Log.Warning(ex, "[Face] Couldn't turn the body toward the camera; stopping for this character.");
-            Clear(skeleton);
+            Brio.Log.Warning(ex, "[Face] Couldn't turn the body toward the target; stopping for this character.");
+            _aims.TryRemove(skeleton, out _);
         }
     }
 
     /// <summary>Eyes (the face skeleton). Run after face partials are reparented to the head.</summary>
     public static void ApplyEyes(Skeleton skeleton)
     {
-        if(_aims.IsEmpty || !_aims.TryGetValue(skeleton, out var aim) || !aim.Parts.HasFlag(FaceCameraParts.Eyes))
+        if(_aims.IsEmpty || !_aims.TryGetValue(skeleton, out var aim))
             return;
+        bool wantEyes = aim.Parts.HasFlag(FaceCameraParts.Eyes);
 
         try
         {
@@ -161,27 +218,13 @@ public static unsafe class FaceCameraAim
                 if(bodyHeadRest is Quaternion bhr && faceHead is not null)
                     restFix = bhr * Quaternion.Conjugate(RestModelRotation(pose->Skeleton, faceHead.Index));
 
-                aim.EyeTurns ??= new System.Collections.Generic.Dictionary<string, Quaternion>();
-                var key = $"p{i}:";
-                bool have = aim.EyeTurns.ContainsKey(key + "done");
-                if(have)
-                {
-                    Replay(partial, pose, aim.EyeTurns, key);
-                }
-                else
-                {
-                    var eyeTurns = new System.Collections.Generic.Dictionary<string, Quaternion>();
-                    AimChain(partial, pose, EyeBones, target, restFix, 1f, eyeTurns);
-                    foreach(var kv in eyeTurns)
-                        aim.EyeTurns[key + kv.Key] = kv.Value;
-                    aim.EyeTurns[key + "done"] = Quaternion.Identity;
-                }
+                AimChain(partial, pose, EyeBones, target, restFix, aim, $"p{i}:", wantEyes);
             }
         }
         catch(Exception ex)
         {
-            Brio.Log.Warning(ex, "[Face] Couldn't turn the eyes toward the camera; stopping for this character.");
-            Clear(skeleton);
+            Brio.Log.Warning(ex, "[Face] Couldn't turn the eyes toward the target; stopping for this character.");
+            _aims.TryRemove(skeleton, out _);
         }
     }
 
@@ -207,73 +250,96 @@ public static unsafe class FaceCameraAim
         return true;
     }
 
-    /// <summary>Turns bones by the amounts worked out at the click (keys "name" or prefix + "name").</summary>
-    private static void Replay(PartialSkeleton partial, hkaPose* pose, System.Collections.Generic.Dictionary<string, Quaternion> turns, string prefix = "")
+    /// <summary>
+    /// Each bone in turn: work out its turn toward the target (from where its parents are now),
+    /// ease its current turn toward that, and apply it. Turns are kept relative to the bone, so
+    /// they ride along with the animation and later posing.
+    /// </summary>
+    private static void AimChain(PartialSkeleton partial, hkaPose* pose, Joint[] chain, Vector3 target, Quaternion? restFix,
+        AimState aim, string keyPrefix, bool partWanted)
     {
-        foreach(var kv in turns)
+        float strength = aim.Strength;
+        foreach(var joint in chain)
         {
-            if(!kv.Key.StartsWith(prefix) || kv.Key.EndsWith("done"))
-                continue;
-            var bone = partial.GetBone(kv.Key.Substring(prefix.Length));
-            if(bone is null)
-                continue;
-            var modelSpace = pose->AccessBoneModelSpace(bone.Index, PropagateOrNot.Propagate);
-            Transform current = modelSpace;
-            // Stored relative to the bone itself, so it follows later posing of the body.
-            var rotated = Quaternion.Normalize(current.Rotation * kv.Value);
-            modelSpace->Rotation = *(hkQuaternionf*)(&rotated);
-        }
-    }
-
-    private static void AimChain(PartialSkeleton partial, hkaPose* pose, (string Name, float Weight, float MaxDegrees)[] chain, Vector3 target, Quaternion? restFix,
-        float strength, System.Collections.Generic.Dictionary<string, Quaternion> record)
-    {
-        foreach(var (name, baseWeight, baseMaxDegrees) in chain)
-        {
-            var bone = partial.GetBone(name);
+            var bone = partial.GetBone(joint.Name);
             if(bone is null)
                 continue;
 
-            var rest = RestModelRotation(pose->Skeleton, bone.Index);
-            if(restFix is Quaternion fix)
-                rest = fix * rest;
+            string key = keyPrefix + joint.Name;
+            aim.Smoothed.TryGetValue(key, out var smoothed);
+            if(smoothed == default)
+                smoothed = Quaternion.Identity;
+            if((!partWanted || aim.FadingOut) && smoothed.IsIdentity)
+                continue; // nothing to ease back
 
             // Reading through Propagate keeps parents we already turned in sync.
             var modelSpace = pose->AccessBoneModelSpace(bone.Index, PropagateOrNot.Propagate);
             Transform current = modelSpace;
 
-            // Which way this bone faces now: its rest pose faces +Z (character forward).
-            var facing = Vector3.Normalize(Vector3.Transform(Vector3.UnitZ, Quaternion.Normalize(current.Rotation * Quaternion.Conjugate(rest))));
-            var toTarget = target - current.Position;
-            if(toTarget.LengthSquared() < 1e-6f)
-                continue;
-            toTarget = Vector3.Normalize(toTarget);
+            Quaternion desired;
+            if(aim.FadingOut || !partWanted)
+            {
+                desired = Quaternion.Identity;
+            }
+            else if(aim.Settled)
+            {
+                desired = smoothed; // eased in already: hold it (and leave the head free to tweak)
+            }
+            else
+            {
+                var rest = RestModelRotation(pose->Skeleton, bone.Index);
+                if(restFix is Quaternion fix)
+                    rest = fix * rest;
 
-            float weight = baseWeight * strength;
-            float maxDegrees = baseMaxDegrees * strength;
-            var turn = FromTo(facing, toTarget, weight, maxDegrees * MathF.PI / 180f);
-            if(turn == Quaternion.Identity)
-                continue;
+                var toTarget = target - current.Position;
+                if(toTarget.LengthSquared() < 1e-6f)
+                {
+                    desired = smoothed;
+                }
+                else
+                {
+                    var turn = NaturalTurn(current.Rotation, rest, Vector3.Normalize(toTarget),
+                        joint.Weight * strength,
+                        joint.MaxYaw * strength * MathF.PI / 180f,
+                        joint.MaxPitch * strength * MathF.PI / 180f);
+                    desired = Quaternion.Normalize(Quaternion.Conjugate(current.Rotation) * turn * current.Rotation);
+                }
+            }
 
-            record[name] = Quaternion.Normalize(Quaternion.Conjugate(current.Rotation) * turn * current.Rotation);
-            var rotated = Quaternion.Normalize(turn * current.Rotation);
+            // Ease toward it: quick for the eyes, slower for the head and body.
+            float alpha = 1f - MathF.Exp(-joint.Speed * aim.Dt);
+            smoothed = Quaternion.Normalize(Quaternion.Slerp(smoothed, desired, alpha));
+            aim.Smoothed[key] = smoothed;
+
+            if(smoothed.IsIdentity)
+                continue;
+            var rotated = Quaternion.Normalize(current.Rotation * smoothed);
             modelSpace->Rotation = *(hkQuaternionf*)(&rotated);
         }
     }
 
-    private static Quaternion FromTo(Vector3 from, Vector3 to, float weight, float maxRadians)
+    /// <summary>
+    /// The turn (in model space) that points this bone toward <paramref name="toTarget"/>, the way
+    /// people turn: left/right around the bone's own up, then up/down around its own side, with
+    /// no sideways tilt. Each part is a share of the remaining angle, within its limits.
+    /// </summary>
+    private static Quaternion NaturalTurn(Quaternion current, Quaternion rest, Vector3 toTarget, float weight, float maxYaw, float maxPitch)
     {
-        var dot = Math.Clamp(Vector3.Dot(from, to), -1f, 1f);
-        var angle = MathF.Acos(dot);
-        if(angle < 1e-4f)
+        // Rest → now: the bone's own frame (its forward was the character's forward, +Z, at rest).
+        var frame = Quaternion.Normalize(current * Quaternion.Conjugate(rest));
+        var local = Vector3.Transform(toTarget, Quaternion.Conjugate(frame));
+
+        float yaw = MathF.Atan2(local.X, local.Z);
+        float pitch = MathF.Atan2(local.Y, MathF.Sqrt(local.X * local.X + local.Z * local.Z));
+
+        // Target behind: turn to that side as far as allowed instead of spinning around.
+        yaw = Math.Clamp(yaw * weight, -maxYaw, maxYaw);
+        pitch = Math.Clamp(pitch * weight, -maxPitch, maxPitch);
+        if(MathF.Abs(yaw) < 1e-5f && MathF.Abs(pitch) < 1e-5f)
             return Quaternion.Identity;
 
-        var axis = Vector3.Cross(from, to);
-        if(axis.LengthSquared() < 1e-8f)
-            return Quaternion.Identity; // straight behind: don't spin around
-
-        angle = MathF.Min(angle * weight, maxRadians);
-        return Quaternion.CreateFromAxisAngle(Vector3.Normalize(axis), angle);
+        var swing = Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, -pitch);
+        return Quaternion.Normalize(frame * swing * Quaternion.Conjugate(frame));
     }
 
     /// <summary>A bone's rotation in its skeleton's rest (reference) pose, in model space.</summary>

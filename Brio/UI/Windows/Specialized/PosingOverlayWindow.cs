@@ -852,6 +852,25 @@ public unsafe class PosingOverlayWindow : MediatorWindow
             }
         }
 
+        // Tap Alt while dragging props: drop a copy right here and keep going (stamp a row of candles...).
+        if(ImGui.IsKeyPressed(ImGuiKey.LeftAlt, false) || ImGui.IsKeyPressed(ImGuiKey.RightAlt, false))
+        {
+            if(Brio.TryGetService<global::Brio.Game.WorldObjects.WorldObjectService>(out var worldObjects))
+            {
+                int copies = 0;
+                foreach(var (target, _) in _grabTargets)
+                {
+                    if(target is global::Brio.Entities.WorldObjects.WorldObjectEntity prop)
+                    {
+                        worldObjects.Clone(prop.GameBgObject); // the copy stays here; you keep dragging the original
+                        copies++;
+                    }
+                }
+                if(copies > 0)
+                    Brio.Log.Debug($"[Grab] Dropped {copies} copy/copies.");
+            }
+        }
+
         // Mouse wheel turns everything being dragged around the grabbed one.
         float wheel = ImGui.GetIO().MouseWheel;
         if(wheel != 0)
@@ -869,6 +888,8 @@ public unsafe class PosingOverlayWindow : MediatorWindow
         {
             ImGui.TextUnformatted(_grabVertical ? "Up / down" : "Sliding");
             ImGui.TextDisabled("Shift: up/down  Wheel: turn  Right-click: cancel");
+            if(_grabTargets.Any(t => t.Target is global::Brio.Entities.WorldObjects.WorldObjectEntity))
+                ImGui.TextDisabled("Alt: drop a copy here");
         }
         ImGui.End();
     }

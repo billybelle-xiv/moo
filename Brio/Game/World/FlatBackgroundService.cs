@@ -52,6 +52,18 @@ public class FlatBackgroundSettings
     public bool KeepSpawnedProps { get; set; } = true;   // with props spawned, fall back to the distance check so they stay
     public bool HideWeather { get; set; } = true;     // rain / floating particles
 
+    // BillyBrio gradient backdrop (solid color mode): from Color to GradientColor.
+    public bool GradientEnabled { get; set; } = false;
+    public bool GradientRadial { get; set; } = false;     // false = straight line, true = circle from a center
+    public Vector3 GradientColor { get; set; } = new(0.15f, 0.15f, 0.2f);
+    public float GradientAngle { get; set; } = 0f;       // degrees; 0 = top to bottom
+    public float GradientMidpoint { get; set; } = 0.5f;  // where the blend is half-way (0..1)
+    public float GradientSoftness { get; set; } = 1f;    // how wide the blend is (small = a hard edge)
+    public float GradientCenterX { get; set; } = 0.5f;   // radial center (0..1 across the screen)
+    public float GradientCenterY { get; set; } = 0.45f;
+    public float GradientSize { get; set; } = 0.75f;     // radial: how far it reaches (1 = screen height)
+    public float GradientCurve { get; set; } = 1f;       // >1 holds the first color longer, <1 the second
+
     // Advanced: raw game fog values the friendly controls feed into.
     public float StrengthScale { get; set; } = 10f;   // Opacity 1 → game fog opacity of this much
     public float SkyCover { get; set; } = 10f;        // game sky opacity

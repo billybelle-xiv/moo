@@ -1094,6 +1094,35 @@ public class SettingsWindow : Window
             ImGui.Unindent();
         }
 
+        bool idleCap = _configurationService.Configuration.Interface.IdleFrameCap;
+        if(ImGui.Checkbox("Save power when nothing moves (GPose)", ref idleCap))
+        {
+            _configurationService.Configuration.Interface.IdleFrameCap = idleCap;
+            _configurationService.ApplyChange();
+        }
+        if(ImGui.IsItemHovered())
+            ImGui.SetTooltip("When the camera hasn't moved and you haven't touched the mouse or keyboard for a moment,\nthe game draws fewer frames: your PC runs cooler and quieter.\nFull speed again the moment you move anything. Never during screenshots.");
+        if(idleCap)
+        {
+            ImGui.SameLine();
+            int capFps = _configurationService.Configuration.Interface.IdleFrameCapFps;
+            ImGui.SetNextItemWidth(110 * ImGuiHelpers.GlobalScale);
+            if(ImGui.SliderInt("###idle_cap_fps", ref capFps, 10, 60, "%d FPS while still"))
+            {
+                _configurationService.Configuration.Interface.IdleFrameCapFps = capFps;
+                _configurationService.ApplyChange();
+            }
+        }
+
+        bool startIdle = _configurationService.Configuration.Interface.StartGPoseIdle;
+        if(ImGui.Checkbox("Start GPose in your idle stance", ref startIdle))
+        {
+            _configurationService.Configuration.Interface.StartGPoseIdle = startIdle;
+            _configurationService.ApplyChange();
+        }
+        if(ImGui.IsItemHovered())
+            ImGui.SetTooltip("When you enter GPose, your character starts in its normal idle stance instead of carrying over\nwhatever emote or animation you were doing in the game. (Mounts and instruments are left alone.)");
+
         bool hideWindows = _configurationService.Configuration.Interface.HideGameWindowsInGPose;
         if(ImGui.Checkbox("Hide the game's windows in GPose", ref hideWindows))
         {

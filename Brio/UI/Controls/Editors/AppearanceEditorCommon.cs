@@ -43,6 +43,96 @@ public static class AppearanceEditorCommon
     private static bool _isCollectionsOpen = false;
     private static bool _isDesignsOpen = false;
     private static Dictionary<Guid, string>? _collections = [];
+
+    // ---------- BillyBrio: Glamourer designs by folder ----------
+
+    private static Dictionary<Guid, string>? _designFolders;
+
+    private sealed class DesignFolder
+    {
+        public readonly SortedDictionary<string, DesignFolder> Folders = new(StringComparer.OrdinalIgnoreCase);
+        public readonly List<(string Name, Guid Id)> Designs = [];
+    }
+
+    private static string FolderOf(string path)
+    {
+        int i = path.LastIndexOf('/');
+        return i > 0 ? path[..i] : "";
+    }
+
+    /// <summary>
+    /// Glamourer keeps each design's folder path ("Folder/Sub/Name") in sort_order.json in its
+    /// config folder. Empty if it can't be found (then the list is just flat, as before).
+    /// </summary>
+    private static Dictionary<Guid, string> LoadGlamourerFolders()
+    {
+        var result = new Dictionary<Guid, string>();
+        try
+        {
+            if(!Brio.TryGetService<Dalamud.Plugin.IDalamudPluginInterface>(out var pluginInterface))
+                return result;
+            var configs = pluginInterface.ConfigDirectory.Parent;
+            if(configs is null)
+                return result;
+            var file = System.IO.Path.Combine(configs.FullName, "Glamourer", "sort_order.json");
+            if(!System.IO.File.Exists(file))
+                return result;
+            using var doc = System.Text.Json.JsonDocument.Parse(System.IO.File.ReadAllText(file));
+            if(!doc.RootElement.TryGetProperty("Data", out var data) || data.ValueKind != System.Text.Json.JsonValueKind.Object)
+                return result;
+            foreach(var entry in data.EnumerateObject())
+            {
+                if(Guid.TryParse(entry.Name, out var id) && entry.Value.ValueKind == System.Text.Json.JsonValueKind.String)
+                    result[id] = entry.Value.GetString() ?? "";
+            }
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Debug(ex, "[BillyBrio] Couldn't read Glamourer's design folders.");
+        }
+        return result;
+    }
+
+    private static DesignFolder BuildDesignTree(Dictionary<Guid, string> designs, Dictionary<Guid, string> paths)
+    {
+        var root = new DesignFolder();
+        foreach(var (id, name) in designs)
+        {
+            var folder = root;
+            if(paths.TryGetValue(id, out var path))
+            {
+                var parts = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+                for(int i = 0; i < parts.Length - 1; i++)
+                {
+                    if(!folder.Folders.TryGetValue(parts[i], out var sub))
+                        folder.Folders[parts[i]] = sub = new DesignFolder();
+                    folder = sub;
+                }
+            }
+            folder.Designs.Add((name, id));
+        }
+        return root;
+    }
+
+    private static void DrawDesignFolder(DesignFolder folder, ActorAppearanceCapability capability)
+    {
+        foreach(var (name, sub) in folder.Folders)
+        {
+            using var id = ImRaii.PushId(name);
+            using var node = ImRaii.TreeNode($"{name}###folder");
+            if(node.Success)
+                DrawDesignFolder(sub, capability);
+        }
+        foreach(var (name, designId) in folder.Designs.OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            bool isSelected = capability.CurrentDesign.id == designId;
+            if(ImGui.Selectable($"{name}###design_{designId}", isSelected))
+            {
+                capability.CurrentDesign = (name, designId);
+                capability.SetDesign(designId);
+            }
+        }
+    }
     private static List<IPCProfileDataTuple> _profiles = [];
 
     public static void DrawPenumbraCollectionSwitcher(ActorAppearanceCapability capability)
@@ -146,14 +236,30 @@ public static class AppearanceEditorCommon
 
                 if(_collections is not null)
                 {
-                    foreach(var collection in from col in _collections orderby col.Value ascending select col)
+                    // BillyBrio: show Glamourer's own folders (flat list while searching).
+                    _designFolders ??= LoadGlamourerFolders();
+                    if(_search.Length > 0 || _designFolders.Count == 0)
                     {
-                        bool isSelected = collection.Value.Equals(currentDesign);
-                        if(ImGui.Selectable(collection.Value, isSelected))
+                        foreach(var collection in from col in _collections orderby col.Value ascending select col)
                         {
-                            capability.CurrentDesign = (collection.Value, collection.Key);
-                            capability.SetDesign(collection.Key);
+                            bool isSelected = capability.CurrentDesign.id == collection.Key;
+                            string folder = _designFolders.TryGetValue(collection.Key, out var path) ? FolderOf(path) : "";
+                            if(ImGui.Selectable($"{collection.Value}###design_{collection.Key}", isSelected))
+                            {
+                                capability.CurrentDesign = (collection.Value, collection.Key);
+                                capability.SetDesign(collection.Key);
+                            }
+                            if(folder.Length > 0)
+                            {
+                                ImGui.SameLine();
+                                ImGui.TextDisabled(folder);
+                            }
                         }
+                    }
+                    else
+                    {
+                        var root = BuildDesignTree(_collections, _designFolders);
+                        DrawDesignFolder(root, capability);
                     }
                 }
             }
@@ -162,6 +268,7 @@ public static class AppearanceEditorCommon
                 _isDesignsOpen = false;
                 _collections = [];
                 _search = "";
+                _designFolders = null;
             }
         }
 
