@@ -241,8 +241,39 @@ public class ActorSpawnService : MediatorSubscriberBase
             if(obj == null)
                 continue;
 
+            if(!IsBrioMade(obj))
+            {
+                if(global::Brio.Brio.TryGetService<OverworldHideService>(out var hide))
+                    hide.HideGPoseActor(obj);
+                continue;
+            }
             DestroyObject(obj);
         }
+    }
+
+    /// <summary>
+    /// BillyBrio: an actor BillyBrio spawned: this session, named like one ("Brio One"...),
+    /// or one BillyBrio is managing as a spawned actor (scenes, clones, nearby copies).
+    /// Other GPose actors are the game's or another plugin's (sync plugins make copies of your
+    /// synced people); deleting those while they're being worked on can freeze GPose.
+    /// </summary>
+    public bool IsBrioMade(IGameObject obj)
+    {
+        if(obj is null)
+            return false;
+        if(_createdIndexes.ContainsKey(obj.ObjectIndex))
+            return true;
+        if(obj.Name.TextValue.StartsWith("Brio ", StringComparison.Ordinal))
+            return true;
+        try
+        {
+            if(_entityManager.TryGetEntity(new EntityId(obj), out var entity)
+                && entity is ActorEntity actor
+                && actor.SpawnFlag != SpawnFlags.None)
+                return true;
+        }
+        catch { }
+        return false;
     }
 
     /// <summary>
@@ -258,7 +289,7 @@ public class ActorSpawnService : MediatorSubscriberBase
             if(obj == null || !obj.IsValid())
                 continue;
             var native = obj.Native();
-            if(!native->IsCharacter())
+            if(!native->IsCharacter() || !IsBrioMade(obj))
                 continue;
             // (Not RenderFlags: an actor you hid with the eye button has them set too.)
             if(native->DrawObject == null || !native->IsReadyToDraw())

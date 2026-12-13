@@ -101,6 +101,12 @@ guide:
       - "This guide is always here in the Guide tab of the What's New window."
 
 changelog:
+  - version: "1.0.35"
+    date: "December 12th 2026"
+    tagline: "No more endless loading"
+    items:
+      - "Fixed: Clear scene right after entering GPose could still leave you on an endless loading screen. Sync plugins make GPose copies of your synced people as GPose starts and keep working on them for a while; deleting one mid-work froze GPose. Clear (and New project / Destroy all) now removes only BillyBrio's own actors and hides the others for the rest of that GPose session instead, so your scene still ends up empty."
+
   - version: "1.0.34"
     date: "December 12th 2026"
     tagline: "Clear works again"

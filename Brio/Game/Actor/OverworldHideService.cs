@@ -59,8 +59,48 @@ public class OverworldHideService : IDisposable
         }
     }
 
+    // ---------- GPose actors from other plugins, hidden by Clear scene ----------
+    // (Sync plugins make GPose copies of your synced people and keep working on them; deleting
+    // one mid-work can leave GPose on an endless loading screen, so Clear hides them instead.)
+    private readonly Dictionary<int, ulong> _clearedOthers = [];
+
+    /// <summary>Keep this GPose actor hidden until GPose ends (or it goes away).</summary>
+    public void HideGPoseActor(IGameObject obj)
+    {
+        _clearedOthers[obj.ObjectIndex] = obj.GameObjectId;
+        KeepClearedHidden();
+    }
+
+    public int ClearedOthersCount => _clearedOthers.Count;
+
+    private unsafe void KeepClearedHidden()
+    {
+        if(_clearedOthers.Count == 0)
+            return;
+        List<int>? gone = null;
+        foreach(var (index, id) in _clearedOthers)
+        {
+            var obj = index < _objectTable.Length ? _objectTable[index] : null;
+            if(obj is null || obj.GameObjectId != id || obj.Address == 0)
+            {
+                (gone ??= []).Add(index);
+                continue;
+            }
+            var native = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)obj.Address;
+            if(native->DrawObject != null && native->DrawObject->IsVisible)
+                native->DrawObject->IsVisible = false;
+            SetWeaponsVisible(index, obj, false);
+        }
+        if(gone is not null)
+            foreach(var index in gone)
+                _clearedOthers.Remove(index);
+    }
+
     private void OnFrameworkUpdateInner()
     {
+        if(_gPoseService.IsGPosing)
+            KeepClearedHidden();
+
         var c = _configService.Configuration.Interface;
         var filter = c.HideOverworldInGPose
             ? new HideFilter(c.HidePlayers, c.HideNpcs, c.HideMonsters, c.HideCompanions, c.HideObjects, c.HideStrayModels)
@@ -845,6 +885,7 @@ public class OverworldHideService : IDisposable
 
     private void OnGPoseStateChange(bool newState)
     {
+        _clearedOthers.Clear(); // they're gone with GPose
         if(newState == false)
         {
             SoftRestoreAll();
