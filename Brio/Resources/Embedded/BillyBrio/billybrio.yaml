@@ -101,6 +101,13 @@ guide:
       - "This guide is always here in the Guide tab of the What's New window."
 
 changelog:
+  - version: "1.0.37"
+    date: "December 13th 2026"
+    tagline: "Leftover hunting"
+    items:
+      - "Clear scene, take two: the hidden copies' weapons, props and effects were still protected by the leftover hiding (it treated every GPose actor as yours). Now only your own actors count as yours, so their leftovers get hidden too."
+      - "New: type /brio leftovers in chat to write every visible leftover model and effect to the log (/xllog), with how far each is from your actors and other people, so any that still show can be tracked down."
+
   - version: "1.0.36"
     date: "December 13th 2026"
     tagline: "Cleared means cleared"

@@ -202,6 +202,79 @@ public class OverworldHideService : IDisposable
         }
     }
     private readonly HashSet<nint> _clearedUnder = [];
+    private readonly List<Vector3> _clearedPositionsTmp = [];
+
+    /// <summary>
+    /// "/brio leftovers": writes every visible model and effect that isn't one of your actors'
+    /// bodies to the log, with how far it is from your actors / hidden people and whether it
+    /// counts as attached to yours. For tracking down leftovers that still show.
+    /// </summary>
+    public unsafe int LogLeftovers()
+    {
+        var yours = new HashSet<nint>();
+        var yourSkeletons = new HashSet<nint>();
+        var yoursAt = new List<Vector3>();
+        var othersAt = new List<Vector3>();
+        for(int i = 0; i < _objectTable.Length; i++)
+        {
+            var o = _objectTable[i];
+            if(o is null || o.Address == 0)
+                continue;
+            var native = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)o.Address;
+            bool mine = (i == 0 || (i >= ActorTableHelpers.GPoseStart - 1 && i <= ActorTableHelpers.GPoseEnd)) && !_clearedOthers.ContainsKey(i);
+            (mine ? yoursAt : othersAt).Add(native->Position);
+            if(!mine || native->DrawObject == null)
+                continue;
+            yours.Add((nint)native->DrawObject);
+            var cb = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.CharacterBase*)native->DrawObject;
+            if(((FFXIVClientStructs.FFXIV.Client.Graphics.Scene.Object*)cb)->GetObjectType() == FFXIVClientStructs.FFXIV.Client.Graphics.Scene.ObjectType.CharacterBase && cb->Skeleton != null)
+                yourSkeletons.Add((nint)cb->Skeleton);
+        }
+
+        var world = FFXIVClientStructs.FFXIV.Client.Graphics.Scene.World.Instance();
+        if(world == null)
+            return 0;
+        int count = 0;
+        var stack = new Stack<nint>(); var seen = new HashSet<nint>();
+        stack.Push((nint)world);
+        Brio.Log.Info($"[Leftovers] Your actors: {yoursAt.Count}, other people: {othersAt.Count}, hidden by Clear: {_clearedOthers.Count}, hidden people: {_softHidden.Count}.");
+        while(stack.Count > 0 && seen.Count < 300000)
+        {
+            var parent = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.Object*)stack.Pop();
+            var first = parent->ChildObject;
+            var obj = first;
+            for(int n = 0; obj != null && n < 100000; n++)
+            {
+                if(!seen.Add((nint)obj))
+                    break;
+                var type = obj->GetObjectType();
+                if(type is FFXIVClientStructs.FFXIV.Client.Graphics.Scene.ObjectType.CharacterBase or FFXIVClientStructs.FFXIV.Client.Graphics.Scene.ObjectType.VfxObject)
+                {
+                    var d = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.DrawObject*)obj;
+                    if(d->IsVisible && !yours.Contains((nint)obj) && count < 300)
+                    {
+                        float near = float.MaxValue, other = float.MaxValue;
+                        foreach(var p in yoursAt) near = MathF.Min(near, Vector3.Distance(obj->Position, p));
+                        foreach(var p in othersAt) other = MathF.Min(other, Vector3.Distance(obj->Position, p));
+                        string what = type == FFXIVClientStructs.FFXIV.Client.Graphics.Scene.ObjectType.VfxObject ? "effect" : $"model ({((FFXIVClientStructs.FFXIV.Client.Graphics.Scene.CharacterBase*)obj)->GetModelType()})";
+                        string attached = type == FFXIVClientStructs.FFXIV.Client.Graphics.Scene.ObjectType.CharacterBase
+                            ? (IsAttachedToKept((FFXIVClientStructs.FFXIV.Client.Graphics.Scene.CharacterBase*)obj, yours, yourSkeletons) ? "attached to yours" : "not attached to yours")
+                            : "";
+                        string parentKind = parent == (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.Object*)world ? "world" : parent->GetObjectType().ToString();
+                        Brio.Log.Info($"[Leftovers] {what} at {obj->Position.X:0.0},{obj->Position.Y:0.0},{obj->Position.Z:0.0}: {near:0.0} m from yours, {other:0.0} m from others, under {parentKind} {attached}");
+                        count++;
+                    }
+                }
+                if(obj->ChildObject != null)
+                    stack.Push((nint)obj);
+                obj = obj->NextSiblingObject;
+                if(obj == first)
+                    break;
+            }
+        }
+        Brio.Log.Info($"[Leftovers] {count} visible model(s)/effect(s) that aren't your actors' bodies.");
+        return count;
+    }
 
     private void OnFrameworkUpdateInner()
     {
@@ -531,7 +604,7 @@ public class OverworldHideService : IDisposable
             slots.Add(i);
         foreach(var i in slots)
         {
-            if(i >= _objectTable.Length)
+            if(i >= _objectTable.Length || _clearedOthers.ContainsKey(i)) // Clear-scene-hidden copies aren't yours
                 continue;
             var obj = _objectTable[i];
             if(obj is null)
@@ -567,15 +640,22 @@ public class OverworldHideService : IDisposable
 
         // Where your actors and the hidden people stand (for effects floating loose in the world).
         var keptAt = _keptPositions; keptAt.Clear();
+        var clearedPositions = _clearedPositionsTmp; clearedPositions.Clear();
         foreach(var i in slots)
         {
             if(i >= _objectTable.Length)
                 continue;
             var o = _objectTable[i];
-            if(o is not null && o.Address != 0)
-                keptAt.Add(((FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)o.Address)->Position);
+            if(o is null || o.Address == 0)
+                continue;
+            var at = ((FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)o.Address)->Position;
+            if(_clearedOthers.ContainsKey(i))
+                clearedPositions.Add(at);
+            else
+                keptAt.Add(at);
         }
         var hiddenAt = _hiddenPositions; hiddenAt.Clear();
+        hiddenAt.AddRange(clearedPositions);
         foreach(var (index, nativePtr) in _hiddenNative)
         {
             if(_softHidden.ContainsKey(index) && nativePtr != 0 && index < _objectTable.Length && _objectTable[index] is { } ho && ho.Address == nativePtr)
