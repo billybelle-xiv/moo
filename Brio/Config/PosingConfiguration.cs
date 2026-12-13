@@ -6,6 +6,7 @@ namespace Brio.Config;
 
 public class PosingConfiguration
 {
+    public bool GrabSnapToGround { get; set; } = true; // BillyBrio Grab tool: stay on the floor while sliding
     // Overlay
     public bool OverlayDefaultsOn { get; set; } = false;
     public bool AllowGizmoAxisFlip { get; set; } = true;

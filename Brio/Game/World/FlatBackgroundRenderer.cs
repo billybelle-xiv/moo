@@ -1328,6 +1328,15 @@ float4 PSMain(VSOut i) : SV_Target
                     ImGui.SetTooltip("On: the shot is rendered at twice the PNG size (8K for a 4K PNG) and shrunk down,\nfor the smoothest hair strands. Very heavy at 4K: if the game gets too slow, Custom Resolution\nturns itself off and the shot stops. Off: the shot is rendered right at the PNG size.");
             }
 
+            bool autoCrop = cfg.Configuration.Interface.TransparentAutoCrop;
+            if(ImGui.Checkbox("Trim the empty space around you###billydrop_autocrop", ref autoCrop))
+            {
+                cfg.Configuration.Interface.TransparentAutoCrop = autoCrop;
+                cfg.ApplyChange();
+            }
+            if(ImGui.IsItemHovered())
+                ImGui.SetTooltip("Transparent shots: cut off the empty see-through space around your character (keeping a small margin),\nso the PNG is ready to post or edit. Off: the PNG keeps the full screen size.");
+
             bool matchHair = cfg.Configuration.Interface.TransparentMatchHair;
             if(ImGui.Checkbox("Match the backdrop to your hair (cleanest strands)###billydrop_matchhair", ref matchHair))
             {
@@ -1645,10 +1654,46 @@ float4 PSMain(VSOut i) : SV_Target
         if(!retry)
             global::Brio.Game.Core.PosingQualityService.Instance?.FullQualityForScreenshot(false);
 
-        Brio.PopToast(message, "BillyBrio",
-            ok ? Dalamud.Interface.ImGuiNotification.NotificationType.Success
-            : retry ? Dalamud.Interface.ImGuiNotification.NotificationType.Info
-            : Dalamud.Interface.ImGuiNotification.NotificationType.Warning);
+        var savedPath = ok ? s_lastSavedPath : null;
+        s_lastSavedPath = null;
+        if(savedPath is not null && System.IO.File.Exists(savedPath))
+        {
+            // Saved: clicking the popup opens the folder with the picture selected.
+            try
+            {
+                var note = Brio.NotificationManager.AddNotification(new Dalamud.Interface.ImGuiNotification.Notification
+                {
+                    Title = "BillyBrio",
+                    Content = message + "\n(Click to open the folder.)",
+                    Type = Dalamud.Interface.ImGuiNotification.NotificationType.Success,
+                    RespectUiHidden = false,
+                });
+                note.Click += _ =>
+                {
+                    try
+                    {
+                        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"/select,\"{savedPath}\"") { UseShellExecute = true });
+                    }
+                    catch(Exception ex)
+                    {
+                        Brio.Log.Warning(ex, "[BillyBrio] Couldn't open the screenshot folder.");
+                    }
+                    note.DismissNow();
+                };
+            }
+            catch(Exception ex)
+            {
+                Brio.Log.Warning(ex, "[BillyBrio] Couldn't show the clickable screenshot popup.");
+                Brio.PopToast(message, "BillyBrio", Dalamud.Interface.ImGuiNotification.NotificationType.Success);
+            }
+        }
+        else
+        {
+            Brio.PopToast(message, "BillyBrio",
+                ok ? Dalamud.Interface.ImGuiNotification.NotificationType.Success
+                : retry ? Dalamud.Interface.ImGuiNotification.NotificationType.Info
+                : Dalamud.Interface.ImGuiNotification.NotificationType.Warning);
+        }
 
         if(retry)
         {
@@ -1659,6 +1704,7 @@ float4 PSMain(VSOut i) : SV_Target
 
     // ---------- Keeping the screenshot from ever getting stuck ----------
     private static bool s_finished = true;
+    private static string? s_lastSavedPath;
     private static bool s_saving;
     private static bool s_isRetry;
     private static bool s_usedDoubleSize;
@@ -2869,7 +2915,17 @@ float4 PSMain(VSOut i) : SV_Target
                 try
                 {
                     System.IO.Directory.CreateDirectory(folder);
-                    PngWriter.Write(path, w, h, pixels);
+                    bool crop = !s_normalShot && (global::Brio.Config.ConfigurationService.Instance?.Configuration.Interface.TransparentAutoCrop ?? false);
+                    if(crop && TryAutoCrop(pixels, w, h, out var cropped, out int cw, out int ch))
+                    {
+                        Brio.Log.Info($"[FlatBG] Trimmed the empty space: {w}x{h} -> {cw}x{ch}.");
+                        PngWriter.Write(path, cw, ch, cropped);
+                    }
+                    else
+                    {
+                        PngWriter.Write(path, w, h, pixels);
+                    }
+                    s_lastSavedPath = path;
                     Brio.Log.Info($"[FlatBG] Transparent screenshot saved: {path}");
                     var note = s_partialNote is not null ? $"\n({s_partialNote}.)" : string.Empty;
                     FinishCapture($"{(s_normalShot ? "Screenshot" : "Transparent screenshot")} saved to {path}{note}", true);
@@ -2886,6 +2942,44 @@ float4 PSMain(VSOut i) : SV_Target
             ReleaseCaptureTextures();
             FinishCapture($"Couldn't take the transparent screenshot: {ex.Message}", false);
         }
+    }
+
+    /// <summary>
+    /// Trims fully see-through borders off a transparent shot, keeping a small margin so the
+    /// character isn't touching the edge. False if there's nothing worth trimming.
+    /// </summary>
+    private static bool TryAutoCrop(byte[] rgba, int w, int h, out byte[] cropped, out int cw, out int ch)
+    {
+        cropped = rgba; cw = w; ch = h;
+        int minX = w, minY = h, maxX = -1, maxY = -1;
+        for(int y = 0; y < h; y++)
+        {
+            int row = y * w * 4;
+            for(int x = 0; x < w; x++)
+            {
+                if(rgba[row + x * 4 + 3] <= 2)
+                    continue;
+                if(x < minX) minX = x;
+                if(x > maxX) maxX = x;
+                if(y < minY) minY = y;
+                if(y > maxY) maxY = y;
+            }
+        }
+        if(maxX < 0)
+            return false; // nothing in the picture
+
+        int pad = Math.Max(16, Math.Max(w, h) / 50);
+        minX = Math.Max(0, minX - pad); minY = Math.Max(0, minY - pad);
+        maxX = Math.Min(w - 1, maxX + pad); maxY = Math.Min(h - 1, maxY + pad);
+        int nw = maxX - minX + 1, nh = maxY - minY + 1;
+        if(nw >= w - 2 && nh >= h - 2)
+            return false; // already fills the picture
+
+        var outPixels = new byte[nw * nh * 4];
+        for(int y = 0; y < nh; y++)
+            Buffer.BlockCopy(rgba, ((minY + y) * w + minX) * 4, outPixels, y * nw * 4, nw * 4);
+        cropped = outPixels; cw = nw; ch = nh;
+        return true;
     }
 
     // ---------- Waiting for the picture to settle ----------

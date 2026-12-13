@@ -63,12 +63,26 @@ public class InputManagerService : MediatorSubscriberBase
         return false;
     }
 
+    /// <summary>The key for an action; BillyBrio's newer actions fall back to their defaults until rebound.</summary>
+    private static bool TryGetBinding(InputAction action, out KeyConfig value)
+    {
+        var config = Instance._configurationService.Configuration.InputManager;
+        if(config.KeyBindings.TryGetValue(action, out value))
+            return true;
+        if(action >= InputAction.BillyBrio_GrabTool)
+        {
+            value = config.GetDefaultKey(action);
+            return true;
+        }
+        return false;
+    }
+
     public static bool ActionKeysPressedLastFrame(InputAction action)
     {
         if(Instance._configurationService.Configuration.InputManager.Enable is false)
             return false;
 
-        if(Instance._configurationService.Configuration.InputManager.KeyBindings.TryGetValue(action, out KeyConfig value))
+        if(TryGetBinding(action, out KeyConfig value))
         {
             if(value.Key == VirtualKey.NO_KEY)
                 return false;
@@ -110,7 +124,7 @@ public class InputManagerService : MediatorSubscriberBase
 
     public static bool ActionKeysPressed(InputAction action)
     {
-        if(Instance._configurationService.Configuration.InputManager.KeyBindings.TryGetValue(action, out KeyConfig value))
+        if(TryGetBinding(action, out KeyConfig value))
         {
             if(value.Key == VirtualKey.NO_KEY)
                 return false;

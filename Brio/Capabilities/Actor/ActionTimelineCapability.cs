@@ -52,11 +52,157 @@ public class ActionTimelineCapability : ActorCharacterCapability
     {
         SpeedMultiplierOverride = speed;
         Character.Native()->Timeline.OverallSpeed = speed;
+
+        // BillyBrio: speed 0 = paused. Hold every animation exactly where it is, every frame
+        // (the game doesn't always respect speed 0 on its own: it kept playing, or snapped
+        // the scrubber back at the end of the animation).
+        if(speed == 0f)
+            HoldAnimations();
+        else
+            ReleaseAnimations();
     }
 
     public void ResetOverallSpeedOverride()
     {
         SpeedMultiplierOverride = null;
+        ReleaseAnimations();
+    }
+
+    // ---------- BillyBrio: real pause ----------
+
+    // Animation control -> (time to hold it at, its speed before the pause).
+    private readonly Dictionary<nint, (float Time, float Speed)> _held = [];
+    private bool _holding;
+    private bool _holdHooked;
+
+    public bool IsHoldingAnimations => _holding;
+
+    private unsafe List<nint> GetAnimationControls()
+    {
+        var list = new List<nint>();
+        var drawObj = Character.Native()->GameObject.DrawObject;
+        if(drawObj == null || drawObj->Object.GetObjectType() != ObjectType.CharacterBase)
+            return list;
+        var charaBase = (CharacterBase*)drawObj;
+        if(charaBase->Skeleton == null)
+            return list;
+        var skeleton = charaBase->Skeleton;
+        for(int p = 0; p < skeleton->PartialSkeletonCount; ++p)
+        {
+            var animatedSkele = skeleton->PartialSkeletons[p].GetHavokAnimatedSkeleton(0);
+            if(animatedSkele == null)
+                continue;
+            for(int c = 0; c < animatedSkele->AnimationControls.Length; ++c)
+            {
+                var control = animatedSkele->AnimationControls[c].Value;
+                if(control != null && control->hkaAnimationControl.Binding.ptr != null)
+                    list.Add((nint)control);
+            }
+        }
+        return list;
+    }
+
+    private unsafe void HoldAnimations()
+    {
+        _held.Clear();
+        foreach(var ptr in GetAnimationControls())
+        {
+            var control = (FFXIVClientStructs.Havok.Animation.Playback.Control.Default.hkaDefaultAnimationControl*)ptr;
+            _held[ptr] = (control->hkaAnimationControl.LocalTime, control->PlaybackSpeed);
+        }
+        _holding = true;
+        if(!_holdHooked)
+        {
+            _framework.Update += OnHoldUpdate;
+            _holdHooked = true;
+        }
+    }
+
+    private unsafe void ReleaseAnimations()
+    {
+        if(!_holding && _held.Count == 0)
+            return;
+        try
+        {
+            // Give the animations their speed back.
+            foreach(var ptr in GetAnimationControls())
+            {
+                if(_held.TryGetValue(ptr, out var held))
+                {
+                    var control = (FFXIVClientStructs.Havok.Animation.Playback.Control.Default.hkaDefaultAnimationControl*)ptr;
+                    if(control->PlaybackSpeed == 0f && held.Speed != 0f)
+                        control->PlaybackSpeed = held.Speed;
+                }
+            }
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Debug(ex, "[BillyBrio] Couldn't give an animation its speed back.");
+        }
+        _held.Clear();
+        _holding = false;
+        if(_holdHooked)
+        {
+            _framework.Update -= OnHoldUpdate;
+            _holdHooked = false;
+        }
+    }
+
+    /// <summary>
+    /// Move the animation to a time while paused (the scrubber). Every part playing the same
+    /// animation (body and face) moves with it, and it stays there.
+    /// </summary>
+    public unsafe void ScrubTo(nint controlPtr, float time, bool sameAnimationToo = true)
+    {
+        if(!_holding || SpeedMultiplierOverride != 0f)
+            SetOverallSpeedOverride(0f);
+
+        var target = (FFXIVClientStructs.Havok.Animation.Playback.Control.Default.hkaDefaultAnimationControl*)controlPtr;
+        var anim = target->hkaAnimationControl.Binding.ptr != null ? (nint)target->hkaAnimationControl.Binding.ptr->Animation.ptr : 0;
+        foreach(var ptr in GetAnimationControls())
+        {
+            var control = (FFXIVClientStructs.Havok.Animation.Playback.Control.Default.hkaDefaultAnimationControl*)ptr;
+            bool same = ptr == controlPtr;
+            if(!same && sameAnimationToo && anim != 0 && control->hkaAnimationControl.Binding.ptr != null)
+                same = (nint)control->hkaAnimationControl.Binding.ptr->Animation.ptr == anim;
+            if(!same)
+                continue;
+            control->hkaAnimationControl.LocalTime = time;
+            float speed = _held.TryGetValue(ptr, out var h) ? h.Speed : control->PlaybackSpeed;
+            _held[ptr] = (time, speed);
+        }
+    }
+
+    private unsafe void OnHoldUpdate(IFramework framework)
+    {
+        if(!_holding)
+            return;
+        try
+        {
+            if(SpeedMultiplierOverride != 0f)
+            {
+                ReleaseAnimations();
+                return;
+            }
+            foreach(var ptr in GetAnimationControls())
+            {
+                var control = (FFXIVClientStructs.Havok.Animation.Playback.Control.Default.hkaDefaultAnimationControl*)ptr;
+                if(!_held.TryGetValue(ptr, out var held))
+                {
+                    // A part that started playing while paused: freeze it where it is too.
+                    held = (control->hkaAnimationControl.LocalTime, control->PlaybackSpeed);
+                    _held[ptr] = held;
+                }
+                control->PlaybackSpeed = 0f;
+                control->hkaAnimationControl.LocalTime = held.Time;
+            }
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Warning(ex, "[BillyBrio] Couldn't hold the paused animation; letting it go.");
+            _held.Clear();
+            _holding = false;
+        }
     }
 
     public unsafe ActionTimelineUnion GetSlotAction(ActionTimelineSlots slot)
@@ -114,6 +260,7 @@ public class ActionTimelineCapability : ActorCharacterCapability
         var oldSpeed = SpeedMultiplier;
 
         SetOverallSpeedOverride(0);
+        ReleaseAnimations(); // this one restarts the animation itself; don't hold it
 
         Brio.Log.Verbose($"SetOverallSpeedOverride {oldSpeed} {SpeedMultiplier}");
 
@@ -223,6 +370,7 @@ public class ActionTimelineCapability : ActorCharacterCapability
 
     public override void Dispose()
     {
+        ReleaseAnimations();
         SpeedMultiplierOverride = null;
         _actionTimelineSlotSpeedOverrides.Clear();
         ResetBaseOverride();

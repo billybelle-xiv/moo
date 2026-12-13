@@ -45,7 +45,12 @@ public class InputManagerConfiguration
 
         { InputAction.Brio_Alt, new KeyConfig(VirtualKey.MENU) },
         { InputAction.Brio_Ctrl, new KeyConfig(VirtualKey.CONTROL) },
-        { InputAction.Brio_Shift, new KeyConfig(VirtualKey.SHIFT) }
+        { InputAction.Brio_Shift, new KeyConfig(VirtualKey.SHIFT) },
+
+        { InputAction.BillyBrio_GrabTool, new KeyConfig(VirtualKey.G, requireCtrl: true) },
+        { InputAction.BillyBrio_PauseAll, new KeyConfig(VirtualKey.P, requireCtrl: true) },
+        { InputAction.BillyBrio_Screenshot, new KeyConfig(VirtualKey.NO_KEY) },
+        { InputAction.BillyBrio_SnapToGround, new KeyConfig(VirtualKey.NO_KEY) },
     };
 
     public Dictionary<InputAction, KeyConfig> KeyBindings { get; set; } = new()
@@ -87,7 +92,12 @@ public class InputManagerConfiguration
 
         { InputAction.Brio_Alt, new KeyConfig(VirtualKey.MENU) },
         { InputAction.Brio_Ctrl, new KeyConfig(VirtualKey.CONTROL) },
-        { InputAction.Brio_Shift, new KeyConfig(VirtualKey.SHIFT) }
+        { InputAction.Brio_Shift, new KeyConfig(VirtualKey.SHIFT) },
+
+        { InputAction.BillyBrio_GrabTool, new KeyConfig(VirtualKey.G, requireCtrl: true) },
+        { InputAction.BillyBrio_PauseAll, new KeyConfig(VirtualKey.P, requireCtrl: true) },
+        { InputAction.BillyBrio_Screenshot, new KeyConfig(VirtualKey.NO_KEY) },
+        { InputAction.BillyBrio_SnapToGround, new KeyConfig(VirtualKey.NO_KEY) },
     };
 
     public bool Enable { get; set; } = true;

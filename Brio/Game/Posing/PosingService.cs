@@ -24,6 +24,17 @@ public class PosingService
     /// <summary>BillyBrio Grab tool: click an actor/prop/light's circle and drag it around with the mouse.</summary>
     public bool GrabMode { get; set; } = false;
 
+    /// <summary>Grab tool: keep things on the floor while sliding them around (follows steps and slopes).</summary>
+    public bool GrabSnapToGround
+    {
+        get => _configurationService.Configuration.Posing.GrabSnapToGround;
+        set
+        {
+            _configurationService.Configuration.Posing.GrabSnapToGround = value;
+            _configurationService.ApplyChange();
+        }
+    }
+
     public bool GizmoStaysWhenAllBonesAreDisabled { get; set; } = false;
 
     public BoneCategories BoneCategories { get { field ??= new BoneCategories(); return field; } }

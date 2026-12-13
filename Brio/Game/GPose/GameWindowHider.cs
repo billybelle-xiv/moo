@@ -280,6 +280,7 @@ public unsafe class GameWindowHider : IDisposable
         if(_hidden.Count == 0)
             return;
 
+        int restored = 0;
         var manager = RaptureAtkUnitManager.Instance();
         if(manager != null)
         {
@@ -293,9 +294,14 @@ public unsafe class GameWindowHider : IDisposable
                 if(onlyNormalGameWindows && !wasNormal)
                     continue;
                 addon->IsVisible = true;
+                // Make sure its contents are switched on too, so it really shows again.
+                if(addon->RootNode != null && !addon->RootNode->IsVisible())
+                    addon->RootNode->ToggleVisibility(true);
+                restored++;
             }
         }
 
+        Brio.Log.Info($"[BillyBrio] Brought back {restored} of {_hidden.Count} hidden game windows.");
         _hidden.Clear();
     }
 
