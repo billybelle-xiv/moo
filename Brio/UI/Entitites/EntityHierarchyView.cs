@@ -114,6 +114,10 @@ public class EntityHierarchyView(EntityManager entityManager, GPoseService gPose
 
         void AppendRow(Entity entity, float offset, bool disabled, bool recurseChildren = true)
         {
+            // Other plugins' actors that Clear scene hid: off the list.
+            if(entity is global::Brio.Entities.Actor.ActorEntity clearedActor && global::Brio.Game.Actor.OverworldHideService.IsClearedActor(clearedActor.GameObject))
+                return;
+
             var draw = entity.Flags.HasFlag(EntityFlags.DisableDraw) == false;
 
             if(draw)

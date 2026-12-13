@@ -63,11 +63,16 @@ public class OverworldHideService : IDisposable
     // (Sync plugins make GPose copies of your synced people and keep working on them; deleting
     // one mid-work can leave GPose on an endless loading screen, so Clear hides them instead.)
     private readonly Dictionary<int, ulong> _clearedOthers = [];
+    private static readonly HashSet<ulong> s_clearedIds = [];
 
-    /// <summary>Keep this GPose actor hidden until GPose ends (or it goes away).</summary>
+    /// <summary>A GPose actor that Clear scene hid (not BillyBrio's): left off the list and the overlay.</summary>
+    public static bool IsClearedActor(IGameObject? obj) => obj is not null && s_clearedIds.Contains(obj.GameObjectId);
+
+    /// <summary>Keep this GPose actor (and its weapons, props and effects) hidden until GPose ends.</summary>
     public void HideGPoseActor(IGameObject obj)
     {
         _clearedOthers[obj.ObjectIndex] = obj.GameObjectId;
+        s_clearedIds.Add(obj.GameObjectId);
         KeepClearedHidden();
     }
 
@@ -89,12 +94,114 @@ public class OverworldHideService : IDisposable
             var native = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)obj.Address;
             if(native->DrawObject != null && native->DrawObject->IsVisible)
                 native->DrawObject->IsVisible = false;
-            SetWeaponsVisible(index, obj, false);
+
+            // Weapons directly (not through the people-hiding bookkeeping, which puts them back
+            // whenever that hiding is off).
+            if(obj is ICharacter character)
+            {
+                foreach(var slot in WeaponSlots)
+                {
+                    try
+                    {
+                        var data = global::Brio.Game.Actor.Extensions.CharacterExtensions.GetWeaponDrawObjectData(character, slot);
+                        if(data == null)
+                            continue;
+                        data->IsHidden = true;
+                        if(data->DrawData.DrawObject != null)
+                            ((FFXIVClientStructs.FFXIV.Client.Graphics.Scene.DrawObject*)data->DrawData.DrawObject)->IsVisible = false;
+                    }
+                    catch { }
+                }
+            }
         }
         if(gone is not null)
             foreach(var index in gone)
+            {
+                if(_clearedOthers.TryGetValue(index, out var id))
+                    s_clearedIds.Remove(id);
                 _clearedOthers.Remove(index);
+            }
+
+        HideClearedExtras();
     }
+
+    // Props on their skeletons, anything attached to them, and their effects.
+    private readonly HashSet<nint> _clearedModels = [];
+    private readonly HashSet<nint> _clearedSkeletons = [];
+    private readonly List<Vector3> _clearedAt = [];
+    private readonly List<Vector3> _yoursAt = [];
+
+    private unsafe void HideClearedExtras()
+    {
+        var models = _clearedModels; models.Clear();
+        var skeletons = _clearedSkeletons; skeletons.Clear();
+        var clearedAt = _clearedAt; clearedAt.Clear();
+        var yoursAt = _yoursAt; yoursAt.Clear();
+
+        for(int i = ActorTableHelpers.GPoseStart - 1; i <= ActorTableHelpers.GPoseEnd && i < _objectTable.Length; i++)
+        {
+            var obj = _objectTable[i];
+            if(obj is null || obj.Address == 0)
+                continue;
+            var native = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)obj.Address;
+            bool cleared = _clearedOthers.TryGetValue(i, out var id) && id == obj.GameObjectId;
+            (cleared ? clearedAt : yoursAt).Add(native->Position);
+            if(!cleared || native->DrawObject == null)
+                continue;
+            models.Add((nint)native->DrawObject);
+            var cb = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.CharacterBase*)native->DrawObject;
+            if(((FFXIVClientStructs.FFXIV.Client.Graphics.Scene.Object*)cb)->GetObjectType() == FFXIVClientStructs.FFXIV.Client.Graphics.Scene.ObjectType.CharacterBase && cb->Skeleton != null)
+                skeletons.Add((nint)cb->Skeleton);
+        }
+        if(models.Count == 0)
+            return;
+
+        var world = FFXIVClientStructs.FFXIV.Client.Graphics.Scene.World.Instance();
+        if(world == null)
+            return;
+
+        var stack = _walkStack; stack.Clear();
+        var seen = _walkSeen; seen.Clear();
+        var under = _clearedUnder; under.Clear();
+        stack.Push((nint)world);
+        int guard = 0;
+        while(stack.Count > 0 && guard++ < 200000)
+        {
+            var parent = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.Object*)stack.Pop();
+            bool parentCleared = under.Contains((nint)parent) || models.Contains((nint)parent);
+            var first = parent->ChildObject;
+            var obj = first;
+            for(int n = 0; obj != null && n < 100000; n++)
+            {
+                if(!seen.Add((nint)obj))
+                    break;
+                var type = obj->GetObjectType();
+                bool theirs = parentCleared;
+                if(!theirs && type == FFXIVClientStructs.FFXIV.Client.Graphics.Scene.ObjectType.CharacterBase)
+                    theirs = IsAttachedToKept((FFXIVClientStructs.FFXIV.Client.Graphics.Scene.CharacterBase*)obj, models, skeletons);
+                else if(!theirs && type == FFXIVClientStructs.FFXIV.Client.Graphics.Scene.ObjectType.VfxObject)
+                    theirs = IsNearHiddenPerson(obj->Position, yoursAt, clearedAt);
+
+                if(theirs && (type == FFXIVClientStructs.FFXIV.Client.Graphics.Scene.ObjectType.CharacterBase || type == FFXIVClientStructs.FFXIV.Client.Graphics.Scene.ObjectType.VfxObject))
+                {
+                    var d = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.DrawObject*)obj;
+                    if(d->IsVisible)
+                        d->IsVisible = false;
+                }
+
+                if(obj->ChildObject != null)
+                {
+                    if(theirs)
+                        under.Add((nint)obj);
+                    stack.Push((nint)obj);
+                }
+                obj = obj->NextSiblingObject;
+                if(obj == first)
+                    break;
+            }
+        }
+    }
+    private readonly HashSet<nint> _clearedUnder = [];
 
     private void OnFrameworkUpdateInner()
     {
@@ -886,6 +993,7 @@ public class OverworldHideService : IDisposable
     private void OnGPoseStateChange(bool newState)
     {
         _clearedOthers.Clear(); // they're gone with GPose
+        s_clearedIds.Clear();
         if(newState == false)
         {
             SoftRestoreAll();

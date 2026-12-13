@@ -158,6 +158,10 @@ public unsafe class PosingOverlayWindow : MediatorWindow
 
         foreach(var transformableEntity in _entityManager.TransformableEntities)
         {
+            // Other plugins' actors that Clear scene hid: no circle to click.
+            if(transformableEntity is ActorEntity hiddenActor && global::Brio.Game.Actor.OverworldHideService.IsClearedActor(hiddenActor.GameObject))
+                continue;
+
             var pos = transformableEntity.Transform.Position;
             var render = camera->WorldToScreen(pos, out var screen);
 
