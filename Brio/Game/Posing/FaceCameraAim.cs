@@ -53,13 +53,14 @@ public static unsafe class FaceCameraAim
     // (bone, share of the remaining turn, max left/right degrees, max up/down degrees, how fast it catches up)
     private readonly record struct Joint(string Name, float Weight, float MaxYaw, float MaxPitch, float Speed);
 
-    private static readonly Joint[] WaistBones = [new("j_kosi", 0.35f, 30f, 6f, 4f)];
+    // (name, share of the remaining turn, max left/right °, max up/down °, smoothing speed)
+    private static readonly Joint[] WaistBones = [new("j_kosi", 0.45f, 42f, 9f, 4f)];
 
     private static readonly Joint[] ChestBones =
     [
-        new("j_sebo_a", 0.22f, 14f, 5f, 5f),
-        new("j_sebo_b", 0.28f, 16f, 6f, 5f),
-        new("j_sebo_c", 0.34f, 20f, 8f, 5.5f),
+        new("j_sebo_a", 0.22f, 14f, 7f, 5f),
+        new("j_sebo_b", 0.28f, 16f, 8f, 5f),
+        new("j_sebo_c", 0.34f, 20f, 10f, 5.5f),
     ];
 
     private static readonly Joint[] HeadBones =

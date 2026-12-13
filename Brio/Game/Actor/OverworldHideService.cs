@@ -436,6 +436,21 @@ public class OverworldHideService : IDisposable
         }
         var underStray = _underStray; underStray.Clear();
 
+        // With BillyDrop on, nothing but your own scene should show: every effect is hidden
+        // unless it's on/around one of your actors (or a BillyBrio prop). Without BillyDrop the
+        // world's own effects (torches, fountains...) stay, so only people's effects go.
+        bool backdrop = global::Brio.Game.World.FlatBackgroundService.Instance?.WantsCreaturesHidden == true;
+        var propSpots = _propSpots; propSpots.Clear();
+        _propAddresses.Clear();
+        if(backdrop && global::Brio.Brio.TryGetService<global::Brio.Game.WorldObjects.WorldObjectService>(out var worldObjects))
+        {
+            foreach(var (address, position) in worldObjects.GetSpawnedObjectSpots())
+            {
+                propSpots.Add(position);
+                _propAddresses.Add(address);
+            }
+        }
+
         var world = FFXIVClientStructs.FFXIV.Client.Graphics.Scene.World.Instance();
         if(world == null)
             return;
@@ -461,7 +476,11 @@ public class OverworldHideService : IDisposable
                     // Effects (modded emote glows, distortion...): hide the ones that belong to
                     // hidden people. Attached to one of them = theirs; floating loose = whoever
                     // it's sitting on.
-                    if(parentIsStray || IsNearHiddenPerson(obj->Position, keptAt, hiddenAt))
+                    bool hideIt = parentIsStray
+                        || (backdrop
+                            ? !_propAddresses.Contains((nint)obj) && !BelongsToYours(obj->Position, keptAt, hiddenAt, propSpots)
+                            : IsNearHiddenPerson(obj->Position, keptAt, hiddenAt));
+                    if(hideIt)
                     {
                         var vfx = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.DrawObject*)obj;
                         if(vfx->IsVisible)
@@ -547,7 +566,31 @@ public class OverworldHideService : IDisposable
     private readonly HashSet<nint> _underStray = [];
     private readonly HashSet<nint> _vfxHidden = [];
 
-    /// <summary>An effect within 4 m of a hidden person, and closer to them than to any of your actors.</summary>
+    private readonly List<Vector3> _propSpots = [];
+    private readonly HashSet<nint> _propAddresses = [];
+
+    /// <summary>
+    /// BillyDrop on: an effect that's yours. Within 8 m of one of your actors (big wings and
+    /// auras reach far) and not closer to a hidden person, or sitting on a BillyBrio prop.
+    /// </summary>
+    private static bool BelongsToYours(Vector3 at, List<Vector3> keptAt, List<Vector3> hiddenAt, List<Vector3> propSpots)
+    {
+        foreach(var p in propSpots)
+            if(Vector3.DistanceSquared(at, p) < 1f)
+                return true;
+        float nearestKept = float.MaxValue;
+        foreach(var p in keptAt)
+            nearestKept = MathF.Min(nearestKept, Vector3.DistanceSquared(at, p));
+        if(nearestKept > 64f)
+            return false;
+        foreach(var p in hiddenAt)
+            if(Vector3.DistanceSquared(at, p) < nearestKept)
+                return false;
+        return true;
+    }
+
+    /// <summary>An effect within 10 m of a hidden person (modded effects can sit well away from
+    /// them), and closer to them than to any of your actors.</summary>
     private static bool IsNearHiddenPerson(Vector3 at, List<Vector3> keptAt, List<Vector3> hiddenAt)
     {
         if(hiddenAt.Count == 0)
@@ -555,7 +598,7 @@ public class OverworldHideService : IDisposable
         float nearestHidden = float.MaxValue;
         foreach(var p in hiddenAt)
             nearestHidden = MathF.Min(nearestHidden, Vector3.DistanceSquared(at, p));
-        if(nearestHidden > 16f)
+        if(nearestHidden > 100f)
             return false;
         foreach(var p in keptAt)
             if(Vector3.DistanceSquared(at, p) <= nearestHidden)

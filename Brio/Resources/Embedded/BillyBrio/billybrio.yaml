@@ -101,6 +101,14 @@ guide:
       - "This guide is always here in the Guide tab of the What's New window."
 
 changelog:
+  - version: "1.0.34"
+    date: "December 12th 2026"
+    tagline: "Clear works again"
+    items:
+      - "Fixed: Clear scene (and New project / Destroy all) stopped removing actors in 1.0.33, because it only removed ones it recognized as its own. It removes everyone except you again, but now waits until nobody is still loading, since deleting an actor mid-load is what caused the endless loading screen."
+      - "Fixed: other people's modded effects (auras, glows, floor effects) still showing in GPose and over BillyDrop. With BillyDrop on, every effect is hidden unless it's on or around one of your actors (or a BillyBrio prop). Without BillyDrop, effects up to 10 m from a hidden person are hidden (was 4 m), so the world's own effects stay."
+      - "Face camera: the waist turns further (up to 42° left/right, was 30°), and the waist and chest lean up/down a little more (a few degrees each) when the camera is above or below."
+
   - version: "1.0.33"
     date: "December 12th 2026"
     tagline: "Spawn right in front of you"

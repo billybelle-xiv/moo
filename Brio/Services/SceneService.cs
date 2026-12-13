@@ -726,6 +726,15 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
             return;
         }
 
+        // Deleting an actor while its model is still loading can leave GPose stuck on an endless
+        // loading screen, so wait until everyone has finished loading.
+        if(_actorSpawnService.AnyGPoseActorStillLoading(out var loadingName))
+        {
+            Brio.Log.Info($"[Clear] Skipped: {loadingName} is still loading.");
+            Brio.PopToast($"{loadingName} is still loading. Give it a moment, then clear again.", "Brio", NotificationType.Warning);
+            return;
+        }
+
         Brio.Log.Info("[Clear] Clearing the scene...");
 
         try
@@ -734,7 +743,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
             // so go by what's actually in GPose: remove every GPose actor except
             // your own character, like "Override Current Scene" does minus you.
             var playerName = _objectTable.LocalPlayer?.Name.TextValue;
-            int removed = 0, kept = 0, gameMade = 0;
+            int removed = 0, kept = 0;
 
             for(int i = ActorTableHelpers.GPoseStart; i <= ActorTableHelpers.GPoseEnd; i++)
             {
@@ -752,19 +761,12 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
                     continue;
                 }
 
-                // Only BillyBrio's own actors: the game makes some GPose actors itself, and
-                // removing those can leave GPose stuck on a black screen.
-                if(!_actorSpawnService.IsBrioMade(obj))
-                {
-                    gameMade++;
-                    continue;
-                }
 
                 if(_actorSpawnService.DestroyObject(obj))
                     removed++;
             }
 
-            Brio.Log.Info($"[Clear] Removed {removed} actors, kept {kept} (your character) and {gameMade} the game made.");
+            Brio.Log.Info($"[Clear] Removed {removed} actors, kept {kept} (your character).");
             _virtualCameraManager.DestroyAll();
             _lightingService.DestroyAll();
             _worldObjectService.DestroyAll();
