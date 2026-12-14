@@ -101,6 +101,14 @@ guide:
       - "This guide is always here in the Guide tab of the What's New window."
 
 changelog:
+  - version: "1.0.39"
+    date: "December 14th 2026"
+    tagline: "No more floating weapons"
+    items:
+      - "Fixed: hidden people's weapons and held things (floating scythes, swords, card decks) still showing. The game switches some back on during its own update, after BillyBrio hides them, so they're now switched off again later in the frame, right before it's drawn."
+      - "Fixed: effects stuck to hidden people (like orbiting cards) still showing. Those often have no position of their own, so they were never matched to anyone; they're now matched by who cast them."
+      - "/brio leftovers: writes who each leftover effect was cast by and who each leftover weapon belongs to, and lists your GPose actors' sound groups first."
+
   - version: "1.0.38"
     date: "December 14th 2026"
     tagline: "Shots, pairs and framing"

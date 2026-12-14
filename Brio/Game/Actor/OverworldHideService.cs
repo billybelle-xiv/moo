@@ -40,6 +40,7 @@ public class OverworldHideService : IDisposable
 
         _gPoseService.OnGPoseStateChange += OnGPoseStateChange;
         _framework.Update += OnFrameworkUpdate;
+        global::Brio.Game.Posing.SkeletonService.LateFrame += LateHide;
     }
 
     /// <summary>
@@ -57,6 +58,101 @@ public class OverworldHideService : IDisposable
         {
             global::Brio.Game.World.FlatBackgroundRenderer.Perf.AddPart(global::Brio.Game.World.FlatBackgroundRenderer.Perf.PartHide, System.Diagnostics.Stopwatch.GetTimestamp() - t0);
         }
+    }
+
+    // ---------- Late in the frame: hidden people's weapons and held things ----------
+
+    /// <summary>
+    /// The game switches some hidden people's weapons and held things back on during its own
+    /// update (after BillyBrio's start-of-frame hiding), so they still showed. Switched off
+    /// again here, right before the frame is drawn. Only live objects from the object table.
+    /// </summary>
+    private unsafe void LateHide()
+    {
+        if(_softHidden.Count == 0 && _clearedOthers.Count == 0)
+            return;
+        foreach(var (index, entry) in _softHidden)
+            HideLive(index, entry.GameObjectId);
+        foreach(var (index, id) in _clearedOthers)
+            HideLive(index, id);
+    }
+
+    private unsafe void HideLive(int index, ulong id)
+    {
+        if(index >= _objectTable.Length)
+            return;
+        var obj = _objectTable[index];
+        if(obj is null || obj.Address == 0 || obj.GameObjectId != id)
+            return;
+        var native = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)obj.Address;
+        var draw = native->DrawObject;
+        if(draw == null)
+            return;
+        if(draw->IsVisible)
+            draw->IsVisible = false;
+        // Weapons and held props hang off the body; their own effects hang off them.
+        var first = ((FFXIVClientStructs.FFXIV.Client.Graphics.Scene.Object*)draw)->ChildObject;
+        var child = first;
+        for(int n = 0; child != null && n < 32; n++)
+        {
+            var d = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.DrawObject*)child;
+            if(d->IsVisible)
+                d->IsVisible = false;
+            var grandFirst = child->ChildObject;
+            var grand = grandFirst;
+            for(int m = 0; grand != null && m < 32; m++)
+            {
+                var gd = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.DrawObject*)grand;
+                if(gd->IsVisible)
+                    gd->IsVisible = false;
+                grand = grand->NextSiblingObject;
+                if(grand == grandFirst)
+                    break;
+            }
+            child = child->NextSiblingObject;
+            if(child == first)
+                break;
+        }
+    }
+
+    // Who an effect belongs to: the game notes its caster. Matched against both a
+    // character's id and its slot number (both have been seen used for this).
+    private readonly HashSet<int> _hiddenCasters = [];
+    private readonly HashSet<int> _yourCasters = [];
+
+    private void FillCasters()
+    {
+        _hiddenCasters.Clear();
+        _yourCasters.Clear();
+        for(int i = 0; i < _objectTable.Length; i++)
+        {
+            var o = _objectTable[i];
+            if(o is null || o.Address == 0)
+                continue;
+            bool yours = (i == 0 || (i >= ActorTableHelpers.GPoseStart - 1 && i <= ActorTableHelpers.GPoseEnd)) && !_clearedOthers.ContainsKey(i);
+            bool hidden = _softHidden.ContainsKey(i) || _hardHidden.ContainsKey(i) || _clearedOthers.ContainsKey(i);
+            var set = yours ? _yourCasters : hidden ? _hiddenCasters : null;
+            if(set is null)
+                continue;
+            set.Add((int)o.EntityId);
+            set.Add(i);
+        }
+        // Something both yours and hidden can't be decided by its caster.
+        _hiddenCasters.ExceptWith(_yourCasters);
+    }
+
+    /// <summary>1 = a hidden person's effect, -1 = yours, 0 = can't tell from its caster.</summary>
+    private unsafe int EffectOwner(FFXIVClientStructs.FFXIV.Client.Graphics.Scene.Object* obj)
+    {
+        var vfx = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.VfxObject*)obj;
+        int caster = vfx->ActorCaster;
+        if(caster == 0 || caster == -1 || caster == unchecked((int)0xE0000000))
+            return 0;
+        if(_yourCasters.Contains(caster))
+            return -1;
+        if(_hiddenCasters.Contains(caster))
+            return 1;
+        return 0;
     }
 
     // ---------- GPose actors from other plugins, hidden by Clear scene ----------
@@ -159,6 +255,7 @@ public class OverworldHideService : IDisposable
         var world = FFXIVClientStructs.FFXIV.Client.Graphics.Scene.World.Instance();
         if(world == null)
             return;
+        FillCasters();
 
         var stack = _walkStack; stack.Clear();
         var seen = _walkSeen; seen.Clear();
@@ -180,7 +277,10 @@ public class OverworldHideService : IDisposable
                 if(!theirs && type == FFXIVClientStructs.FFXIV.Client.Graphics.Scene.ObjectType.CharacterBase)
                     theirs = IsAttachedToKept((FFXIVClientStructs.FFXIV.Client.Graphics.Scene.CharacterBase*)obj, models, skeletons);
                 else if(!theirs && type == FFXIVClientStructs.FFXIV.Client.Graphics.Scene.ObjectType.VfxObject)
-                    theirs = IsNearHiddenPerson(obj->Position, yoursAt, clearedAt);
+                {
+                    int owner = EffectOwner(obj);
+                    theirs = owner == 1 || (owner == 0 && IsNearHiddenPerson(obj->Position, yoursAt, clearedAt));
+                }
 
                 if(theirs && (type == FFXIVClientStructs.FFXIV.Client.Graphics.Scene.ObjectType.CharacterBase || type == FFXIVClientStructs.FFXIV.Client.Graphics.Scene.ObjectType.VfxObject))
                 {
@@ -237,6 +337,7 @@ public class OverworldHideService : IDisposable
         int count = 0;
         var stack = new Stack<nint>(); var seen = new HashSet<nint>();
         stack.Push((nint)world);
+        FillCasters();
         Brio.Log.Info($"[Leftovers] Your actors: {yoursAt.Count}, other people: {othersAt.Count}, hidden by Clear: {_clearedOthers.Count}, hidden people: {_softHidden.Count}.");
         while(stack.Count > 0 && seen.Count < 300000)
         {
@@ -261,6 +362,24 @@ public class OverworldHideService : IDisposable
                             ? (IsAttachedToKept((FFXIVClientStructs.FFXIV.Client.Graphics.Scene.CharacterBase*)obj, yours, yourSkeletons) ? "attached to yours" : "not attached to yours")
                             : "";
                         string parentKind = parent == (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.Object*)world ? "world" : parent->GetObjectType().ToString();
+                        if(type == FFXIVClientStructs.FFXIV.Client.Graphics.Scene.ObjectType.VfxObject)
+                        {
+                            var vfx = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.VfxObject*)obj;
+                            int owner = EffectOwner(obj);
+                            attached = $"caster {vfx->ActorCaster:X} target {vfx->ActorTarget:X} ({(owner == 1 ? "a hidden person's" : owner == -1 ? "yours" : "owner unknown")})";
+                        }
+                        else if(parent != (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.Object*)world)
+                        {
+                            for(int k = 0; k < _objectTable.Length; k++)
+                            {
+                                var ko = _objectTable[k];
+                                if(ko is not null && ko.Address != 0 && (nint)((FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)ko.Address)->DrawObject == (nint)parent)
+                                {
+                                    attached += $", held by slot {k} ({(_softHidden.ContainsKey(k) ? "hidden" : "shown")}, render flags {((FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)ko.Address)->RenderFlags})";
+                                    break;
+                                }
+                            }
+                        }
                         Brio.Log.Info($"[Leftovers] {what} at {obj->Position.X:0.0},{obj->Position.Y:0.0},{obj->Position.Z:0.0}: {near:0.0} m from yours, {other:0.0} m from others, under {parentKind} {attached}");
                         count++;
                     }
@@ -277,8 +396,17 @@ public class OverworldHideService : IDisposable
         // Sound groups (for muting hidden people later): which volume group the game puts each
         // character's sounds in (Self / Party / Other PCs...).
         int logged = 0;
-        for(int i = 0; i < _objectTable.Length && logged < 60; i++)
+        // Your GPose actors first (they must keep their sound), then everyone else.
+        var order = new List<int>();
+        for(int i = ActorTableHelpers.GPoseStart - 1; i <= ActorTableHelpers.GPoseEnd && i < _objectTable.Length; i++)
+            order.Add(i);
+        for(int i = 0; i < _objectTable.Length && order.Count < 120; i++)
+            if(i < ActorTableHelpers.GPoseStart - 1 || i > ActorTableHelpers.GPoseEnd)
+                order.Add(i);
+        foreach(var i in order)
         {
+            if(logged >= 60)
+                break;
             var o = _objectTable[i];
             if(o is null || o.Address == 0 || o is not ICharacter)
                 continue;
@@ -700,6 +828,7 @@ public class OverworldHideService : IDisposable
         var world = FFXIVClientStructs.FFXIV.Client.Graphics.Scene.World.Instance();
         if(world == null)
             return;
+        FillCasters();
 
         var stack = _walkStack; stack.Clear();
         var seen = _walkSeen; seen.Clear();
@@ -722,10 +851,13 @@ public class OverworldHideService : IDisposable
                     // Effects (modded emote glows, distortion...): hide the ones that belong to
                     // hidden people. Attached to one of them = theirs; floating loose = whoever
                     // it's sitting on.
-                    bool hideIt = parentIsStray
+                    // Its caster decides first (effects stuck to someone often have no real
+                    // position of their own, so they sat at 0,0,0 and were never matched).
+                    int owner = EffectOwner(obj);
+                    bool hideIt = owner == 1 || (owner == 0 && (parentIsStray
                         || (backdrop
                             ? !_propAddresses.Contains((nint)obj) && !BelongsToYours(obj->Position, keptAt, hiddenAt, propSpots)
-                            : IsNearHiddenPerson(obj->Position, keptAt, hiddenAt));
+                            : IsNearHiddenPerson(obj->Position, keptAt, hiddenAt))));
                     if(hideIt)
                     {
                         var vfx = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.DrawObject*)obj;
@@ -1147,6 +1279,7 @@ public class OverworldHideService : IDisposable
     {
         _gPoseService.OnGPoseStateChange -= OnGPoseStateChange;
         _framework.Update -= OnFrameworkUpdate;
+        global::Brio.Game.Posing.SkeletonService.LateFrame -= LateHide;
         SoftRestoreAll();
         RestoreAll();
     }
