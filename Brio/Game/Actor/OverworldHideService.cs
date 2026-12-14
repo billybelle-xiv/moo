@@ -98,6 +98,11 @@ public class OverworldHideService : IDisposable
             var d = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.DrawObject*)child;
             if(d->IsVisible)
                 d->IsVisible = false;
+            // The game can still switch some back on while drawing (a drawn scythe, an emote's
+            // burger...), so also shrink the model to nothing, the same way posing reshapes
+            // weapons. The game redoes poses every frame, so it's back to normal once unhidden.
+            if(child->GetObjectType() == FFXIVClientStructs.FFXIV.Client.Graphics.Scene.ObjectType.CharacterBase)
+                ShrinkModel((FFXIVClientStructs.FFXIV.Client.Graphics.Scene.CharacterBase*)child);
             var grandFirst = child->ChildObject;
             var grand = grandFirst;
             for(int m = 0; grand != null && m < 32; m++)
@@ -112,6 +117,33 @@ public class OverworldHideService : IDisposable
             child = child->NextSiblingObject;
             if(child == first)
                 break;
+        }
+    }
+
+    /// <summary>Shrinks a model's root bone (and so everything on it) to almost nothing for this frame.</summary>
+    private static unsafe void ShrinkModel(FFXIVClientStructs.FFXIV.Client.Graphics.Scene.CharacterBase* model)
+    {
+        try
+        {
+            var skeleton = model->Skeleton;
+            if(skeleton == null || skeleton->PartialSkeletons == null)
+                return;
+            for(int p = 0; p < skeleton->PartialSkeletonCount && p < 8; p++)
+            {
+                var pose = skeleton->PartialSkeletons[p].GetHavokPose(0);
+                if(pose == null || pose->Skeleton == null || pose->Skeleton->Bones.Length == 0)
+                    continue;
+                var root = pose->AccessBoneModelSpace(0, FFXIVClientStructs.Havok.Animation.Rig.hkaPose.PropagateOrNot.Propagate);
+                if(root == null)
+                    continue;
+                root->Scale.X = 0.0001f;
+                root->Scale.Y = 0.0001f;
+                root->Scale.Z = 0.0001f;
+            }
+        }
+        catch
+        {
+            // a model without a normal skeleton: the visibility switch above is all there is
         }
     }
 

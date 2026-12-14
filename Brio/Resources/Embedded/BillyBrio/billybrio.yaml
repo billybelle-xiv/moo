@@ -101,6 +101,12 @@ guide:
       - "This guide is always here in the Guide tab of the What's New window."
 
 changelog:
+  - version: "1.0.40"
+    date: "December 14th 2026"
+    tagline: "Shrink them away"
+    items:
+      - "Fixed: some hidden people's drawn weapons and emote props (a lying scythe, an eating emote's burger) still showed: the game kept switching them back on while drawing. They're now also shrunk to nothing right before the frame is drawn (the same way posing reshapes weapons), which the game can't undo; they're back to normal as soon as that person is unhidden."
+
   - version: "1.0.39"
     date: "December 14th 2026"
     tagline: "No more floating weapons"
