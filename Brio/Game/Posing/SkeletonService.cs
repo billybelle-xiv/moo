@@ -203,6 +203,13 @@ public unsafe class SkeletonService : IDisposable
         }
     }
 
+    /// <summary>
+    /// BillyBrio: runs every GPose frame AFTER the game has updated its characters (and right
+    /// before drawing). Things the game switches back on during its update (like weapons of
+    /// hidden people) can be switched off again here so it sticks for this frame.
+    /// </summary>
+    public static event Action? LateFrame;
+
     private void BeginSkeletonUpdate()
     {
         // This is a very hot path, be careful how much you do here.
@@ -210,6 +217,9 @@ public unsafe class SkeletonService : IDisposable
 
         if(!_gPoseService.IsGPosing)
             return;
+
+        try { LateFrame?.Invoke(); }
+        catch(Exception ex) { Brio.Log.Debug(ex, "[BillyBrio] Late-frame step failed."); }
 
         _skeletonsToUpdate.Clear();
 
