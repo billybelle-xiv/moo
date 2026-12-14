@@ -1,3 +1,6 @@
+using System.Collections.Generic;
+using System.Linq;
+using System;
 using Brio.Capabilities.Camera;
 using Brio.Config;
 using Brio.Core;
@@ -132,6 +135,49 @@ public static class CameraEditor
         }
         if(!anyTarget)
             ImGui.TextDisabled("No characters yet.");
+
+        // Two actors looking at each other (couples, conversations).
+        var actors = service.GetActors().Select(x => x.Actor).ToList();
+        if(actors.Count >= 2)
+        {
+            ImGui.Spacing();
+            ImGui.TextDisabled("Or two look at each other:");
+            ImGui.Separator();
+            s_pairA = Math.Clamp(s_pairA, 0, actors.Count - 1);
+            s_pairB = Math.Clamp(s_pairB, 0, actors.Count - 1);
+            if(s_pairA == s_pairB)
+                s_pairB = (s_pairA + 1) % actors.Count;
+            float w = (ImGui.GetContentRegionAvail().X - ImGui.CalcTextSize(" and ").X - 8f) / 2f;
+            ImGui.SetNextItemWidth(Math.Max(80f, w));
+            DrawActorCombo("###pair_a", actors, ref s_pairA);
+            ImGui.SameLine();
+            ImGui.TextUnformatted("and");
+            ImGui.SameLine();
+            ImGui.SetNextItemWidth(Math.Max(80f, w));
+            DrawActorCombo("###pair_b", actors, ref s_pairB);
+            using(ImRaii.Disabled(s_pairA == s_pairB))
+            {
+                if(ImGui.Button("Look at each other###pair_go", new Vector2(-1, 0)))
+                {
+                    service.LookAtEachOther(actors[s_pairA], actors[s_pairB]);
+                    ImGui.CloseCurrentPopup();
+                }
+            }
+            if(ImGui.IsItemHovered())
+                ImGui.SetTooltip("Both turn to look at each other's faces, smoothly\n(using the same parts and strength as above).");
+        }
+    }
+
+    private static int s_pairA, s_pairB = 1;
+
+    private static void DrawActorCombo(string id, List<global::Brio.Entities.Actor.ActorEntity> actors, ref int index)
+    {
+        using var combo = ImRaii.Combo(id, actors[index].FriendlyName);
+        if(!combo.Success)
+            return;
+        for(int i = 0; i < actors.Count; i++)
+            if(ImGui.Selectable($"{actors[i].FriendlyName}###{id}_{i}", i == index))
+                index = i;
     }
 
     private static void DrawPartCheckbox(global::Brio.Game.Actor.FaceCameraService service, string label, global::Brio.Game.Posing.FaceCameraParts part)
@@ -639,6 +685,118 @@ public static class CameraEditor
         }
         if(ImGui.IsItemHovered())
             ImGui.SetTooltip("Pick an actor (or prop, or light) to point this camera straight at it.\nHandy if you lose someone after moving the camera around.");
+
+        // BillyBrio: frame everyone at once.
+        if(ImBrio.FontIconButton("frame_everyone", FontAwesomeIcon.Users, "Frame everyone: moves the camera so all your actors fit in the shot\n(from the side it's already looking from)."))
+            FrameEveryone(capability);
+        ImGui.SameLine();
+        ImGui.TextDisabled("Frame everyone");
+
+        DrawBlurFocus(capability);
+    }
+
+    /// <summary>The game's depth-of-field blur focuses on the GPose target, so pick it here.</summary>
+    private static unsafe void DrawBlurFocus(BrioCameraCapability capability)
+    {
+        if(!global::Brio.Brio.TryGetService<global::Brio.Game.Core.TargetService>(out var targets))
+            return;
+
+        ImGui.Spacing();
+        var current = targets.GPoseTarget;
+        string shown = "Nobody";
+        var actors = capability._entityManager.TryGetAllActors().Where(a => !global::Brio.Game.Actor.OverworldHideService.IsClearedActor(a.GameObject)).ToList();
+        foreach(var a in actors)
+            if(current is not null && a.GameObject.Address == current.Address)
+                shown = a.FriendlyName;
+
+        ImBrio.Icon(FontAwesomeIcon.Crosshairs);
+        ImGui.SameLine();
+        ImGui.SetNextItemWidth(-ImGui.CalcTextSize("XXXXXXXXXX").X);
+        using(var combo = ImRaii.Combo("###billybrio_blur_focus", shown))
+        {
+            if(combo.Success)
+            {
+                foreach(var a in actors)
+                {
+                    if(ImGui.Selectable($"{a.FriendlyName}###blur_focus_{a.GameObject.GameObjectId}", shown == a.FriendlyName))
+                    {
+                        targets.GPoseTarget = a.GameObject;
+                        Brio.Log.Info($"[Camera] Blur focus (GPose target) is now {a.FriendlyName}.");
+                    }
+                }
+            }
+        }
+        if(ImGui.IsItemHovered())
+            ImGui.SetTooltip("Who the game's depth of field keeps sharp: the game focuses its blur on the GPose target.\nTurn the blur on in the game's GPose settings (Enable depth of field), then pick who stays in focus here.");
+        ImGui.SameLine();
+        ImGui.TextUnformatted("Blur focus");
+
+        var config = capability._configurationService.Configuration.Posing;
+        bool follow = config.GPoseTargetChangesWithBrio;
+        if(ImGui.Checkbox("Focus on whoever I select###blur_follow", ref follow))
+        {
+            config.GPoseTargetChangesWithBrio = follow;
+            capability._configurationService.ApplyChange();
+        }
+        if(ImGui.IsItemHovered())
+            ImGui.SetTooltip("Selecting an actor in BillyBrio also makes them the GPose target,\nso the blur focus follows whoever you're working on.");
+    }
+
+    /// <summary>
+    /// Moves the camera (keeping the direction it looks from) so every actor fits in the shot:
+    /// a box around everyone's feet and heads, and the distance at which it fits the view.
+    /// </summary>
+    private static unsafe void FrameEveryone(BrioCameraCapability capability)
+    {
+        var manager = global::Brio.Game.Camera.VirtualCameraManager.Instance;
+        if(manager is null)
+            return;
+
+        var points = new List<Vector3>();
+        int count = 0;
+        foreach(var actor in capability._entityManager.TryGetAllActors())
+        {
+            if(global::Brio.Game.Actor.OverworldHideService.IsClearedActor(actor.GameObject))
+                continue;
+            var draw = actor.GameObject.GetDrawObject<DrawObject>();
+            if(draw == null || !draw->IsVisible)
+                continue;
+            Vector3 feet = draw->Object.Position;
+            points.Add(feet);
+            points.Add(feet + new Vector3(0, 1.8f, 0));
+            count++;
+        }
+        if(count == 0)
+            return;
+
+        var min = points[0];
+        var max = points[0];
+        foreach(var p in points)
+        {
+            min = Vector3.Min(min, p);
+            max = Vector3.Max(max, p);
+        }
+        var center = (min + max) / 2f;
+        float radius = 0f;
+        foreach(var p in points)
+            radius = MathF.Max(radius, Vector3.Distance(center, p));
+        radius += 0.35f; // a little room around everyone
+
+        // How wide the view is: from the camera's projection (the narrower of up/down and sideways).
+        float tanHalf = MathF.Tan(MathF.PI / 8f);
+        var cameras = FFXIVClientStructs.FFXIV.Client.Graphics.Scene.CameraManager.Instance();
+        if(cameras != null && cameras->CurrentCamera != null && cameras->CurrentCamera->RenderCamera != null)
+        {
+            var proj = cameras->CurrentCamera->RenderCamera->ProjectionMatrix;
+            float sx = MathF.Abs(proj.M11), sy = MathF.Abs(proj.M22);
+            float biggest = MathF.Max(sx, sy);
+            if(biggest > 0.01f)
+                tanHalf = 1f / biggest;
+        }
+        float distance = Math.Clamp(radius / MathF.Max(0.05f, tanHalf) * 1.05f, 1.2f, 40f);
+
+        manager.FocusOn(capability.CameraEntity, center, count == 1 ? "everyone (1 actor)" : $"everyone ({count} actors)", distance);
+        capability.Snapshot();
     }
 
     /// <summary>Points the camera straight at an actor, prop or light (centered, a few metres away).</summary>

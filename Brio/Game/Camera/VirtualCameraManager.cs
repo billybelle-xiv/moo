@@ -656,7 +656,10 @@ public class VirtualCameraManager : IDisposable
     /// Points a camera at something in the world (an actor, a prop...), centered on it,
     /// so you can always find your actors again. Free cameras are moved there too.
     /// </summary>
-    public unsafe void FocusOn(CameraEntity entity, Vector3 point, string name)
+    public unsafe void FocusOn(CameraEntity entity, Vector3 point, string name) => FocusOn(entity, point, name, 3.5f);
+
+    /// <summary>Like <see cref="FocusOn(CameraEntity, Vector3, string)"/>, from <paramref name="distance"/> metres away.</summary>
+    public unsafe void FocusOn(CameraEntity entity, Vector3 point, string name, float distance)
     {
         var camera = entity.VirtualCamera;
         if(camera.IsCutsceneCamera)
@@ -680,7 +683,7 @@ public class VirtualCameraManager : IDisposable
         camera.PositionOffset = Vector3.Zero;
         camera.TargetOffset = point - orbitCenter;
         camera.Pan = Vector2.Zero;
-        camera.Zoom = 3.5f;
+        camera.Zoom = distance;
         camera.SelectedActorName = $"Selected: [ {name} ]";
 
         Brio.Log.Info($"[Camera] {entity.FriendlyName} now looks at {name}.");

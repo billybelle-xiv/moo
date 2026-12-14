@@ -273,6 +273,25 @@ public class OverworldHideService : IDisposable
             }
         }
         Brio.Log.Info($"[Leftovers] {count} visible model(s)/effect(s) that aren't your actors' bodies.");
+
+        // Sound groups (for muting hidden people later): which volume group the game puts each
+        // character's sounds in (Self / Party / Other PCs...).
+        int logged = 0;
+        for(int i = 0; i < _objectTable.Length && logged < 60; i++)
+        {
+            var o = _objectTable[i];
+            if(o is null || o.Address == 0 || o is not ICharacter)
+                continue;
+            var chara = (FFXIVClientStructs.FFXIV.Client.Game.Character.Character*)o.Address;
+            bool gpose = i >= ActorTableHelpers.GPoseStart - 1 && i <= ActorTableHelpers.GPoseEnd;
+            string who = i == 0 ? "you (overworld)"
+                : _clearedOthers.ContainsKey(i) ? "hidden by Clear"
+                : gpose ? "your GPose actor"
+                : _softHidden.ContainsKey(i) || _hardHidden.ContainsKey(i) ? "hidden person"
+                : "other";
+            Brio.Log.Info($"[Leftovers] Sound group: slot {i} {o.ObjectKind} ({who}): group {chara->SoundVolumeCategory}, override {chara->SoundVolumeCategoryOverride}");
+            logged++;
+        }
         return count;
     }
 

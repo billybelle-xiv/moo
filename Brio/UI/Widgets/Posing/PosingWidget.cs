@@ -81,9 +81,22 @@ public class PosingWidget(PosingCapability capability) : Widget<PosingCapability
 
         ImBrio.VerticalSeparator(24, 1);
 
-        if(ImBrio.FontIconButton("flipButton", FontAwesomeIcon.Repeat, "Mirror Pose"))
+        if(ImBrio.FontIconButton("flipButton", FontAwesomeIcon.Repeat, "Mirror Pose\nRight-click: copy one side of the body onto the other"))
         {
             Capability.MirrorPose();
+        }
+        if(ImGui.IsItemClicked(ImGuiMouseButton.Right))
+            ImGui.OpenPopup("###billybrio_copy_side");
+        using(var popup = ImRaii.Popup("###billybrio_copy_side"))
+        {
+            if(popup.Success)
+            {
+                if(ImGui.Selectable("Copy left side → right"))
+                    Capability.CopySide(leftToRight: true);
+                if(ImGui.Selectable("Copy right side → left"))
+                    Capability.CopySide(leftToRight: false);
+                ImGui.TextDisabled("(their left / right, mirrored)");
+            }
         }
 
         ImGui.SameLine();

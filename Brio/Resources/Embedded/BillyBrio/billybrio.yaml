@@ -101,6 +101,17 @@ guide:
       - "This guide is always here in the Guide tab of the What's New window."
 
 changelog:
+  - version: "1.0.38"
+    date: "December 14th 2026"
+    tagline: "Shots, pairs and framing"
+    items:
+      - "New: Shot presets (top of BillyDrop). Save a whole look for a photo set: BillyDrop's color, gradient, world light and hiding, plus (optionally) the camera's zoom and tilt. Pick one to apply it in one click; right-click one in the list to delete it."
+      - "New: copy one side of the body onto the other. Right-click the Mirror Pose button in Posing: Copy left side → right, or right → left (mirrored, so arms, hands, fingers and legs match). The middle of the body stays as it is."
+      - "New: Look at each other (Face camera button's menu). Pick two actors and both turn their heads (and waist/chest, if ticked) to look at each other, smoothly, following each other if Keep following is on."
+      - "New: Blur focus (camera settings, under Target Entity). The game's depth of field keeps the GPose target sharp, so pick who stays in focus here, or tick Focus on whoever I select so it follows your selection. Turn the blur on in the game's own GPose settings (Enable depth of field)."
+      - "New: Frame everyone (camera settings, under Target Entity). Moves the camera, from the side it's already looking from, so all your actors fit in the shot."
+      - "/brio leftovers now also writes which sound volume group the game puts each character in, the first step toward muting hidden people's sounds."
+
   - version: "1.0.37"
     date: "December 13th 2026"
     tagline: "Leftover hunting"
