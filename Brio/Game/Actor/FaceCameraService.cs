@@ -203,8 +203,39 @@ public class FaceCameraService : IDisposable
             if(!IsIncluded(actor) || actor == except)
                 continue;
 
+            if(AimOne(actor, face, position, provider))
+                count++;
+        }
+
+        Brio.Log.Info($"[Face] {count} actor(s) now face the camera at {position} ({Parts}).");
+    }
+
+    /// <summary>
+    /// BillyBrio: two actors turn to look at each other's faces (and keep following each
+    /// other if Keep following is on). Uses the same parts and strength as Face camera.
+    /// </summary>
+    public void LookAtEachOther(ActorEntity a, ActorEntity b)
+    {
+        if(_busy || !_gPoseService.IsGPosing || Parts == FaceCameraParts.None || a == b)
+            return;
+        ActorDynamicPoseCapability? faceA = null, faceB = null;
+        foreach(var (actor, face) in GetActors())
+        {
+            if(actor == a) faceA = face;
+            if(actor == b) faceB = face;
+        }
+        if(faceA is null || faceB is null || HeadOf(a) is not Vector3 headA || HeadOf(b) is not Vector3 headB)
+            return;
+        AimOne(a, faceA, headB, () => HeadOf(b));
+        AimOne(b, faceB, headA, () => HeadOf(a));
+        Brio.Log.Info($"[Face] {a.FriendlyName} and {b.FriendlyName} now look at each other ({Parts}).");
+    }
+
+    private bool AimOne(ActorEntity actor, ActorDynamicPoseCapability face, Vector3 position, Func<Vector3?>? provider)
+    {
+        {
             if(!actor.TryGetCapability<SkeletonPosingCapability>(out var posing) || posing.CharacterSkeleton is null)
-                continue;
+                return false;
 
             // The game's own look-at keeps turning heads toward the GAME camera, which with a
             // free cam is parked somewhere else (often up and away): that left heads tilted.
@@ -221,10 +252,8 @@ public class FaceCameraService : IDisposable
             }
 
             FaceCameraAim.Set(posing.CharacterSkeleton, position, Parts, Strength, follow: Follow && provider is not null, target: provider);
-            count++;
+            return true;
         }
-
-        Brio.Log.Info($"[Face] {count} actor(s) now face the camera at {position} ({Parts}).");
     }
 
     /// <summary>Ticked actors stop facing the camera (Dynamic Face Control off).</summary>

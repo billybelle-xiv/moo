@@ -51,6 +51,132 @@ public class BillydropWidget(BillydropCapability capability) : Widget<BillydropC
 
     private static float _lastHue;
 
+    // ---------- Shot presets ----------
+
+    private static readonly System.Text.Json.JsonSerializerOptions s_presetJson = new() { IncludeFields = true };
+    private static string s_newPresetName = "";
+    private static bool s_newPresetCamera = true;
+
+    /// <summary>
+    /// Saved looks for a set of pictures: BillyDrop's whole setup (color, gradient, world light,
+    /// hiding...) and, if ticked, the camera's zoom (field of view) and tilt. One click applies it.
+    /// </summary>
+    private static void DrawShotPresets(FlatBackgroundService service)
+    {
+        var config = global::Brio.Config.ConfigurationService.Instance;
+        if(config is null)
+            return;
+        var presets = config.Configuration.Interface.ShotPresets;
+
+        ImBrio.Icon(FontAwesomeIcon.Images);
+        ImGui.SameLine();
+        float addW = ImGui.GetFrameHeight();
+        ImGui.SetNextItemWidth(ImGui.GetContentRegionAvail().X - addW - ImGui.GetStyle().ItemSpacing.X);
+        using(var combo = ImRaii.Combo("###billybrio_shot_presets", presets.Count == 0 ? "Shot presets (none saved yet)" : "Shot presets"))
+        {
+            if(combo.Success)
+            {
+                int remove = -1;
+                for(int i = 0; i < presets.Count; i++)
+                {
+                    var p = presets[i];
+                    if(ImGui.Selectable($"{p.Name}{(p.HasCamera ? "  (with camera)" : "")}###shot_preset_{i}"))
+                        ApplyShotPreset(service, p);
+                    if(ImGui.IsItemHovered())
+                        ImGui.SetTooltip("Click: apply this look.  Right-click: delete it.");
+                    if(ImGui.IsItemClicked(ImGuiMouseButton.Right))
+                        remove = i;
+                }
+                if(presets.Count == 0)
+                    ImGui.TextDisabled("Set up a look you like, then press + to save it.");
+                if(remove >= 0)
+                {
+                    Brio.Log.Info($"[Shot presets] Deleted \"{presets[remove].Name}\".");
+                    presets.RemoveAt(remove);
+                    config.ApplyChange();
+                }
+            }
+        }
+        if(ImGui.IsItemHovered())
+            ImGui.SetTooltip("Saved looks for a photo set: BillyDrop's color, gradient, world light and hiding,\nplus (optionally) the camera's zoom and tilt. Pick one to apply it in one click.");
+
+        ImGui.SameLine();
+        if(ImBrio.FontIconButton("shot_preset_add", FontAwesomeIcon.Plus, "Save the current look as a shot preset"))
+        {
+            s_newPresetName = $"Look {presets.Count + 1}";
+            ImGui.OpenPopup("###billybrio_shot_preset_save");
+        }
+        using(var popup = ImRaii.Popup("###billybrio_shot_preset_save"))
+        {
+            if(popup.Success)
+            {
+                ImGui.TextUnformatted("Save this look as:");
+                ImGui.SetNextItemWidth(220 * ImGuiHelpers.GlobalScale);
+                bool enter = ImGui.InputText("###shot_preset_name", ref s_newPresetName, 60, ImGuiInputTextFlags.EnterReturnsTrue);
+                ImGui.Checkbox("Include the camera's zoom and tilt###shot_preset_cam", ref s_newPresetCamera);
+                using(ImRaii.Disabled(string.IsNullOrWhiteSpace(s_newPresetName)))
+                {
+                    if((ImGui.Button("Save###shot_preset_save") || enter) && !string.IsNullOrWhiteSpace(s_newPresetName))
+                    {
+                        SaveShotPreset(service, s_newPresetName.Trim(), s_newPresetCamera);
+                        ImGui.CloseCurrentPopup();
+                    }
+                }
+            }
+        }
+    }
+
+    private static void SaveShotPreset(FlatBackgroundService service, string name, bool withCamera)
+    {
+        var config = global::Brio.Config.ConfigurationService.Instance;
+        if(config is null)
+            return;
+        var preset = new global::Brio.Config.BillyShotPreset
+        {
+            Name = name,
+            BillyDrop = System.Text.Json.JsonSerializer.Serialize(service.Settings, s_presetJson),
+        };
+        var camera = global::Brio.Game.Camera.VirtualCameraManager.Instance?.CurrentCamera;
+        if(withCamera && camera is not null)
+        {
+            preset.HasCamera = true;
+            preset.FoV = camera.FoV;
+            preset.Tilt = camera.PivotRotation;
+        }
+        var presets = config.Configuration.Interface.ShotPresets;
+        presets.RemoveAll(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)); // same name: replace it
+        presets.Add(preset);
+        config.ApplyChange();
+        Brio.Log.Info($"[Shot presets] Saved \"{name}\"{(preset.HasCamera ? " (with camera)" : "")}.");
+    }
+
+    private static void ApplyShotPreset(FlatBackgroundService service, global::Brio.Config.BillyShotPreset preset)
+    {
+        try
+        {
+            var loaded = System.Text.Json.JsonSerializer.Deserialize<FlatBackgroundSettings>(preset.BillyDrop, s_presetJson);
+            if(loaded is not null)
+            {
+                // Copied onto the current settings (other parts of BillyBrio hold on to that object).
+                foreach(var prop in typeof(FlatBackgroundSettings).GetProperties())
+                    if(prop.CanRead && prop.CanWrite)
+                        prop.SetValue(service.Settings, prop.GetValue(loaded));
+            }
+            var camera = global::Brio.Game.Camera.VirtualCameraManager.Instance?.CurrentCamera;
+            if(preset.HasCamera && camera is not null && !camera.IsCutsceneCamera)
+            {
+                camera.FoV = preset.FoV;
+                camera.PivotRotation = preset.Tilt;
+            }
+            Brio.Log.Info($"[Shot presets] Applied \"{preset.Name}\".");
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Warning(ex, $"[Shot presets] Couldn't apply \"{preset.Name}\".");
+            Brio.PopToast($"Couldn't apply the shot preset \"{preset.Name}\".", "Brio", Dalamud.Interface.ImGuiNotification.NotificationType.Warning);
+        }
+    }
+
     // ---------- Saved colors ----------
 
     private static string ToHex(Vector3 c) =>
@@ -298,6 +424,9 @@ public class BillydropWidget(BillydropCapability capability) : Widget<BillydropC
         {
             s.Enabled = !s.Enabled;
         }
+
+        DrawShotPresets(service);
+        s = service.Settings;
 
         if(!s.Enabled)
         {

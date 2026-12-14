@@ -40,6 +40,7 @@ public class InterfaceConfiguration
 
     // BillyDrop: saved backdrop colors ("#RRGGBB").
     public System.Collections.Generic.List<string> BillyDropSwatches { get; set; } = [];
+    public System.Collections.Generic.List<BillyShotPreset> ShotPresets { get; set; } = [];
 
     // Still camera: draw fewer frames while nothing moves (full speed the moment you touch anything).
     public bool IdleFrameCap { get; set; } = true;
@@ -82,4 +83,14 @@ public class SavedFaceSlider
     public bool FromLibrary { get; set; }  // made by "Build expression library" from the game's own expressions
     // bone name -> 10 numbers: move X,Y,Z, turn X,Y,Z,W, scale X,Y,Z (all relative to the neutral face)
     public System.Collections.Generic.Dictionary<string, float[]> Bones { get; set; } = [];
+}
+
+/// <summary>BillyBrio: a saved look for a set of pictures (BillyDrop setup, plus camera zoom and tilt).</summary>
+public class BillyShotPreset
+{
+    public string Name { get; set; } = "";
+    public string BillyDrop { get; set; } = "";   // the BillyDrop settings (JSON)
+    public bool HasCamera { get; set; }
+    public float FoV { get; set; }
+    public float Tilt { get; set; }
 }

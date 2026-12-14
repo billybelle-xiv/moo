@@ -592,6 +592,49 @@ public class PosingCapability : ActorCharacterCapability, IHistoryCompatible
         ImportPose_Internal(mirroredPose, options: options, generateSnapshot: true, reset: true, reconcile: true);
     }
 
+    /// <summary>
+    /// BillyBrio: copies one side of the body onto the other, mirrored (arm, hand, fingers, leg,
+    /// eye, ear...). The middle of the body and the other side's source stay as they are.
+    /// </summary>
+    public void CopySide(bool leftToRight)
+    {
+        var skeleton = SkeletonPosing.CharacterSkeleton;
+        if(skeleton == null || skeleton.Bones.Count == 0)
+            return;
+
+        var currentPose = GeneratePoseData();
+        var newPose = new PoseFile();
+        foreach(var (boneName, transform) in currentPose.Bones)
+            newPose.Bones[boneName] = transform;
+
+        string from = leftToRight ? "_l" : "_r";
+        string to = leftToRight ? "_r" : "_l";
+        int copied = 0;
+        foreach(var (boneName, transform) in currentPose.Bones)
+        {
+            if(!boneName.EndsWith(from, StringComparison.Ordinal))
+                continue;
+            if(boneName.Contains("iv_shiri") || boneName.Contains("iv_kougan") || boneName.Contains("j_ex"))
+                continue;
+            var target = boneName[..^2] + to;
+            if(!currentPose.Bones.ContainsKey(target) || skeleton.GetFirstVisibleBone(target) == null)
+                continue;
+            newPose.Bones[target] = MirrorBoneTransform(transform);
+            copied++;
+        }
+        if(copied == 0)
+            return;
+
+        newPose.MainHand = currentPose.MainHand;
+        newPose.OffHand = currentPose.OffHand;
+        newPose.ModelDifference = currentPose.ModelDifference;
+        newPose.ModelAbsoluteValues = currentPose.ModelAbsoluteValues;
+
+        var options = new PoseImporterOptions(new BoneFilter(_posingService), TransformComponents.All, true);
+        ImportPose_Internal(newPose, options: options, generateSnapshot: true, reset: true, reconcile: true);
+        Brio.Log.Info($"[Pose] Copied the {(leftToRight ? "left" : "right")} side onto the {(leftToRight ? "right" : "left")} ({copied} bones).");
+    }
+
     private static Transform MirrorBoneTransform(Transform transform)
     {
         // This creates generation loss over multiple uses, as floating point precision errors accumulate.
