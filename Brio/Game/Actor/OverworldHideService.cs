@@ -921,9 +921,10 @@ public class OverworldHideService : IDisposable
         // unless it's on/around one of your actors (or a BillyBrio prop). Without BillyDrop the
         // world's own effects (torches, fountains...) stay, so only people's effects go.
         bool backdrop = global::Brio.Game.World.FlatBackgroundService.Instance?.WantsCreaturesHidden == true;
+        bool allEffects = _configService.Configuration.Interface.HideAllOtherEffects;
         var propSpots = _propSpots; propSpots.Clear();
         _propAddresses.Clear();
-        if(backdrop && global::Brio.Brio.TryGetService<global::Brio.Game.WorldObjects.WorldObjectService>(out var worldObjects))
+        if((backdrop || allEffects) && global::Brio.Brio.TryGetService<global::Brio.Game.WorldObjects.WorldObjectService>(out var worldObjects))
         {
             foreach(var (address, position) in worldObjects.GetSpawnedObjectSpots())
             {
@@ -961,7 +962,11 @@ public class OverworldHideService : IDisposable
                     // Its caster decides first (effects stuck to someone often have no real
                     // position of their own, so they sat at 0,0,0 and were never matched).
                     int owner = EffectOwner(obj);
-                    bool hideIt = owner == 1 || (owner == 0 && (parentIsStray
+                    // "Hide all effects except my actors'": anything not clearly yours goes, unless
+                    // it sits on a BillyBrio prop or right on one of your actors.
+                    bool forceAll = allEffects && owner != -1 && !_propAddresses.Contains((nint)obj)
+                        && !IsNearKeptActor(obj->Position, keptAt) && !NearAny(obj->Position, propSpots, 1f);
+                    bool hideIt = forceAll || owner == 1 || (owner == 0 && (parentIsStray
                         || (backdrop
                             ? !_propAddresses.Contains((nint)obj) && !BelongsToYours(obj->Position, keptAt, hiddenAt, propSpots)
                             : IsNearHiddenPerson(obj->Position, keptAt, hiddenAt))));
@@ -1027,6 +1032,14 @@ public class OverworldHideService : IDisposable
                     break;
             }
         }
+    }
+
+    private static bool NearAny(Vector3 at, List<Vector3> spots, float metres)
+    {
+        foreach(var p in spots)
+            if(Vector3.DistanceSquared(at, p) < metres * metres)
+                return true;
+        return false;
     }
 
     /// <summary>Within 4 m of one of your actors (held weapons and emote props are always that close).</summary>

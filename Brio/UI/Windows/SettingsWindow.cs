@@ -1089,6 +1089,8 @@ public class SettingsWindow : Window
             DrawHideToggle("Minions, mounts and fashion accessories", iface.HideCompanions, v => iface.HideCompanions = v);
             DrawHideToggle("Aetherytes, gathering points and other objects", iface.HideObjects, v => iface.HideObjects = v);
             DrawHideToggle("Leftover weapons and props", iface.HideStrayModels, v => iface.HideStrayModels = v);
+            DrawHideToggle("Hide all effects except my actors'", iface.HideAllOtherEffects, v => iface.HideAllOtherEffects = v);
+            ImBrio.AttachToolTip("Quick fix for stubborn effects: every effect that isn't clearly from one of your GPose actors is hidden,\neven when BillyBrio can't tell whose it is. The world's own effects (torches, waterfalls, weather sparkles) go too.\nYour actors' effects (within about 4 m of them) and BillyBrio props stay. Needs \"Leftover weapons and props\" on.");
             DrawHideToggle("Mute hidden people", iface.MuteHiddenPeople, v => iface.MuteHiddenPeople = v);
             ImBrio.AttachToolTip("While other players are hidden in GPose, the game's Other PCs volume is turned to 0\n(your own actors keep their sound), and put back when hiding stops.");
             if(ImGui.IsItemHovered())

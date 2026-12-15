@@ -101,6 +101,13 @@ guide:
       - "This guide is always here in the Guide tab of the What's New window."
 
 changelog:
+  - version: "1.0.44"
+    date: "December 14th 2026"
+    tagline: "Heads stay put"
+    items:
+      - "Fixed: after Face camera, turning or tilting your character's model made the head and face snap back. Face camera keeps the game's own head-turn pointed straight ahead (so it can't pull toward its hidden camera), but that point was a fixed spot in the world; it now moves and turns with your character."
+      - "New: Hide all effects except my actors' (hide settings, off by default). A quick fix for stubborn effects: every effect that isn't clearly from one of your GPose actors is hidden, even when BillyBrio can't tell whose it is. The world's own effects (torches, waterfalls, weather sparkles) go too; your actors' effects and BillyBrio props stay."
+
   - version: "1.0.43"
     date: "December 14th 2026"
     tagline: "Finding the sparkles"

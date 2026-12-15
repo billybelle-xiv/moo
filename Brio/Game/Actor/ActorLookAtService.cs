@@ -85,6 +85,22 @@ public unsafe class ActorLookAtService : IDisposable
                 }
                 else if(lookAtDataHolder.TargetMode == LookAtTargetMode.None)
                     return _actorLookAtLoop.Original(args);
+                else if(lookAtDataHolder.StraightAhead)
+                {
+                    // BillyBrio: "straight ahead" worked out again every frame from the model's own
+                    // position and rotation (tilts included), so turning the model carries it along
+                    // instead of the head snapping back toward an old spot in the world.
+                    var draw = ((Character*)targetActor.Address)->GameObject.DrawObject;
+                    if(draw != null)
+                    {
+                        Vector3 origin = draw->Object.Position;
+                        var rot = new Quaternion(draw->Object.Rotation.X, draw->Object.Rotation.Y, draw->Object.Rotation.Z, draw->Object.Rotation.W);
+                        var ahead = origin + Vector3.Transform(new Vector3(0f, 1.5f, 20f), rot);
+                        lookAt.Eyes.LookAtTarget.Position = ahead;
+                        lookAt.Head.LookAtTarget.Position = ahead;
+                        lookAt.Body.LookAtTarget.Position = ahead;
+                    }
+                }
 
                 var lookAtController = &((Character*)targetActor.Address)->LookAt.Controller;
 
@@ -191,6 +207,7 @@ public unsafe class ActorLookAtService : IDisposable
         if(obj is not null && _lookAtHandles.TryGetValue(obj.GameObjectId, out LookAtDataHolder value))
         {
             value.TargetMode = lookAtTargetMode;
+            value.StraightAhead = false;
         }
     }
 
@@ -199,6 +216,7 @@ public unsafe class ActorLookAtService : IDisposable
         if(obj is not null && _lookAtHandles.TryGetValue(obj.GameObjectId, out LookAtDataHolder value))
         {
             value.SetTargetLock(doLock, targetType, Target);
+            value.StraightAhead = false;
         }
     }
     public unsafe void SetActorTarget(IGameObject obj, bool doLock, LookAtTargetType targetType, GameObjectId targetActorID)
@@ -206,6 +224,7 @@ public unsafe class ActorLookAtService : IDisposable
         if(obj is not null && _lookAtHandles.TryGetValue(obj.GameObjectId, out LookAtDataHolder value))
         {
             value.SetActorLock(doLock, targetType, targetActorID);
+            value.StraightAhead = false;
 
             if(obj is ICharacter actor)
             {
@@ -246,6 +265,8 @@ public unsafe class ActorLookAtService : IDisposable
 
 public class LookAtDataHolder
 {
+    /// <summary>BillyBrio: look straight ahead of the model, worked out fresh each frame (Face camera's neutral setting).</summary>
+    public bool StraightAhead;
     public LookAtTargetMode TargetMode;
     public LookAtTargetType TargetType;
 
