@@ -201,14 +201,18 @@ float4 PSMain(VSOut i) : SV_Target
         var psCode = ShaderCache.Get(ShaderSource, "PSMain", "ps_5_0", "BillyBrioCameraFilter");
         if(vsCode == null || psCode == null)
             return Fail("Couldn't compile the camera filter shader (see log).");
-        ID3D11VertexShader* vs;
-        ID3D11PixelShader* ps;
-        bool ok = _device->CreateVertexShader(vsCode->GetBufferPointer(), vsCode->GetBufferSize(), null, &vs).SUCCEEDED
-            && _device->CreatePixelShader(psCode->GetBufferPointer(), psCode->GetBufferSize(), null, &ps).SUCCEEDED;
+        ID3D11VertexShader* vs = null;
+        ID3D11PixelShader* ps = null;
+        bool okVs = _device->CreateVertexShader(vsCode->GetBufferPointer(), vsCode->GetBufferSize(), null, &vs).SUCCEEDED;
+        bool okPs = _device->CreatePixelShader(psCode->GetBufferPointer(), psCode->GetBufferSize(), null, &ps).SUCCEEDED;
         vsCode->Release();
         psCode->Release();
-        if(!ok)
+        if(!okVs || !okPs)
+        {
+            if(vs != null) vs->Release();
+            if(ps != null) ps->Release();
             return Fail("Couldn't create the camera filter shaders.");
+        }
         _vs = vs;
         _ps = ps;
 
