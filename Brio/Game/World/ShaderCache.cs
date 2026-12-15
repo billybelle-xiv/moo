@@ -96,10 +96,84 @@ public static unsafe class ShaderCache
         return code;
     }
 
+    private static readonly System.Collections.Generic.HashSet<string> s_warming = [];
+    private static readonly System.Collections.Generic.HashSet<string> s_warmedOnce = [];
+
+    /// <summary>
+    /// True when every one of these shaders is ready on disk. Otherwise starts compiling the
+    /// missing ones in the background and returns false: compiling on the game's own thread
+    /// can take long enough to freeze the game (it did after an update changed the shader).
+    /// </summary>
+    public static bool EnsureReady(string source, string name, params (string Entry, string Target)[] shaders)
+    {
+        bool ready = true;
+        foreach(var (entry, target) in shaders)
+        {
+            var path = PathFor(source, entry, target);
+            if(path is null)
+                return true; // no cache folder: Get compiles as before
+            if(!File.Exists(path))
+                ready = false;
+        }
+        if(ready)
+            return true;
+        lock(s_warming)
+        {
+            if(s_warming.Contains(name))
+                return false; // already being compiled
+            // Compiled in the background already and still missing: it doesn't compile (an error).
+            // Let the caller compile it itself, so the error shows instead of waiting forever.
+            if(s_warmedOnce.Contains(name))
+                return true;
+            s_warming.Add(name);
+        }
+        Brio.Log.Info($"[BillyBrio] Preparing {name} shaders in the background (first use after an update).");
+        Task.Run(() =>
+        {
+            try
+            {
+                WarmNow(source, name, shaders);
+            }
+            finally
+            {
+                lock(s_warming)
+                {
+                    s_warming.Remove(name);
+                    s_warmedOnce.Add(name);
+                }
+                Brio.Log.Info($"[BillyBrio] {name} shaders are ready.");
+            }
+        });
+        return false;
+    }
+
     /// <summary>Compiles any missing shaders in the background (so turning BillyDrop on is instant).</summary>
     public static void Warm(string source, string name, params (string Entry, string Target)[] shaders)
     {
+        lock(s_warming)
+        {
+            if(!s_warming.Add(name))
+                return;
+        }
         Task.Run(() =>
+        {
+            try
+            {
+                WarmNow(source, name, shaders);
+            }
+            finally
+            {
+                lock(s_warming)
+                {
+                    s_warming.Remove(name);
+                    s_warmedOnce.Add(name);
+                }
+            }
+        });
+    }
+
+    private static void WarmNow(string source, string name, (string Entry, string Target)[] shaders)
+    {
         {
             foreach(var (entry, target) in shaders)
             {
@@ -119,7 +193,7 @@ public static unsafe class ShaderCache
                     Brio.Log.Debug(ex, $"[BillyBrio] Background shader compile failed ({entry}).");
                 }
             }
-        });
+        }
     }
 
     private static void Store(string? path, ID3DBlob* code)

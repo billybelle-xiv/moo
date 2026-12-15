@@ -360,7 +360,7 @@ float WtFbm(float2 p)
 {
     float sum = 0;
     float amp = 0.5;
-    [unroll] for (int o = 0; o < 5; o++)
+    [loop] for (int o = 0; o < 5; o++)
     {
         sum += amp * WtNoise(p);
         p = p * 2.03 + float2(17.1, 9.7);
@@ -374,9 +374,9 @@ float WtCells(float2 p)
     float2 i = floor(p);
     float2 f = frac(p);
     float d = 8.0;
-    [unroll] for (int y = -1; y <= 1; y++)
+    [loop] for (int y = -1; y <= 1; y++)
     {
-        [unroll] for (int x = -1; x <= 1; x++)
+        [loop] for (int x = -1; x <= 1; x++)
         {
             float2 o = float2(x, y);
             float2 r = o + WtHash2(i + o) - f;
@@ -398,11 +398,16 @@ float WtHeight(int type, float2 q)
     return WtFbm(q * 3.0) * 0.6 - pits;
 }
 
-float3 WallTexture(float3 c, float2 px)
+// How much the wall texture brightens/darkens this pixel. Worked out ONCE per pixel (at the
+// start of PSMain) and kept in g_Wall: Paint() is used in many places and would otherwise
+// copy all of this into each of them (a huge shader that took ages to compile).
+static float g_Wall = 1.0;
+
+float WallMul(float2 px)
 {
     int type = (int)(GradType.y + 0.5);
-    if (type <= 0)
-        return c;
+    if (type <= 0 || GradColor.w < 0.5)
+        return 1.0;
     float strength = GradType.z;
     float seed = floor(GradType.w / 16.0);
     float size = max(GradType.w - seed * 16.0, 0.05);
@@ -444,7 +449,7 @@ float3 WallTexture(float3 c, float2 px)
     else if (type == 10) // film grain
         v = (WtHash(floor(q * 260.0)) - 0.5) * 2.0;
 
-    return c * (1.0 + v * strength * 0.5);
+    return 1.0 + v * strength * 0.5;
 }
 
 // The backdrop color at a pixel: the solid color, or the gradient when it's on.
@@ -467,7 +472,7 @@ float3 Paint(int2 px)
     t = pow(t, max(GradShape.w, 0.05));
     t = t * t * (3.0 - 2.0 * t);
     float3 c = lerp(Color.rgb, GradColor.rgb, t);
-    c = WallTexture(c, float2(px) + 0.5);
+    c *= g_Wall;
     // A touch of noise so the blend has no visible bands.
     float n = frac(sin(dot(float2(px), float2(12.9898, 78.233))) * 43758.5453) - 0.5;
     return saturate(c + n / 255.0);
@@ -1059,6 +1064,7 @@ VSOut VSMain(uint id : SV_VertexID)
 float4 PSMain(VSOut i) : SV_Target
 {
     int2 px = int2(i.pos.xy);
+    g_Wall = WallMul(float2(px) + 0.5);
 
     // The game's own windows (GPose settings etc.) are already in the image. Inside a
     // window's box, keep what's window and paint what's just background showing through
@@ -3814,6 +3820,14 @@ float4 PSMain(VSOut i) : SV_Target
     {
         try
         {
+            // Never compile on the game's thread (it froze the game after an update):
+            // BillyDrop's picture pass waits until the shaders are ready in the background.
+            if(!ShaderCache.EnsureReady(ShaderSource, "BrioFlatBackground", AllShaders))
+            {
+                Status = "Getting BillyDrop ready (first time after an update, a few seconds)...";
+                return false;
+            }
+
             var handle = _pluginInterface.UiBuilder.DeviceHandle;
             if(handle == 0)
             {
