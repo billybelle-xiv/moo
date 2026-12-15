@@ -101,6 +101,12 @@ guide:
       - "This guide is always here in the Guide tab of the What's New window."
 
 changelog:
+  - version: "1.0.43"
+    date: "December 14th 2026"
+    tagline: "Finding the sparkles"
+    items:
+      - "Effects that note who they play on by memory address (instead of an id) are matched to hidden people too."
+
   - version: "1.0.42"
     date: "December 14th 2026"
     tagline: "Bursts begone"

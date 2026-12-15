@@ -152,7 +152,7 @@ public class OverworldHideService : IDisposable
     private readonly HashSet<int> _hiddenCasters = [];
     private readonly HashSet<int> _yourCasters = [];
 
-    private void FillCasters()
+    private unsafe void FillCasters()
     {
         _hiddenCasters.Clear();
         _yourCasters.Clear();
@@ -168,6 +168,12 @@ public class OverworldHideService : IDisposable
                 continue;
             set.Add((int)o.EntityId);
             set.Add(i);
+            // Some effects (teleport bursts, crafting finishes) note the person by where they
+            // are in memory instead: the lower half of their character's and model's address.
+            set.Add(unchecked((int)(long)o.Address));
+            var draw = ((FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)o.Address)->DrawObject;
+            if(draw != null)
+                set.Add(unchecked((int)(long)(nint)draw));
         }
         // Something both yours and hidden can't be decided by its caster.
         _hiddenCasters.ExceptWith(_yourCasters);
