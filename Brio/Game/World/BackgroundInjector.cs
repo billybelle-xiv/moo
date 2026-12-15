@@ -130,6 +130,10 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 
         try
         {
+            // Shaders are compiled in the background, never on the game's thread.
+            if(!ShaderCache.EnsureReady(ShaderSource, "BillyBrioInject", ("VSMain", "vs_5_0"), ("PSMain", "ps_5_0")))
+                return false;
+
             var kernel = FFXIVClientStructs.FFXIV.Client.Graphics.Kernel.Device.Instance();
             if(kernel == null || kernel->D3D11Forwarder == null || kernel->D3D11DeviceContext == null)
                 return false;

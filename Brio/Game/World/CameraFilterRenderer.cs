@@ -183,6 +183,11 @@ float4 PSMain(VSOut i) : SV_Target
 
     private bool Initialize()
     {
+        if(!ShaderCache.EnsureReady(ShaderSource, "BillyBrioCameraFilter", [("VSMain", "vs_5_0"), ("PSMain", "ps_5_0")]))
+        {
+            Status = "Getting the camera filter ready...";
+            return false;
+        }
         var handle = _pluginInterface.UiBuilder.DeviceHandle;
         if(handle == 0)
             return false;

@@ -131,6 +131,12 @@ guide:
       - "This guide is always here in the Guide tab of the What's New window."
 
 changelog:
+  - version: "1.0.50"
+    date: "December 15th 2026"
+    tagline: "BillyDrop is back"
+    items:
+      - "Fix: turning BillyDrop on froze and then crashed the game since 1.0.48 (and so did loading a scene or autosave that had BillyDrop on). The new wall textures made BillyDrop's shader huge, and it was compiled on the game's own thread when BillyDrop turned on. The texture is now worked out once per pixel (a small shader again), and shaders are always prepared in the background: the first time after an update BillyDrop may take a few seconds to appear instead of freezing the game."
+
   - version: "1.0.49"
     date: "December 14th 2026"
     tagline: "Lights, camera, action"
