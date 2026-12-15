@@ -319,6 +319,13 @@ public class OverworldHideService : IDisposable
                     var d = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.DrawObject*)obj;
                     if(d->IsVisible)
                         d->IsVisible = false;
+                    if(type == FFXIVClientStructs.FFXIV.Client.Graphics.Scene.ObjectType.VfxObject)
+                    {
+                        var v = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.VfxObject*)obj;
+                        var clear = v->Color;
+                        clear.X = 0f; clear.Y = 0f; clear.Z = 0f; clear.W = 0f;
+                        v->Color = clear;
+                    }
                 }
 
                 if(obj->ChildObject != null)
@@ -424,6 +431,7 @@ public class OverworldHideService : IDisposable
             }
         }
         Brio.Log.Info($"[Leftovers] {count} visible model(s)/effect(s) that aren't your actors' bodies.");
+        Brio.Log.Info($"[Leftovers] Effects BillyBrio switched off: {_vfxHidden.Count} (tinted out: {_vfxColors.Count}).");
 
         // Sound groups (for muting hidden people later): which volume group the game puts each
         // character's sounds in (Self / Party / Other PCs...).
@@ -455,6 +463,50 @@ public class OverworldHideService : IDisposable
         return count;
     }
 
+    // ---------- Muting hidden people (the game's "Other PCs" volume) ----------
+    // Other players' sounds (and their chocobos', NPCs') are in the game's Other PCs volume group,
+    // your GPose actors are not, so turning that volume down silences only the hidden people.
+    // The old volume is saved in BillyBrio's settings first, so it comes back even after a crash.
+
+    private void UpdateMute(bool hidingPeople)
+    {
+        var c = _configService.Configuration.Interface;
+        bool want = hidingPeople && c.MuteHiddenPeople && _gPoseService.IsGPosing;
+        if(want == (c.MutedOtherSoundSaved >= 0))
+            return;
+        if(!global::Brio.Brio.TryGetService<Dalamud.Plugin.Services.IGameConfig>(out var gameConfig))
+            return;
+        try
+        {
+            if(want)
+            {
+                if(!gameConfig.System.TryGet("SoundOther", out uint volume))
+                {
+                    Brio.Log.Info("[Mute] Couldn't read the Other PCs volume; leaving the sound alone.");
+                    c.MuteHiddenPeople = false;
+                    _configService.ApplyChange();
+                    return;
+                }
+                c.MutedOtherSoundSaved = (int)volume;
+                _configService.ApplyChange();
+                gameConfig.System.Set("SoundOther", 0u);
+                Brio.Log.Info($"[Mute] Hidden people muted (Other PCs volume {volume} -> 0).");
+            }
+            else
+            {
+                uint back = (uint)Math.Clamp(c.MutedOtherSoundSaved, 0, 100);
+                gameConfig.System.Set("SoundOther", back);
+                c.MutedOtherSoundSaved = -1;
+                _configService.ApplyChange();
+                Brio.Log.Info($"[Mute] Other PCs volume back to {back}.");
+            }
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Warning(ex, "[Mute] Couldn't change the Other PCs volume.");
+        }
+    }
+
     private void OnFrameworkUpdateInner()
     {
         if(_gPoseService.IsGPosing)
@@ -467,6 +519,8 @@ public class OverworldHideService : IDisposable
 
         if(global::Brio.Game.World.FlatBackgroundService.Instance?.WantsCreaturesHidden == true)
             filter = filter.Or(HideFilter.All);
+
+        UpdateMute(filter.Players && _gPoseService.IsGPosing);
 
         if(filter.Any && _gPoseService.IsGPosing)
         {
@@ -671,8 +725,20 @@ public class OverworldHideService : IDisposable
             if(native->DrawObject != null)
             {
                 var dob = native->DrawObject;
-                if(!_softHidden.TryGetValue(i, out var before) || before.GameObjectId != obj.GameObjectId || before.DrawObject != (nint)dob)
-                    _softHidden[i] = (obj.GameObjectId, (nint)dob, dob->IsVisible && native->RenderFlags == 0);
+                // Whether they were showing is decided the FIRST time this person is hidden and
+                // kept through redraws (sync plugins give people new models while you pose; the new
+                // model is already hidden by us, so asking again said "wasn't showing" and they
+                // stayed hidden after GPose).
+                // (A model that's still loading reads as invisible, so only the game's own
+                // "draw this" switch decides.)
+                if(!_softHidden.TryGetValue(i, out var before) || before.GameObjectId != obj.GameObjectId)
+                {
+                    _softHidden[i] = (obj.GameObjectId, (nint)dob, native->RenderFlags == 0);
+                    if(native->RenderFlags == 0)
+                        _hiddenThisSession.Add(obj.GameObjectId);
+                }
+                else if(before.DrawObject != (nint)dob)
+                    _softHidden[i] = (obj.GameObjectId, (nint)dob, before.WasVisible);
                 _hiddenNative[i] = (nint)native;
             }
 
@@ -749,8 +815,8 @@ public class OverworldHideService : IDisposable
             if(_softHidden.Remove(index, out var soft) && obj is not null && obj.GameObjectId == soft.GameObjectId)
             {
                 var native = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)obj.Address;
-                // Only bring back what was showing before we hid it.
-                if(soft.WasVisible && native != null && native->DrawObject != null && (nint)native->DrawObject == soft.DrawObject)
+                // Only bring back what was showing before we hid it (on whatever model they have now).
+                if(soft.WasVisible && native != null && native->DrawObject != null)
                 {
                     native->DrawObject->IsVisible = true;
                     SetChildrenVisible((FFXIVClientStructs.FFXIV.Client.Graphics.Scene.Object*)native->DrawObject, true);
@@ -898,6 +964,10 @@ public class OverworldHideService : IDisposable
                             vfx->IsVisible = false;
                             _vfxHidden.Add((nint)obj);
                         }
+                        // Particle effects (crafting sparkles, teleports...) keep drawing even when
+                        // switched off; a fully transparent black tint makes them invisible.
+                        if(_vfxHidden.Contains((nint)obj))
+                            TintOut(obj);
                     }
                     if(obj->ChildObject != null)
                     {
@@ -975,6 +1045,20 @@ public class OverworldHideService : IDisposable
     private readonly List<Vector3> _hiddenPositions = [];
     private readonly HashSet<nint> _underStray = [];
     private readonly HashSet<nint> _vfxHidden = [];
+    private readonly Dictionary<nint, FFXIVClientStructs.FFXIV.Common.Math.Vector4> _vfxColors = [];
+
+    /// <summary>Sets an effect's tint to fully transparent black (its own color is kept to put back).</summary>
+    private unsafe void TintOut(FFXIVClientStructs.FFXIV.Client.Graphics.Scene.Object* obj)
+    {
+        if(obj->GetObjectType() != FFXIVClientStructs.FFXIV.Client.Graphics.Scene.ObjectType.VfxObject)
+            return;
+        var vfx = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.VfxObject*)obj;
+        if(!_vfxColors.ContainsKey((nint)obj))
+            _vfxColors[(nint)obj] = vfx->Color;
+        var clear = vfx->Color;
+        clear.X = 0f; clear.Y = 0f; clear.Z = 0f; clear.W = 0f;
+        vfx->Color = clear;
+    }
 
     private readonly List<Vector3> _propSpots = [];
     private readonly HashSet<nint> _propAddresses = [];
@@ -1038,7 +1122,11 @@ public class OverworldHideService : IDisposable
                     if(!seen.Add((nint)obj))
                         break;
                     if(_vfxHidden.Contains((nint)obj))
+                    {
                         ((FFXIVClientStructs.FFXIV.Client.Graphics.Scene.DrawObject*)obj)->IsVisible = true;
+                        if(_vfxColors.TryGetValue((nint)obj, out var color) && obj->GetObjectType() == FFXIVClientStructs.FFXIV.Client.Graphics.Scene.ObjectType.VfxObject)
+                            ((FFXIVClientStructs.FFXIV.Client.Graphics.Scene.VfxObject*)obj)->Color = color;
+                    }
                     if(obj->ChildObject != null)
                         stack.Push((nint)obj);
                     obj = obj->NextSiblingObject;
@@ -1048,6 +1136,7 @@ public class OverworldHideService : IDisposable
             }
         }
         _vfxHidden.Clear();
+        _vfxColors.Clear();
     }
 
     private readonly HashSet<nint> _keepSkeletons = [];
@@ -1253,8 +1342,42 @@ public class OverworldHideService : IDisposable
         _hidden.Clear();
     }
 
+    // Everyone hidden this GPose session who was showing: checked again after GPose ends.
+    private readonly HashSet<ulong> _hiddenThisSession = [];
+
+    /// <summary>
+    /// Safety sweep a couple of seconds after GPose ends: anyone BillyBrio hid this session who
+    /// is still invisible (and that the game wants drawn) is switched back on.
+    /// </summary>
+    private unsafe void SweepAfterGPose()
+    {
+        if(_gPoseService.IsGPosing || _hiddenThisSession.Count == 0)
+            return;
+        int fixedCount = 0;
+        for(int i = 0; i < _objectTable.Length; i++)
+        {
+            var obj = _objectTable[i];
+            if(obj is null || obj.Address == 0 || !_hiddenThisSession.Contains(obj.GameObjectId))
+                continue;
+            var native = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)obj.Address;
+            if(native->RenderFlags != 0 || native->DrawObject == null || native->DrawObject->IsVisible)
+                continue;
+            native->DrawObject->IsVisible = true;
+            SetChildrenVisible((FFXIVClientStructs.FFXIV.Client.Graphics.Scene.Object*)native->DrawObject, true);
+            fixedCount++;
+        }
+        _hiddenThisSession.Clear();
+        if(fixedCount > 0)
+            Brio.Log.Info($"[Hide] After GPose: brought back {fixedCount} people who were still hidden.");
+    }
+
     private void OnGPoseStateChange(bool newState)
     {
+        if(newState == false)
+            _framework.RunOnTick(SweepAfterGPose, TimeSpan.FromSeconds(2));
+        else
+            _hiddenThisSession.Clear();
+
         _clearedOthers.Clear(); // they're gone with GPose
         s_clearedIds.Clear();
         if(newState == false)
@@ -1312,6 +1435,7 @@ public class OverworldHideService : IDisposable
         _gPoseService.OnGPoseStateChange -= OnGPoseStateChange;
         _framework.Update -= OnFrameworkUpdate;
         global::Brio.Game.Posing.SkeletonService.LateFrame -= LateHide;
+        UpdateMute(false);
         SoftRestoreAll();
         RestoreAll();
     }

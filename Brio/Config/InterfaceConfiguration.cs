@@ -53,6 +53,8 @@ public class InterfaceConfiguration
     public bool HideMonsters { get; set; } = true;
     public bool HideCompanions { get; set; } = true;   // minions, mounts, fashion accessories
     public bool HideObjects { get; set; } = true;      // aetherytes, gathering points, other clickable objects
+    public bool MuteHiddenPeople { get; set; } = true;  // Other PCs sound off while people are hidden in GPose
+    public int MutedOtherSoundSaved { get; set; } = -1; // the Other PCs volume to put back (-1 = nothing muted)
     public bool HideStrayModels { get; set; } = true;  // weapons/props left floating with no owner
     public bool CensorActorNames { get; set; } = true;
 
