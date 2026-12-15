@@ -8,6 +8,8 @@ using Dalamud.Interface;
 using Dalamud.Interface.Utility.Raii;
 using System;
 using System.Numerics;
+using LightFx = Brio.Game.World.LightFxService;
+using LightCol = Brio.Game.World.LightColors;
 
 namespace Brio.UI.Controls.Editors;
 
@@ -243,7 +245,7 @@ public class LightEditor
     {
         var gameLight = Capability.GameLight;
         var light = gameLight.GameLight != null ? gameLight.GameLight->RenderLight : null;
-        var fxService = global::Brio.Game.World.LightFxService.Instance;
+        var fxService = LightFx.Instance;
         if(light == null || fxService is null)
             return;
 
@@ -284,14 +286,14 @@ public class LightEditor
         if(ImGui.CollapsingHeader("Effects (flicker and more)###light_effects"u8))
         {
             ImGui.SetNextItemWidth(-1);
-            if(ImGui.BeginCombo("###light_effect", global::Brio.Game.World.LightFxService.EffectNames[Math.Clamp(fx.Effect, 0, global::Brio.Game.World.LightFxService.EffectNames.Length - 1)]))
+            if(ImGui.BeginCombo("###light_effect", LightFx.EffectNames[Math.Clamp(fx.Effect, 0, LightFx.EffectNames.Length - 1)]))
             {
-                for(int i = 0; i < global::Brio.Game.World.LightFxService.EffectNames.Length; i++)
+                for(int i = 0; i < LightFx.EffectNames.Length; i++)
                 {
-                    if(ImGui.Selectable($"{global::Brio.Game.World.LightFxService.EffectNames[i]}###light_effect_{i}", fx.Effect == i))
+                    if(ImGui.Selectable($"{LightFx.EffectNames[i]}###light_effect_{i}", fx.Effect == i))
                         fxService.SetEffect(gameLight, i);
                     if(ImGui.IsItemHovered())
-                        ImGui.SetTooltip(global::Brio.Game.World.LightFxService.EffectTips[i]);
+                        ImGui.SetTooltip(LightFx.EffectTips[i]);
                 }
                 ImGui.EndCombo();
             }
@@ -303,7 +305,7 @@ public class LightEditor
                 ImGui.SliderFloat("###light_fx_speed", ref fx.Speed, 0.1f, 4f, "Speed %.2f", ImGuiSliderFlags.Logarithmic);
                 ImGui.SetNextItemWidth(-1);
                 ImGui.SliderFloat("###light_fx_amount", ref fx.Amount, 0f, 2f, "Amount %.2f");
-                if(global::Brio.Game.World.LightFxService.UsesSecondColor(fx.Effect))
+                if(LightFx.UsesSecondColor(fx.Effect))
                 {
                     var c2 = Vector3.SquareRoot(fx.Color2 / 6);
                     if(ImGui.ColorEdit3("Second color###light_fx_color2", ref c2, ImGuiColorEditFlags.NoInputs))
@@ -334,10 +336,10 @@ public class LightEditor
 
             int bone = fx.Bone;
             ImGui.SetNextItemWidth(-1);
-            if(ImGui.BeginCombo("###light_follow_bone", global::Brio.Game.World.LightFxService.Bones[Math.Clamp(bone, 0, global::Brio.Game.World.LightFxService.Bones.Length - 1)].Name))
+            if(ImGui.BeginCombo("###light_follow_bone", LightFx.Bones[Math.Clamp(bone, 0, LightFx.Bones.Length - 1)].Name))
             {
-                for(int i = 0; i < global::Brio.Game.World.LightFxService.Bones.Length; i++)
-                    if(ImGui.Selectable($"{global::Brio.Game.World.LightFxService.Bones[i].Name}###light_follow_bone_{i}", i == bone))
+                for(int i = 0; i < LightFx.Bones.Length; i++)
+                    if(ImGui.Selectable($"{LightFx.Bones[i].Name}###light_follow_bone_{i}", i == bone))
                         fxService.SetFollow(gameLight, fx.Follow, fx.Target, i);
                 ImGui.EndCombo();
             }
@@ -357,7 +359,7 @@ public class LightEditor
         }
     }
 
-    private static unsafe void DrawColorTools(LightRenderingCapability Capability, global::Brio.Game.World.LightFxService.Fx fx)
+    private static unsafe void DrawColorTools(LightRenderingCapability Capability, LightFx.Fx fx)
     {
         var gameLight = Capability.GameLight;
         var light = gameLight.GameLight->RenderLight;
@@ -367,7 +369,7 @@ public class LightEditor
         bool changed = false;
 
         ImGui.SetNextItemWidth(-1);
-        if(ImGui.SliderFloat("###light_kelvin", ref fx.Kelvin, 1500f, 12000f, $"%.0fK  ({global::Brio.Game.World.LightColors.KelvinName(fx.Kelvin)})"))
+        if(ImGui.SliderFloat("###light_kelvin", ref fx.Kelvin, 1500f, 12000f, $"%.0fK  ({LightCol.KelvinName(fx.Kelvin)})"))
             changed = true;
         ImBrio.AttachToolTip("Color temperature, like on a real light: 1900K candle, 2700K home lamp, 3200K tungsten,\n4300K golden hour, 5600K daylight, 6500K overcast, 8000K+ shade and blue hour.");
 
@@ -384,7 +386,7 @@ public class LightEditor
             changed = true;
         }
         string? group = null;
-        var gels = global::Brio.Game.World.LightColors.Gels;
+        var gels = LightCol.Gels;
         for(int i = 0; i < gels.Length; i++)
         {
             var g = gels[i];
@@ -421,16 +423,16 @@ public class LightEditor
 
         if(changed)
         {
-            light->Color = global::Brio.Game.World.LightColors.ToLight(global::Brio.Game.World.LightColors.Build(fx.Kelvin, fx.Tint, fx.Gel, fx.GelStrength));
+            light->Color = LightCol.ToLight(LightCol.Build(fx.Kelvin, fx.Tint, fx.Gel, fx.GelStrength));
             gameLight.NeedsUpdate = true;
         }
 
         int role = fx.Role;
         ImGui.SetNextItemWidth(-1);
-        if(ImGui.BeginCombo("###light_role", $"Role: {global::Brio.Game.World.LightFxService.RoleNames[Math.Clamp(role, 0, 5)]}"))
+        if(ImGui.BeginCombo("###light_role", $"Role: {LightFx.RoleNames[Math.Clamp(role, 0, 5)]}"))
         {
-            for(int i = 0; i < global::Brio.Game.World.LightFxService.RoleNames.Length; i++)
-                if(ImGui.Selectable($"{global::Brio.Game.World.LightFxService.RoleNames[i]}###light_role_{i}", i == role))
+            for(int i = 0; i < LightFx.RoleNames.Length; i++)
+                if(ImGui.Selectable($"{LightFx.RoleNames[i]}###light_role_{i}", i == role))
                     fx.Role = i;
             ImGui.EndCombo();
         }
