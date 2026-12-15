@@ -336,6 +336,72 @@ public class BillydropWidget(BillydropCapability capability) : Widget<BillydropC
     }
 
 
+    // ---------- Wall textures ----------
+
+    public static readonly string[] WallTextureNames =
+    [
+        "Flat (no texture)", "Paper", "Canvas", "Venetian plaster", "Orange peel", "Knockdown",
+        "Sponged", "Rag rolled", "Brushed", "Concrete", "Film grain",
+    ];
+
+    private static readonly string[] WallTextureTips =
+    [
+        "Plain color.",
+        "Soft paper grain with faint fibers.",
+        "Woven canvas threads, like a painting.",
+        "Smooth, cloudy, polished plaster.",
+        "Lots of small soft bumps, like a sprayed wall.",
+        "Flattened splotches of plaster, lit from the top left.",
+        "Soft dabs of a sponge in two sizes.",
+        "Crumpled, folded streaks from rolling a rag over wet paint.",
+        "Long brush strokes going across.",
+        "Gentle waves with little pits.",
+        "Fine photo grain.",
+    ];
+
+    private static void DrawWallTextureControls(FlatBackgroundSettings s)
+    {
+        int type = Math.Clamp(s.WallTexture, 0, WallTextureNames.Length - 1);
+        ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - 90);
+        if(ImGui.BeginCombo("Texture###flatbg_wt", WallTextureNames[type]))
+        {
+            for(int i = 0; i < WallTextureNames.Length; i++)
+            {
+                if(ImGui.Selectable($"{WallTextureNames[i]}###flatbg_wt_{i}", i == type))
+                    s.WallTexture = i;
+                if(ImGui.IsItemHovered())
+                    ImGui.SetTooltip(WallTextureTips[i]);
+            }
+            ImGui.EndCombo();
+        }
+        ImBrio.AttachToolTip("Gives the backdrop a bit of surface, like the different ways you can paint a wall.\nWorks with the gradient too. Transparent screenshots ignore it; normal screenshots include it.\n(With a texture the background isn't one exact color any more.)");
+        if(s.WallTexture <= 0)
+            return;
+
+        ImGui.Indent();
+        float strength = s.WallTextureStrength;
+        ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - 90);
+        if(ImGui.SliderFloat("Strength###flatbg_wt_strength", ref strength, 0f, 1f, "%.2f"))
+            s.WallTextureStrength = strength;
+        ImBrio.AttachToolTip("How much the texture shows. Low = barely there, high = bold.");
+
+        float size = s.WallTextureScale;
+        ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - 90);
+        if(ImGui.SliderFloat("Size###flatbg_wt_size", ref size, 0.25f, 4f, "%.2f", ImGuiSliderFlags.Logarithmic))
+            s.WallTextureScale = size;
+        ImBrio.AttachToolTip("How big the pattern is. It's measured against the screen, so screenshots at any size look the same.");
+
+        if(ImGui.SmallButton("Shuffle###flatbg_wt_shuffle"))
+            s.WallTextureSeed = (s.WallTextureSeed + 1 + Random.Shared.Next(97)) % 1000;
+        ImBrio.AttachToolTip("Same texture, different random layout (e.g. to move a blotch away from a face).");
+        ImGui.SameLine();
+        if(ImGui.SmallButton("Reset texture###flatbg_wt_reset"))
+        {
+            s.WallTextureStrength = 0.3f; s.WallTextureScale = 1f; s.WallTextureSeed = 0;
+        }
+        ImGui.Unindent();
+    }
+
     private static void DrawExactColorControls(FlatBackgroundSettings s)
     {
         bool exact = s.ExactColor;
@@ -484,7 +550,10 @@ public class BillydropWidget(BillydropCapability capability) : Widget<BillydropC
         DrawExactColorControls(s);
 
         if(s.ExactColor)
+        {
             DrawGradientControls(s);
+            DrawWallTextureControls(s);
+        }
 
         // Only for the soft gradient look (solid color off).
         if(!s.ExactColor)

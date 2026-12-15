@@ -329,6 +329,124 @@ float4 PSDilate(VSOut2 i) : SV_Target
     return float4(chara, back, 0, 0);
 }
 
+// ---- Wall textures (GradType.y = which, z = strength, w = size + 16 * seed) ----
+float WtHash(float2 p)
+{
+    float3 p3 = frac(float3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return frac((p3.x + p3.y) * p3.z);
+}
+
+float2 WtHash2(float2 p)
+{
+    float3 p3 = frac(float3(p.xyx) * float3(0.1031, 0.1030, 0.0973));
+    p3 += dot(p3, p3.yzx + 33.33);
+    return frac((p3.xx + p3.yz) * p3.zy);
+}
+
+float WtNoise(float2 p)
+{
+    float2 i = floor(p);
+    float2 f = frac(p);
+    float2 u = f * f * (3.0 - 2.0 * f);
+    float a = WtHash(i);
+    float b = WtHash(i + float2(1, 0));
+    float c = WtHash(i + float2(0, 1));
+    float d = WtHash(i + float2(1, 1));
+    return lerp(lerp(a, b, u.x), lerp(c, d, u.x), u.y);
+}
+
+float WtFbm(float2 p)
+{
+    float sum = 0;
+    float amp = 0.5;
+    [unroll] for (int o = 0; o < 5; o++)
+    {
+        sum += amp * WtNoise(p);
+        p = p * 2.03 + float2(17.1, 9.7);
+        amp *= 0.5;
+    }
+    return sum / 0.96875;
+}
+
+float WtCells(float2 p)
+{
+    float2 i = floor(p);
+    float2 f = frac(p);
+    float d = 8.0;
+    [unroll] for (int y = -1; y <= 1; y++)
+    {
+        [unroll] for (int x = -1; x <= 1; x++)
+        {
+            float2 o = float2(x, y);
+            float2 r = o + WtHash2(i + o) - f;
+            d = min(d, dot(r, r));
+        }
+    }
+    return sqrt(d);
+}
+
+// Height of the bumpy finishes (lit from the top left by the caller).
+float WtHeight(int type, float2 q)
+{
+    if (type == 4) // orange peel: lots of small soft bumps
+        return 1.0 - WtCells(q * 22.0) + 0.35 * WtNoise(q * 60.0);
+    if (type == 5) // knockdown: flattened splotches
+        return smoothstep(0.52, 0.62, WtFbm(q * 2.6));
+    // concrete: gentle waves with small pits
+    float pits = smoothstep(0.12, 0.0, WtCells(q * 16.0)) * step(0.72, WtHash(floor(q * 16.0)));
+    return WtFbm(q * 3.0) * 0.6 - pits;
+}
+
+float3 WallTexture(float3 c, float2 px)
+{
+    int type = (int)(GradType.y + 0.5);
+    if (type <= 0)
+        return c;
+    float strength = GradType.z;
+    float seed = floor(GradType.w / 16.0);
+    float size = max(GradType.w - seed * 16.0, 0.05);
+    float2 q = px / ScreenSize.y * (6.0 / size) + seed * float2(17.31, 7.93);
+    float v = 0;
+
+    if (type == 1) // paper: fine fibers and grain
+        v = (WtFbm(q * 6.0) - 0.5) * 0.9 + (WtNoise(q * 90.0) - 0.5) * 0.6 + (WtNoise(float2(q.x * 40.0, q.y * 4.0)) - 0.5) * 0.4;
+    else if (type == 2) // canvas: woven threads
+    {
+        float a = sin(q.x * 70.0);
+        float b = sin(q.y * 70.0);
+        float over = sin(q.x * 35.0) * sin(q.y * 35.0);
+        v = (over > 0 ? a : b) * 0.45 + (WtNoise(q * 25.0) - 0.5) * 0.5;
+    }
+    else if (type == 3) // venetian plaster: smooth, mottled clouds
+    {
+        float2 w = float2(WtFbm(q * 0.9), WtFbm(q * 0.9 + 5.2));
+        v = (WtFbm(q * 1.1 + w * 2.0) - 0.5) * 2.2;
+    }
+    else if (type == 4 || type == 5 || type == 9) // bumpy finishes: shaded by a light from the top left
+    {
+        float e = 0.004 * (6.0 / size);
+        float h = WtHeight(type, q);
+        float hl = WtHeight(type, q + float2(-e, -e));
+        v = (hl - h) * (type == 5 ? 6.0 : 3.5) + (h - 0.5) * 0.35;
+        v = clamp(v, -1.2, 1.2);
+    }
+    else if (type == 6) // sponged: soft dabs in two sizes
+        v = (WtFbm(q * 3.5) * 0.6 + WtFbm(q * 9.0) * 0.4 - 0.5) * 2.6;
+    else if (type == 7) // rag rolled: folded, crumpled streaks
+    {
+        float2 w = float2(WtFbm(q * 1.3), WtFbm(q * 1.3 + 3.7));
+        float n = WtFbm(float2(q.x * 1.6, q.y * 4.0) + w * 3.0);
+        v = (n - 0.5) * 1.6 + (0.25 - abs(frac(n * 5.0) - 0.5)) * 1.2;
+    }
+    else if (type == 8) // brushed: long strokes
+        v = (WtFbm(float2(q.x * 0.5, q.y * 16.0)) - 0.5) * 2.0 + (WtNoise(float2(q.x * 2.0, q.y * 60.0)) - 0.5) * 0.5;
+    else if (type == 10) // film grain
+        v = (WtHash(floor(q * 260.0)) - 0.5) * 2.0;
+
+    return c * (1.0 + v * strength * 0.5);
+}
+
 // The backdrop color at a pixel: the solid color, or the gradient when it's on.
 float3 Paint(int2 px)
 {
@@ -349,6 +467,7 @@ float3 Paint(int2 px)
     t = pow(t, max(GradShape.w, 0.05));
     t = t * t * (3.0 - 2.0 * t);
     float3 c = lerp(Color.rgb, GradColor.rgb, t);
+    c = WallTexture(c, float2(px) + 0.5);
     // A touch of noise so the blend has no visible bands.
     float n = frac(sin(dot(float2(px), float2(12.9898, 78.233))) * 43758.5453) - 0.5;
     return saturate(c + n / 255.0);
@@ -2407,13 +2526,30 @@ float4 PSMain(VSOut i) : SV_Target
                 };
                 // Gradient backdrop (never during a transparent shot: that needs the plain colors).
                 var g = Gradient;
-                if(g is { GradientEnabled: true } && !(IsCapturing && !s_normalShot))
+                bool wallTexture = g is { WallTexture: > 0 } && g.WallTextureStrength > 0f;
+                if(g is not null && (g.GradientEnabled || wallTexture) && !(IsCapturing && !s_normalShot))
                 {
-                    float a = g.GradientAngle * MathF.PI / 180f;
-                    prm.GradColor = new Vector4(g.GradientColor, 1f);
-                    prm.GradLine = new Vector4(MathF.Sin(a), MathF.Cos(a), g.GradientMidpoint, Math.Max(0.01f, g.GradientSoftness));
-                    prm.GradShape = new Vector4(g.GradientCenterX, g.GradientCenterY, Math.Max(0.01f, g.GradientSize), Math.Clamp(g.GradientCurve, 0.1f, 5f));
-                    prm.GradType = new Vector4(g.GradientRadial ? 1f : 0f, 0, 0, 0);
+                    if(g.GradientEnabled)
+                    {
+                        float a = g.GradientAngle * MathF.PI / 180f;
+                        prm.GradColor = new Vector4(g.GradientColor, 1f);
+                        prm.GradLine = new Vector4(MathF.Sin(a), MathF.Cos(a), g.GradientMidpoint, Math.Max(0.01f, g.GradientSoftness));
+                        prm.GradShape = new Vector4(g.GradientCenterX, g.GradientCenterY, Math.Max(0.01f, g.GradientSize), Math.Clamp(g.GradientCurve, 0.1f, 5f));
+                    }
+                    else
+                    {
+                        // Texture without a gradient: a "gradient" from the color to itself, so the
+                        // textured color goes through the same careful path (hair edges included).
+                        prm.GradColor = new Vector4(prm.Color.X, prm.Color.Y, prm.Color.Z, 1f);
+                        prm.GradLine = new Vector4(0f, 1f, 0.5f, 1f);
+                        prm.GradShape = new Vector4(0.5f, 0.45f, 0.75f, 1f);
+                    }
+                    float wtSize = Math.Clamp(g.WallTextureScale, 0.1f, 8f);
+                    prm.GradType = new Vector4(
+                        g.GradientEnabled && g.GradientRadial ? 1f : 0f,
+                        wallTexture ? g.WallTexture : 0f,
+                        Math.Clamp(g.WallTextureStrength, 0f, 1f),
+                        wtSize + (16f * Math.Clamp(g.WallTextureSeed, 0, 999)));
                 }
                 for(int c = 0; c < MaxCapColors; c++)
                 {

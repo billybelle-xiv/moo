@@ -37,6 +37,11 @@ public unsafe class TexturePaintService : IDisposable
     private readonly GPoseService _gPoseService;
     private readonly EntityManager _entityManager;
     private readonly ITextureReadbackProvider _readback;
+    private readonly ITextureProvider _textures;
+
+    // Color dropper (pick a color anywhere on the screen)
+    private bool _pickingScreen;
+    private Task<Vector3?>? _screenPick;
 
     private ID3D11Device* _device;
     private ID3D11DeviceContext* _context;
@@ -48,7 +53,6 @@ public unsafe class TexturePaintService : IDisposable
     private IGameObject? _actor;
     private string _actorName = "";
     private string? _pickedFile;
-    private bool _colorOnly = true;
     private Vector3 _color = new(0.55f, 0.16f, 0.16f);
     private float _size = 24f;
     private float _softness = 0.6f;
@@ -58,12 +62,14 @@ public unsafe class TexturePaintService : IDisposable
     private float _zoom = -1f;
     private Vector2 _pan;
     private string _message = "";
+    private bool _hasHuman;
     private DateTime _lastReattach = DateTime.MinValue;
 
     public static TexturePaintService? Instance { get; private set; }
 
-    public TexturePaintService(IDalamudPluginInterface pluginInterface, GPoseService gPoseService, EntityManager entityManager, ITextureReadbackProvider readback)
+    public TexturePaintService(IDalamudPluginInterface pluginInterface, GPoseService gPoseService, EntityManager entityManager, ITextureReadbackProvider readback, ITextureProvider textures)
     {
+        _textures = textures;
         Instance = this;
         _pluginInterface = pluginInterface;
         _gPoseService = gPoseService;
@@ -107,6 +113,7 @@ public unsafe class TexturePaintService : IDisposable
     {
         public string FileName = "";
         public string Label = "";
+        public bool IsDecal; // face paint layer: paint sets see-through too
         public int W, H;
         public byte[] Original = [];
         public byte[] Painted = [];
@@ -187,7 +194,7 @@ public unsafe class TexturePaintService : IDisposable
         return true;
     }
 
-    private record struct TexEntry(string FileName, string Label, uint SamplerId, nint Handle, bool Modded, int Pixels, bool IsFace);
+    private record struct TexEntry(string FileName, string Label, uint SamplerId, nint Handle, bool Modded, int Pixels, bool IsFace, bool IsSkinColor, bool IsDecal = false);
 
     private static string Short(string path)
     {
@@ -207,12 +214,38 @@ public unsafe class TexturePaintService : IDisposable
     private static bool IsModded(string file)
         => file.StartsWith('|') || file.Contains(":\\") || file.Contains(":/");
 
+    private static bool LooksLikeColorName(string file)
+    {
+        var n = Short(file).ToLowerInvariant();
+        return n.Contains("_base") || n.EndsWith("_d.tex") || n.Contains("_diff") || n.Contains("_col");
+    }
+
+    private const uint NormalSamplerId = 0x0C5EC1F1; // g_SamplerNormal
+    private const uint MaskSamplerId = 0x8A4E82B6;   // g_SamplerMask
+    private const uint SpecularSamplerId = 0x2B99E025; // g_SamplerSpecular
+
+    /// <summary>Normal maps, masks, specular, index and similar: not something to paint color on.</summary>
+    private static bool IsDataTexture(TexEntry e)
+    {
+        if(e.SamplerId is NormalSamplerId or MaskSamplerId or SpecularSamplerId)
+            return true;
+        var n = Path.GetFileNameWithoutExtension(Short(e.FileName)).ToLowerInvariant();
+        string[] tags = ["_n", "_norm", "_normal", "_m", "_mask", "_s", "_spec", "_specular", "_id", "_index", "_mult", "_catchlight", "_env", "_tile", "_wave", "_flow", "_sphere"];
+        foreach(var tag in tags)
+            if(n.EndsWith(tag, StringComparison.Ordinal) || n.Contains(tag + "_", StringComparison.Ordinal))
+                return true;
+        return n.Contains("normal") || n.Contains("mask") || n.Contains("catchlight") || n.Contains("dummy");
+    }
+
     private static bool LooksLikeColor(TexEntry e)
     {
-        if(e.Modded && e.IsFace)
+        if(e.IsDecal)
+            return true;
+        if(IsDataTexture(e) && !e.IsSkinColor)
+            return false;
+        if(e.IsSkinColor || (e.Modded && e.IsFace))
             return true; // a sculpt's own skin texture can be named anything
-        var n = Short(e.FileName).ToLowerInvariant();
-        return e.SamplerId == DiffuseSamplerId || n.Contains("_base") || n.EndsWith("_d.tex") || n.Contains("_diff") || n.Contains("_col");
+        return e.SamplerId == DiffuseSamplerId || LooksLikeColorName(e.FileName);
     }
 
     private List<TexEntry> ListTextures()
@@ -241,6 +274,11 @@ public unsafe class TexturePaintService : IDisposable
                     if(mat == null || mat->Textures == null)
                         continue;
                     string matName = mat->MaterialResourceHandle != null ? Short(((ResourceHandle*)mat->MaterialResourceHandle)->FileName.ToString()) : "?";
+                    string shader = "";
+                    var mrh = mat->MaterialResourceHandle;
+                    if(mrh != null && mrh->Strings != null)
+                        shader = global::System.Runtime.InteropServices.Marshal.PtrToStringUTF8((nint)(mrh->Strings + mrh->ShpkNameOffset)) ?? "";
+                    bool skin = shader.StartsWith("skin", StringComparison.OrdinalIgnoreCase);
                     for(int t = 0; t < mat->TextureCount; t++)
                     {
                         var entry = mat->Textures[t];
@@ -254,7 +292,26 @@ public unsafe class TexturePaintService : IDisposable
                         bool modded = IsModded(file);
                         list.Add(new TexEntry(file,
                             $"{slotName} · {Short(file)} · {k->ActualWidth}x{k->ActualHeight}{(modded ? " · modded" : " · vanilla")}  ({matName})",
-                            entry.Id, (nint)entry.Texture, modded, (int)(k->ActualWidth * k->ActualHeight), slotName == "Face"));
+                            entry.Id, (nint)entry.Texture, modded, (int)(k->ActualWidth * k->ActualHeight), slotName == "Face",
+                            skin && (entry.Id == DiffuseSamplerId || LooksLikeColorName(file))));
+                    }
+                }
+            }
+
+            // The face paint layer: unlike the face texture it isn't mirrored, so one side can be painted alone.
+            _hasHuman = cb->GetModelType() == FFXIVClientStructs.FFXIV.Client.Graphics.Scene.CharacterBase.ModelType.Human;
+            if(_hasHuman)
+            {
+                var decal = ((FFXIVClientStructs.FFXIV.Client.Graphics.Scene.Human*)cb)->Decal;
+                if(decal != null && decal->Texture != null)
+                {
+                    var file = ((ResourceHandle*)decal)->FileName.ToString();
+                    if(!string.IsNullOrEmpty(file) && seen.Add(file))
+                    {
+                        var k = decal->Texture;
+                        list.Insert(0, new TexEntry(file,
+                            $"Face paint layer (not mirrored: one side at a time) · {Short(file)} · {k->ActualWidth}x{k->ActualHeight}",
+                            0, (nint)decal, IsModded(file), (int)(k->ActualWidth * k->ActualHeight), true, false, true));
                     }
                 }
             }
@@ -276,7 +333,7 @@ public unsafe class TexturePaintService : IDisposable
             return;
         }
 
-        var session = new Session { FileName = entry.FileName, Label = entry.Label };
+        var session = new Session { FileName = entry.FileName, Label = entry.Label, IsDecal = entry.IsDecal };
         // Hold the texture so it can't go away while it's read.
         ((ResourceHandle*)handle)->IncRef();
         session.Handle = handle;
@@ -552,13 +609,27 @@ public unsafe class TexturePaintService : IDisposable
                 if(a <= s.StrokeMask[idx]) continue;
                 s.StrokeMask[idx] = a;
                 int i = idx * 4;
+                if(s.IsDecal && !_erase)
+                {
+                    // Layer over what's there: color on top, more opaque where you paint.
+                    float baseA = s.StrokeBase[i + 3] / 255f;
+                    float outA = a + (baseA * (1f - a));
+                    float k = outA <= 0f ? 1f : a / outA;
+                    s.Painted[i + 0] = (byte)(s.StrokeBase[i + 0] + ((cb - s.StrokeBase[i + 0]) * k));
+                    s.Painted[i + 1] = (byte)(s.StrokeBase[i + 1] + ((cg - s.StrokeBase[i + 1]) * k));
+                    s.Painted[i + 2] = (byte)(s.StrokeBase[i + 2] + ((cr - s.StrokeBase[i + 2]) * k));
+                    s.Painted[i + 3] = (byte)Math.Clamp(outA * 255f, 0f, 255f);
+                    continue;
+                }
                 byte tb = _erase ? s.Original[i + 0] : cb;
                 byte tg = _erase ? s.Original[i + 1] : cg;
                 byte tr = _erase ? s.Original[i + 2] : cr;
                 s.Painted[i + 0] = (byte)(s.StrokeBase[i + 0] + ((tb - s.StrokeBase[i + 0]) * a));
                 s.Painted[i + 1] = (byte)(s.StrokeBase[i + 1] + ((tg - s.StrokeBase[i + 1]) * a));
                 s.Painted[i + 2] = (byte)(s.StrokeBase[i + 2] + ((tr - s.StrokeBase[i + 2]) * a));
-                // alpha stays as it was
+                if(s.IsDecal) // erasing the face paint layer brings its see-through back too
+                    s.Painted[i + 3] = (byte)(s.StrokeBase[i + 3] + ((s.Original[i + 3] - s.StrokeBase[i + 3]) * a));
+                // (the skin and other textures keep their alpha)
             }
         }
         s.Dirty.Add(area);
@@ -635,6 +706,18 @@ public unsafe class TexturePaintService : IDisposable
         s.Dirty.Add(all);
     }
 
+    private static void EmptyLayer(Session s)
+    {
+        var all = new Rect { X0 = 0, Y0 = 0, X1 = s.W, Y1 = s.H };
+        s.Undo.Add(new UndoStep(all, (byte[])s.Painted.Clone()));
+        s.Redo.Clear();
+        for(int i = 0; i < s.Painted.Length; i += 4)
+        {
+            s.Painted[i + 0] = 255; s.Painted[i + 1] = 255; s.Painted[i + 2] = 255; s.Painted[i + 3] = 0;
+        }
+        s.Dirty.Add(all);
+    }
+
     private string SaveTex(Session s)
     {
         var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "BillyBrio Paint");
@@ -679,8 +762,29 @@ public unsafe class TexturePaintService : IDisposable
                 FinishLoading(s);
             Reattach();
 
+            if(_screenPick is { IsCompleted: true } pick)
+            {
+                _screenPick = null;
+                if(pick.IsCompletedSuccessfully && pick.Result is { } c)
+                {
+                    _color = c;
+                    _erase = false;
+                    _message = $"Picked {(int)(c.X * 255):X2}{(int)(c.Y * 255):X2}{(int)(c.Z * 255):X2} from the screen.";
+                }
+                else
+                {
+                    _message = "Couldn't read the screen there.";
+                    if(pick.Exception is { } ex)
+                        Brio.Log.Debug(ex, "[Paint] Color dropper failed.");
+                }
+            }
+
             if(_open)
                 DrawWindow();
+            if(_open && _pickingScreen)
+                DrawScreenPicker();
+            else
+                _pickingScreen = false;
         }
         catch(Exception ex)
         {
@@ -688,6 +792,76 @@ public unsafe class TexturePaintService : IDisposable
             EndAll();
             _open = false;
         }
+    }
+
+    /// <summary>A see-through layer over the whole game: the next click reads the color under the mouse.</summary>
+    private void DrawScreenPicker()
+    {
+        var vp = ImGui.GetMainViewport();
+        ImGui.SetNextWindowPos(vp.Pos);
+        ImGui.SetNextWindowSize(vp.Size);
+        ImGui.SetNextWindowFocus();
+        const ImGuiWindowFlags flags = ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoBackground | ImGuiWindowFlags.NoMove
+            | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoNav | ImGuiWindowFlags.NoScrollWithMouse;
+        if(ImGui.Begin("###billybrio_paint_dropper", flags))
+        {
+            var mouse = ImGui.GetIO().MousePos;
+            var dl = ImGui.GetWindowDrawList();
+            uint dark = ImGui.GetColorU32(new Vector4(0f, 0f, 0f, 0.85f));
+            uint light = ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 1f));
+            dl.AddCircle(mouse, 9f, dark, 24, 3f);
+            dl.AddCircle(mouse, 9f, light, 24, 1.5f);
+            dl.AddLine(mouse + new Vector2(-16, 0), mouse + new Vector2(-11, 0), light, 1.5f);
+            dl.AddLine(mouse + new Vector2(11, 0), mouse + new Vector2(16, 0), light, 1.5f);
+            dl.AddLine(mouse + new Vector2(0, -16), mouse + new Vector2(0, -11), light, 1.5f);
+            dl.AddLine(mouse + new Vector2(0, 11), mouse + new Vector2(0, 16), light, 1.5f);
+            ImGui.SetTooltip("Click anywhere to pick that color\nRight-click or Esc to cancel");
+
+            if(ImGui.IsMouseClicked(ImGuiMouseButton.Left))
+            {
+                _pickingScreen = false;
+                _screenPick = ReadScreenColor(mouse - vp.Pos, vp.Size, vp.ID);
+                _message = "Reading the color...";
+            }
+            else if(ImGui.IsMouseClicked(ImGuiMouseButton.Right) || ImGui.IsKeyPressed(ImGuiKey.Escape))
+            {
+                _pickingScreen = false;
+            }
+        }
+        ImGui.End();
+    }
+
+    /// <summary>The game's picture (without any windows) around that point, averaged over 3x3 pixels.</summary>
+    private async Task<Vector3?> ReadScreenColor(Vector2 at, Vector2 size, uint viewportId)
+    {
+        if(size.X < 4 || size.Y < 4)
+            return null;
+        var uv0 = Vector2.Clamp((at - Vector2.One) / size, Vector2.Zero, Vector2.One);
+        var uv1 = Vector2.Clamp((at + (Vector2.One * 2f)) / size, Vector2.Zero, Vector2.One);
+        using var shot = await _textures.CreateFromImGuiViewportAsync(new ImGuiViewportTextureArgs
+        {
+            ViewportId = viewportId,
+            TakeBeforeImGuiRender = true,
+            Uv0 = uv0,
+            Uv1 = uv1,
+        });
+        var (spec, raw) = await _readback.GetRawImageAsync(shot, new TextureModificationArgs { DxgiFormat = (int)DXGI_FORMAT.DXGI_FORMAT_B8G8R8A8_UNORM }, leaveWrapOpen: true);
+        int pitch = spec.Pitch > 0 ? spec.Pitch : spec.Width * 4;
+        float r = 0, g = 0, b = 0;
+        int n = 0;
+        for(int y = 0; y < spec.Height; y++)
+        {
+            for(int x = 0; x < spec.Width; x++)
+            {
+                int i = (y * pitch) + (x * 4);
+                if(i + 2 >= raw.Length) continue;
+                b += raw[i]; g += raw[i + 1]; r += raw[i + 2];
+                n++;
+            }
+        }
+        if(n == 0)
+            return null;
+        return new Vector3(r / n / 255f, g / n / 255f, b / n / 255f);
     }
 
     private void DrawWindow()
@@ -718,45 +892,68 @@ public unsafe class TexturePaintService : IDisposable
         ImGui.TextDisabled("GPose only: leaving GPose puts every texture back to normal.");
 
         var textures = ListTextures();
-        var shown = _colorOnly ? textures.FindAll(LooksLikeColor) : textures;
-        if(shown.Count == 0)
-            shown = textures;
+        // Only color textures: no normal maps, masks and so on.
+        var shown = textures.FindAll(LooksLikeColor);
         if(_pickedFile is null || !shown.Exists(e => e.FileName == _pickedFile))
         {
-            // The face's color texture: a modded one (your sculpt/makeup) before vanilla, then the biggest.
+            // 1. what you picked last time for this character
             TexEntry best = default;
-            foreach(var e in shown)
-            {
-                if(!e.IsFace || !LooksLikeColor(e))
-                    continue;
-                if(best.Handle == 0 || (e.Modded && !best.Modded) || (e.Modded == best.Modded && e.Pixels > best.Pixels))
-                    best = e;
-            }
+            var picks = global::Brio.Config.ConfigurationService.Instance?.Configuration.Interface.PaintPicks;
+            if(picks is not null && picks.TryGetValue(_actorName, out var remembered))
+                best = shown.Find(e => Short(e.FileName).Equals(remembered, StringComparison.OrdinalIgnoreCase));
+            // 2. the color texture of the face's skin material (what makeup replaces), modded before vanilla
+            if(best.Handle == 0)
+                foreach(var e in shown)
+                {
+                    if(!e.IsFace || !e.IsSkinColor)
+                        continue;
+                    if(best.Handle == 0 || (e.Modded && !best.Modded))
+                        best = e;
+                }
+            // 3. any face color texture, modded first
+            if(best.Handle == 0)
+                foreach(var e in shown)
+                {
+                    if(!e.IsFace || !LooksLikeColor(e))
+                        continue;
+                    if(best.Handle == 0 || (e.Modded && !best.Modded))
+                        best = e;
+                }
             _pickedFile = best.Handle != 0 ? best.FileName : shown.Count > 0 ? shown[0].FileName : null;
         }
         var picked = shown.Find(e => e.FileName == _pickedFile);
+        if(_hasHuman && !textures.Exists(e => e.IsDecal))
+            ImGui.TextDisabled("Want to paint one side only? The face texture is mirrored. Give this character any face paint\n(Appearance / Glamourer), then pick \"Face paint layer\" here and press \"Empty layer\".");
+        else if(picked.Handle != 0 && picked.IsFace && !picked.IsDecal)
+            ImGui.TextDisabled("This face texture is mirrored: paint shows on both sides. For one side only, pick \"Face paint layer\".");
 
-        ImGui.SetNextItemWidth(-ImGui.CalcTextSize("Only color textures").X - 40);
+        ImGui.SetNextItemWidth(-1);
         if(ImGui.BeginCombo("###paint_tex", picked.Handle != 0 ? picked.Label : "(nothing to paint)"))
         {
             foreach(var e in shown)
             {
                 bool painting = _sessions.ContainsKey(e.FileName);
-                if(ImGui.Selectable($"{(painting ? "● " : "")}{e.Label}###{e.FileName}", e.FileName == _pickedFile))
+                if(ImGui.Selectable($"{(painting ? "● " : "")}{e.Label}{(e.IsSkinColor ? " · skin" : "")}###{e.FileName}", e.FileName == _pickedFile))
                 {
                     _pickedFile = e.FileName;
                     _zoom = -1f;
+                    var config = global::Brio.Config.ConfigurationService.Instance;
+                    if(config is not null && _actorName.Length > 0)
+                    {
+                        config.Configuration.Interface.PaintPicks[_actorName] = Short(e.FileName);
+                        config.Save();
+                    }
                 }
             }
             ImGui.EndCombo();
         }
-        ImGui.SameLine();
-        ImGui.Checkbox("Only color textures", ref _colorOnly);
         ImGui.TextDisabled("Tip: hover the picture once you start. If the cyan ring doesn't show on the character, it's the wrong texture: pick another.");
 
         if(picked.Handle == 0)
         {
-            ImGui.TextWrapped("Pick an actor in BillyBrio and press \"Use selected actor\".");
+            ImGui.TextWrapped(_actor is null
+                ? "Pick an actor in BillyBrio and press \"Use selected actor\"."
+                : "No color textures found on this actor.");
             return;
         }
 
@@ -790,6 +987,11 @@ public unsafe class TexturePaintService : IDisposable
     {
         ImGui.ColorEdit3("###paint_color", ref _color, ImGuiColorEditFlags.NoInputs);
         ImGui.SameLine();
+        if(ImGui.Button(_pickingScreen ? "Click on the screen..." : "Dropper"))
+            _pickingScreen = !_pickingScreen;
+        if(ImGui.IsItemHovered())
+            ImGui.SetTooltip("Pick a color from anywhere on the screen (your character, the world, anything),\ne.g. to cover something up with the skin color right next to it.\nIt reads the finished picture, so lighting is included.\n(Alt+click on the flat picture picks from the texture itself.)");
+        ImGui.SameLine();
         if(ImGui.RadioButton("Paint", !_erase)) _erase = false;
         ImGui.SameLine();
         if(ImGui.RadioButton("Erase (back to original)", _erase)) _erase = true;
@@ -821,6 +1023,14 @@ public unsafe class TexturePaintService : IDisposable
         ImGui.SameLine();
         if(ImGui.Button("Clear paint"))
             ResetPaint(s);
+        if(s.IsDecal)
+        {
+            ImGui.SameLine();
+            if(ImGui.Button("Empty layer"))
+                EmptyLayer(s);
+            if(ImGui.IsItemHovered())
+                ImGui.SetTooltip("Wipes the face paint off this layer so you start from a clean face\n(only while you're in GPose, like everything here).");
+        }
         ImGui.SameLine();
         if(ImGui.Button("Save as .tex"))
         {
