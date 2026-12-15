@@ -101,6 +101,15 @@ guide:
       - "This guide is always here in the Guide tab of the What's New window."
 
 changelog:
+  - version: "1.0.41"
+    date: "December 14th 2026"
+    tagline: "Sparkles begone"
+    items:
+      - "Fixed: hidden people's particle effects (crafting sparkles, teleports, rain-like glitter) kept drawing even though BillyBrio had switched them off. They're now also tinted fully transparent, and get their own color back when unhidden."
+      - "/brio leftovers also says how many effects BillyBrio has switched off and tinted out."
+      - "New: Mute hidden people (on by default, in the hide settings). While other players are hidden in GPose, the game's Other PCs volume is turned to 0, so their emote, crafting and effect sounds go quiet; your own actors keep their sound. It's put back as soon as hiding stops (and on the next launch if the game ever closes mid-shoot)."
+      - "Fixed: after a long GPose session, many people stayed invisible once you left and needed a redraw. Sync plugins give people new models while you pose, and BillyBrio then wrongly thought they hadn't been showing. It now remembers per person, and two seconds after GPose ends it brings back anyone it hid who is still invisible."
+
   - version: "1.0.40"
     date: "December 14th 2026"
     tagline: "Shrink them away"

@@ -1089,6 +1089,8 @@ public class SettingsWindow : Window
             DrawHideToggle("Minions, mounts and fashion accessories", iface.HideCompanions, v => iface.HideCompanions = v);
             DrawHideToggle("Aetherytes, gathering points and other objects", iface.HideObjects, v => iface.HideObjects = v);
             DrawHideToggle("Leftover weapons and props", iface.HideStrayModels, v => iface.HideStrayModels = v);
+            DrawHideToggle("Mute hidden people", iface.MuteHiddenPeople, v => iface.MuteHiddenPeople = v);
+            ImBrio.AttachToolTip("While other players are hidden in GPose, the game's Other PCs volume is turned to 0\n(your own actors keep their sound), and put back when hiding stops.");
             if(ImGui.IsItemHovered())
                 ImGui.SetTooltip("Weapons, emote props and other bits that don't belong to any of your actors.");
             ImGui.Unindent();
