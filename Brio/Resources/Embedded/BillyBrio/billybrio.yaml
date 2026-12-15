@@ -14,6 +14,7 @@ guide:
       - "Pick any color with the color picker or the Hue, Saturation and Light/Dark sliders."
       - "Color swatches: the + button saves the current color. Click a swatch to use it, right-click to remove it."
       - "Gradient: blend your color into a second one, as a straight fade at any angle or a circle (spotlight) with its own center and size. Midpoint, Softness and Balance shape the blend; Swap and Reset are one click. Normal screenshots include it; transparent ones aren't affected."
+      - "Wall textures: give the backdrop some surface (Paper, Canvas, Venetian plaster, Orange peel, Knockdown, Sponged, Rag rolled, Brushed, Concrete, Film grain) with Strength, Size and Shuffle. Works with the gradient; transparent screenshots ignore it."
       - "Your hair, tails and see-through clothes render exactly like the game draws them, because the color is painted inside the game's own drawing."
       - "Every actor gets a fitting area from its own skeleton, so long flyaway strands, tall characters and Lalafells are all kept whole."
       - "Solid color (no gradient): every background pixel is exactly your color, perfect for Photoshop. Turn it off for a soft sky gradient from the game instead."
@@ -62,7 +63,21 @@ guide:
       - "Save face as slider: turn any expression (an emote plus your own face bone tweaks) into your own 0 to 100% slider."
       - "Build expression library: every one of the game's facial expressions (and the faces from body emotes like /cackle) as its own slider, made on a temporary copy so your actor is never touched. The branch button makes a version with just one part or one side (winks, smirks, one raised brow...)."
       - "Saved faces have a search box and an In use filter. Expression slider values are saved with your scenes."
+      - "Sliders and face bone posing work together: pose any face bone with the gizmo on top of your sliders and nothing else on the face moves. If a face ever acts weird, /brio face writes the selected actor's selected bones, edited bones and slider values to the log."
 
+  - title: "Painting (GPose only)"
+    icon: "Palette"
+    items:
+      - "BillyBrio Paint: paint right onto a character's textures. Open it with the palette button in an actor's Appearance section (or /brio paint)."
+      - "Pick a texture from the list (only color textures show, no normal maps or masks) and press Start painting. It picks the face's skin texture for you (your makeup or sculpt before vanilla) and remembers what you picked for each character."
+      - "Paint on the flat picture and the character updates live. While your mouse is over the picture, a cyan ring shows on the character where the brush is: use it to find the right spot."
+      - "Paint sits in the texture itself, so it follows posing and gets lit like the rest of the skin (e.g. a red waterline under a pulled-down eyelid)."
+      - "Brush: color, size, softness and strength. Erase paints back to the original. Undo, Redo (Ctrl+Z / Ctrl+Y), Clear paint. Wheel zooms, right-drag moves the picture."
+      - "Dropper: click it, then click anywhere on the screen to pick that color (lighting included), great for covering things up with the skin right next to them. Alt+click on the flat picture picks from the texture itself."
+      - "The face texture is mirrored (both sides share one half), so paint there shows on both sides. For one side only, give the character any face paint, pick Face paint layer, press Empty layer, and paint. The game tints that layer with your face paint color: set it to white if colors look off."
+      - "Tiny spots the texture barely covers (like the inside of a stretched eyelid) are easier in Photoshop afterwards: a Multiply layer with a soft brush."
+      - "Save as .tex keeps the painted texture in Downloads/BillyBrio Paint, e.g. to turn it into a mod later. Your mods are never changed."
+      - "Everything goes back to normal when you leave GPose. Anyone using the exact same texture file shows the paint too (e.g. copies of the same character)."
   - title: "Cameras and looking"
     icon: "Camera"
     items:
@@ -72,6 +87,7 @@ guide:
       - "New cameras start as a free cam (Settings > GPose & Camera). Switch any camera between Brio cam and free cam with one click."
       - "In a free cam, the mouse wheel speeds you up or slows you down (adjustable in Settings)."
       - "Lost someone? Camera Editor > Target Entity: pick an actor and the camera points straight at them."
+      - "Camera locks: the lock button next to a camera cycles Unlocked, Soft lock (the camera can't move) and Hard lock (red: no moving, the camera's settings are greyed out and the game's own GPose settings windows can't be changed). The camera's right-click menu has all three."
       - "The posing gizmo lines up properly in the ReShade Vertical Previewer (portrait shots)."
 
   - title: "Scenes, projects and saving"
@@ -101,6 +117,16 @@ guide:
       - "This guide is always here in the Guide tab of the What's New window."
 
 changelog:
+  - version: "1.0.48"
+    date: "December 14th 2026"
+    tagline: "Skin first"
+    items:
+      - "BillyBrio Paint picks better: first the texture you picked last time for that character (it remembers), then the color texture of the face's skin material (the one your makeup replaces, modded before vanilla). It no longer goes by size, so an overlay like a moles layer isn't picked by mistake. The list marks the skin's color texture with \"skin\"."
+      - "BillyBrio Paint only lists color textures now: normal maps, masks, specular and other data textures never show up (the \"Only color textures\" checkbox is gone)."
+      - "New in BillyBrio Paint: paint one side of the face only. The face texture is mirrored (the game uses the same half for both sides), so paint there always shows on both sides. The face paint layer isn't mirrored, so it's now in the list as \"Face paint layer\": give the character any face paint, pick that layer, press \"Empty layer\" to start from a clean face, and paint one side. Erase brings back the layer's original look. The game still tints the face paint layer with the face paint color you picked; set that to white if your colors look off."
+      - "New in BillyBrio Paint: a Dropper. Click it, then click anywhere on the screen to pick that color (it reads the finished picture, lighting included), e.g. to cover something up with the skin right next to it."
+      - "New for BillyDrop: wall textures. Under the color (with Solid color on) pick a Texture to give the backdrop a bit of character, like the different ways you can paint a wall: Paper, Canvas, Venetian plaster, Orange peel, Knockdown, Sponged, Rag rolled, Brushed, Concrete or Film grain. Strength and Size sliders, Shuffle for a different random layout. Works with the gradient too, hair edges still blend properly, and it's sized to the screen so screenshots look the same at any size. Transparent screenshots ignore it."
+
   - version: "1.0.47"
     date: "December 14th 2026"
     tagline: "The right face"

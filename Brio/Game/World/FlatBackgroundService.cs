@@ -63,6 +63,11 @@ public class FlatBackgroundSettings
     public float GradientCenterY { get; set; } = 0.45f;
     public float GradientSize { get; set; } = 0.75f;     // radial: how far it reaches (1 = screen height)
     public float GradientCurve { get; set; } = 1f;       // >1 holds the first color longer, <1 the second
+    // BillyBrio wall textures (solid color mode): a bit of surface on the backdrop, like how a wall is painted.
+    public int WallTexture { get; set; } = 0;              // 0 = flat, see BillydropWidget.WallTextureNames
+    public float WallTextureStrength { get; set; } = 0.3f; // how strong the texture shows
+    public float WallTextureScale { get; set; } = 1f;      // bigger = larger pattern
+    public int WallTextureSeed { get; set; } = 0;          // "Shuffle": a different random layout
 
     // Advanced: raw game fog values the friendly controls feed into.
     public float StrengthScale { get; set; } = 10f;   // Opacity 1 → game fog opacity of this much
