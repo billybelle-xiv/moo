@@ -131,6 +131,12 @@ guide:
       - "This guide is always here in the Guide tab of the What's New window."
 
 changelog:
+  - version: "1.0.51"
+    date: "December 15th 2026"
+    tagline: "Lights stay put"
+    items:
+      - "Fix: scenes, autosaves and light presets didn't save a flat light's X/Y angle, the light's falloff mode or its shadow and reflection toggles, so those came back as defaults when loading. They're saved now (older saves still load, with the defaults for those)."
+
   - version: "1.0.50"
     date: "December 15th 2026"
     tagline: "BillyDrop is back"
