@@ -177,13 +177,16 @@ public class OverworldHideService : IDisposable
     private unsafe int EffectOwner(FFXIVClientStructs.FFXIV.Client.Graphics.Scene.Object* obj)
     {
         var vfx = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.VfxObject*)obj;
-        int caster = vfx->ActorCaster;
-        if(caster == 0 || caster == -1 || caster == unchecked((int)0xE0000000))
-            return 0;
-        if(_yourCasters.Contains(caster))
-            return -1;
-        if(_hiddenCasters.Contains(caster))
-            return 1;
+        // Its caster first; with no caster (teleports, crafting finishes...), whoever it plays on.
+        foreach(var who in new[] { vfx->ActorCaster, vfx->ActorTarget })
+        {
+            if(who == 0 || who == -1 || who == unchecked((int)0xE0000000))
+                continue;
+            if(_yourCasters.Contains(who))
+                return -1;
+            if(_hiddenCasters.Contains(who))
+                return 1;
+        }
         return 0;
     }
 
