@@ -102,6 +102,19 @@ public class VirtualCameraManager : IDisposable
         _moveSpeed = configurationService.Configuration.Interface.DefaultFreeCameraMovementSpeed;
     }
 
+    /// <summary>BillyBrio: the camera you're looking through is hard locked.</summary>
+    public bool IsCurrentCameraHardLocked
+    {
+        get
+        {
+            if(CurrentCamera?.CameraID == 0)
+                return GetDefaultCamera()?.HardLocked ?? false;
+            if(CurrentCamera is null || !_createdCameras.TryGetValue(CurrentCamera.CameraID, out var cam))
+                return false;
+            return cam.HardLocked;
+        }
+    }
+
     public bool IsCurrentCameraLocked
     {
         get

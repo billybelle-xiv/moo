@@ -84,6 +84,13 @@ public class CommandHandlerService : IDisposable
                 }
                 break;
 
+            case "face":
+                {
+                    int lines = LogFace();
+                    _chatGui.Print($"[BillyBrio] Wrote the selected actor's face info to the log (/xllog), {lines} line(s).");
+                }
+                break;
+
             case "mediator":
                 _mediator.PrintSubscriberInfo();
                 break;
@@ -104,6 +111,59 @@ public class CommandHandlerService : IDisposable
         _chatGui.Print("settings - Toggle Brio settings window");
         _chatGui.Print("about - Toggle Brio info window");
         _chatGui.Print("help - Print this help prompt");
+    }
+
+    /// <summary>BillyBrio: /brio face — which bones are selected, which have edits, and the slider values.</summary>
+    private static int LogFace()
+    {
+        int lines = 0;
+        void Line(string text) { Brio.Log.Info("[Face] " + text); lines++; }
+        try
+        {
+            if(!Brio.TryGetService<global::Brio.Entities.EntityManager>(out var entities) || entities.SelectedEntity is not { } entity)
+            {
+                Line("Nothing selected.");
+                return lines;
+            }
+            if(!entity.TryGetCapability<global::Brio.Capabilities.Posing.PosingCapability>(out var posing, considerParents: true))
+            {
+                Line($"{entity.FriendlyName}: not a posable actor.");
+                return lines;
+            }
+
+            Line($"Actor: {entity.FriendlyName}");
+            var selected = new System.Collections.Generic.List<string>();
+            foreach(var b in posing.SelectedBones)
+                selected.Add(b.BoneName);
+            if(posing.IsSelectedBone() is { } single && !selected.Contains(single.BoneName))
+                selected.Add(single.BoneName);
+            Line($"Selected bones ({selected.Count}): {(selected.Count == 0 ? "none" : string.Join(", ", selected))}");
+
+            int edited = 0;
+            foreach(var bone in posing.SkeletonPosing.PoseInfo.EditedBones)
+            {
+                foreach(var stack in bone.Stacks)
+                {
+                    var t = stack.Transform;
+                    Line($"Edited: {bone.Name} (partial {bone.Partial}) move {t.Position.X:0.####},{t.Position.Y:0.####},{t.Position.Z:0.####} turn {t.Rotation.X:0.###},{t.Rotation.Y:0.###},{t.Rotation.Z:0.###},{t.Rotation.W:0.###} scale+ {t.Scale.X:0.###},{t.Scale.Y:0.###},{t.Scale.Z:0.###} propagate {stack.PropagateComponents}");
+                }
+                edited++;
+            }
+            if(edited == 0)
+                Line("Edited bones: none");
+
+            var weights = global::Brio.Game.Posing.ExpressionSliders.GetAllWeights(posing.SkeletonPosing);
+            if(weights is null)
+                Line("Expression sliders / mixer: none");
+            else
+                foreach(var (id, value) in weights)
+                    Line($"Slider: {id} = {value:0.##}");
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Warning(ex, "[Face] Couldn't write the face info.");
+        }
+        return lines;
     }
 
     public void Dispose()

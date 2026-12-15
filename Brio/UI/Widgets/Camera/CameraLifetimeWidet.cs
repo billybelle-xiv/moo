@@ -49,11 +49,12 @@ public class CameraLifetimeWidget(CameraLifetimeCapability capability) : Widget<
 
             ImGui.SameLine();
 
-            var isLocked = Capability.Entity.IsLocked;
-            var lockIcon = isLocked ? FontAwesomeIcon.Lock : FontAwesomeIcon.Unlock;
-            if(ImBrio.ToggelFontIconButton("CameraLifetime_lock", lockIcon, new Vector2(25, 0), isLocked, tooltip: isLocked ? "Locked" : "Unlocked"))
+            var cam = Capability.CameraEntity;
+            var lockIcon = cam.IsLocked ? FontAwesomeIcon.Lock : FontAwesomeIcon.Unlock;
+            using(ImRaii.PushColor(ImGuiCol.Text, new Vector4(1f, 0.55f, 0.55f, 1f), cam.HardLocked))
             {
-                Capability.Entity.IsLocked = !Capability.Entity.IsLocked;
+                if(ImBrio.ToggelFontIconButton("CameraLifetime_lock", lockIcon, new Vector2(25, 0), cam.IsLocked, tooltip: cam.LockTooltip))
+                    cam.CycleLock();
             }
         }
     }
@@ -83,10 +84,18 @@ public class CameraLifetimeWidget(CameraLifetimeCapability capability) : Widget<
             Capability.VirtualCameraManager.SelectCamera(Capability.VirtualCamera);
         }
 
-        var lockLabel = Capability.Entity.IsLocked ? "Unlock" : "Lock";
-        if(ImGui.MenuItem($"{lockLabel}###CameraLifetime_lock"))
+        var cam2 = Capability.CameraEntity;
+        if(ImGui.MenuItem("Unlocked###CameraLifetime_unlock", "", !cam2.IsLocked))
         {
-            Capability.Entity.IsLocked = !Capability.Entity.IsLocked;
+            cam2.IsLocked = false; cam2.HardLocked = false;
+        }
+        if(ImGui.MenuItem("Soft lock (can't move)###CameraLifetime_softlock", "", cam2.IsLocked && !cam2.HardLocked))
+        {
+            cam2.IsLocked = true; cam2.HardLocked = false;
+        }
+        if(ImGui.MenuItem("Hard lock (no changes at all)###CameraLifetime_hardlock", "", cam2.HardLocked))
+        {
+            cam2.IsLocked = true; cam2.HardLocked = true;
         }
 
         if(ImGui.MenuItem("Open Camera Editor###CameraLifetime_editor_open")) {

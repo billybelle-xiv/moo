@@ -559,8 +559,12 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
             ImGui.SetTooltip(fav ? "Remove from favorites" : "Add to favorites");
         ImGui.SameLine();
 
-        var tex = UIManager.Instance.TextureProvider.GetFromGameIcon(e.Icon).GetWrapOrEmpty();
-        ImGui.Image(tex.Handle, new Vector2(icon));
+        // BillyBrio: a few emotes point at an icon the game doesn't have; show a blank one instead of
+        // breaking the whole actor section.
+        if(e.Icon != 0 && UIManager.Instance.TextureProvider.TryGetFromGameIcon(e.Icon, out var iconTex))
+            ImGui.Image(iconTex.GetWrapOrEmpty().Handle, new Vector2(icon));
+        else
+            ImGui.Dummy(new Vector2(icon));
         ImGui.SameLine();
         var y = ImGui.GetCursorPosY();
         ImGui.SetCursorPosY(y + (icon - ImGui.GetTextLineHeight()) * 0.5f);

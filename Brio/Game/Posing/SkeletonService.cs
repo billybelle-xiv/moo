@@ -248,12 +248,19 @@ public unsafe class SkeletonService : IDisposable
         foreach(var skeleton in _skeletonsToUpdate)
         {
             ApplyBrioTransforms(skeleton, _skeletonToPosingCapability[skeleton]);
-            FaceCameraAim.ApplyBody(skeleton);   // "Face this camera": waist, chest, head
             skeleton.UpdateCachedTransforms();
             ReparentPartials(skeleton);
+            // BillyBrio: "raw" = the pose with only your bone edits. Saving the pose and the
+            // clean-up after every gizmo edit read it back in as edits, so the expression sliders,
+            // the mixer and Face camera must not be in it (they'd get added again on top, more
+            // every time you touch a bone).
+            skeleton.UpdateCachedTransforms(CacheTypes.LastRawTransform);
+            FaceCameraAim.ApplyBody(skeleton);   // "Face this camera": waist, chest, head
+            skeleton.UpdateCachedTransforms(CacheTypes.LastTransform);
+            ReparentPartials(skeleton);          // the face follows the turned head
             ExpressionSliders.Apply(skeleton, _skeletonToPosingCapability[skeleton]); // Ktisis-style expression sliders
             FaceCameraAim.ApplyEyes(skeleton);   // "Face this camera": eyes (face skeleton)
-            skeleton.UpdateCachedTransforms();
+            skeleton.UpdateCachedTransforms(CacheTypes.LastTransform);
         }
 
         foreach(var skeleton in _skeletonsToUpdate)

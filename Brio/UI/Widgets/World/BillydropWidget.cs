@@ -163,7 +163,8 @@ public class BillydropWidget(BillydropCapability capability) : Widget<BillydropC
                         prop.SetValue(service.Settings, prop.GetValue(loaded));
             }
             var camera = global::Brio.Game.Camera.VirtualCameraManager.Instance?.CurrentCamera;
-            if(preset.HasCamera && camera is not null && !camera.IsCutsceneCamera)
+            if(preset.HasCamera && camera is not null && !camera.IsCutsceneCamera
+                && global::Brio.Game.Camera.VirtualCameraManager.Instance?.IsCurrentCameraHardLocked != true)
             {
                 camera.FoV = preset.FoV;
                 camera.PivotRotation = preset.Tilt;
