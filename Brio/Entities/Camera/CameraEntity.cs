@@ -19,6 +19,29 @@ namespace Brio.Entities.Camera;
 
 public class CameraEntity(IServiceProvider provider, int cameraID, CameraType cameraType) : Entity(new EntityId(new CameraId(cameraID)), provider)
 {
+    /// <summary>
+    /// BillyBrio: hard lock (on top of the normal lock): the camera's settings can't be edited
+    /// either, and the game's own GPose settings windows can't be clicked.
+    /// </summary>
+    public bool HardLocked
+    {
+        get => IsLocked && _hardLocked;
+        set => _hardLocked = value;
+    }
+    private bool _hardLocked;
+
+    /// <summary>Unlocked → soft lock (no moving) → hard lock (no changes at all) → unlocked.</summary>
+    public void CycleLock()
+    {
+        if(!IsLocked) { IsLocked = true; _hardLocked = false; }
+        else if(!_hardLocked) { _hardLocked = true; }
+        else { IsLocked = false; _hardLocked = false; }
+    }
+
+    public string LockTooltip => !IsLocked ? "Unlocked (click: soft lock)"
+        : !_hardLocked ? "Soft locked: the camera can't move (click: hard lock)"
+        : "Hard locked: no moving, no camera settings, no game GPose settings (click: unlock)";
+
     private readonly GPoseService _gPoseService = provider.GetRequiredService<GPoseService>();
     private readonly VirtualCameraManager _virtualCameraManager = provider.GetRequiredService<VirtualCameraManager>();
     private readonly GameInputService _gameInputService = provider.GetRequiredService<GameInputService>();
@@ -117,10 +140,12 @@ public class CameraEntity(IServiceProvider provider, int cameraID, CameraType ca
 
             var lockIcon = IsLocked ? FontAwesomeIcon.Lock : FontAwesomeIcon.Unlock;
             using(ImRaii.PushColor(ImGuiCol.Button, 0))
+            using(ImRaii.PushColor(ImGuiCol.ButtonActive, new System.Numerics.Vector4(0.85f, 0.25f, 0.3f, 1f), HardLocked))
+            using(ImRaii.PushColor(ImGuiCol.Text, new System.Numerics.Vector4(1f, 0.55f, 0.55f, 1f), HardLocked))
             {
-                if(ImBrio.ToggelFontIconButtonRight($"###{Id}_camera_Lock", lockIcon, 2f, IsLocked, tooltip: IsLocked ? "Locked" : "Unlocked"))
+                if(ImBrio.ToggelFontIconButtonRight($"###{Id}_camera_Lock", lockIcon, 2f, IsLocked, tooltip: LockTooltip))
                 {
-                    IsLocked = !IsLocked;
+                    CycleLock();
                 }
             }
 

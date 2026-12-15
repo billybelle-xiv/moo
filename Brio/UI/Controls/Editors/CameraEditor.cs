@@ -227,7 +227,9 @@ public static class CameraEditor
 
         using(ImRaii.PushId(id))
         {
-            using(ImRaii.Disabled(!capability.IsAllowed))
+            if(capability.CameraEntity.HardLocked)
+                ImGui.TextColored(new Vector4(1f, 0.55f, 0.55f, 1f), "Hard locked: unlock this camera to change it.");
+            using(ImRaii.Disabled(!capability.IsAllowed || capability.CameraEntity.HardLocked))
             {
                 var width = -ImGui.CalcTextSize("XxxxxX").X;
 
@@ -439,7 +441,9 @@ public static class CameraEditor
 
         using(ImRaii.PushId(id))
         {
-            using(ImRaii.Disabled(!capability.IsAllowed))
+            if(capability.CameraEntity.HardLocked)
+                ImGui.TextColored(new Vector4(1f, 0.55f, 0.55f, 1f), "Hard locked: unlock this camera to change it.");
+            using(ImRaii.Disabled(!capability.IsAllowed || capability.CameraEntity.HardLocked))
             {
                 if(camera is not null)
                 {

@@ -101,6 +101,15 @@ guide:
       - "This guide is always here in the Guide tab of the What's New window."
 
 changelog:
+  - version: "1.0.45"
+    date: "December 14th 2026"
+    tagline: "Locked means locked"
+    items:
+      - "New: soft and hard camera locks. The camera's lock button now cycles: unlocked → soft lock (the camera can't move, like before) → hard lock (red: no moving, the camera's settings are greyed out, and the game's own GPose settings windows get a see-through cover so nothing in them can be changed) → unlocked. The camera's right-click menu has all three too. Shot presets leave a hard-locked camera's zoom and tilt alone."
+      - "Fix: posing a face bone (e.g. an eye) while expression sliders, saved faces or the emote mixer were on messed up other parts of the face, more every time you touched a bone. After each gizmo edit Brio tidies the pose up by reading it back in, and it was reading the sliders back in as bone edits, so they got added twice. The sliders, mixer and Face camera are now kept out of that, and out of saved poses too. Faces that already got messed up: reset the face bones once."
+      - "New: /brio face writes the selected actor's selected bones, edited bones and slider values to the log, for tracking down face problems."
+      - "Fix: an emote with a missing game icon in the emote picker made the whole actor section fail to draw (\"Failed to draw entity section\" in the log). It gets a blank icon now."
+
   - version: "1.0.44"
     date: "December 14th 2026"
     tagline: "Heads stay put"

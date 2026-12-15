@@ -26,6 +26,9 @@ public class PoseInfo
     }
 
     public bool HasAnyStacks => _poses.Any(p => p.Value.HasStacks);
+
+    /// <summary>BillyBrio: every bone that has an edit on it (for /brio face).</summary>
+    public IEnumerable<BonePoseInfo> EditedBones => _poses.Values.Where(p => p.HasStacks);
     public bool HasIKStacks => _poses.Any(x => x.Value.Stacks.Any(s => s.IKInfo.Enabled));
 
     public Dictionary<string, int> StackCounts
