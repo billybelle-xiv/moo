@@ -398,6 +398,15 @@ public unsafe class LightingService : MediatorSubscriberBase
                 gameLight->RenderLight->CharacterShadowRange = dto.CharacterShadowRange;
                 gameLight->RenderLight->ShadowPlaneNear = dto.ShadowPlaneNear;
                 gameLight->RenderLight->ShadowPlaneFar = dto.ShadowPlaneFar;
+                if(dto.FlatSkew is { } skew)
+                {
+                    gameLight->RenderLight->FlatLightSkewAngleDegrees.X = skew.X;
+                    gameLight->RenderLight->FlatLightSkewAngleDegrees.Y = skew.Y;
+                }
+                if(dto.FalloffMode is { } falloffMode)
+                    gameLight->RenderLight->FalloffType = falloffMode;
+                if(dto.Flags is { } flags)
+                    gameLight->RenderLight->LightFlags = flags;
             }
 
             gameLight->Update();
@@ -435,6 +444,9 @@ public unsafe class LightingService : MediatorSubscriberBase
             CharacterShadowRange = renderLight->CharacterShadowRange,
             ShadowPlaneNear = renderLight->ShadowPlaneNear,
             ShadowPlaneFar = renderLight->ShadowPlaneFar,
+            FlatSkew = new Vector2(renderLight->FlatLightSkewAngleDegrees.X, renderLight->FlatLightSkewAngleDegrees.Y),
+            FalloffMode = renderLight->FalloffType,
+            Flags = renderLight->LightFlags,
             IsGPoseLight = light.IsGPoseLight,
             GposeLightIndex = light.GposeLightIndex,
             Fx = LightFxService.Instance?.ToDTO(light),
@@ -466,6 +478,15 @@ public unsafe class LightingService : MediatorSubscriberBase
                gameLight->RenderLight->CharacterShadowRange = dto.CharacterShadowRange;
                gameLight->RenderLight->ShadowPlaneNear = dto.ShadowPlaneNear;
                gameLight->RenderLight->ShadowPlaneFar = dto.ShadowPlaneFar;
+               if(dto.FlatSkew is { } skew)
+               {
+                   gameLight->RenderLight->FlatLightSkewAngleDegrees.X = skew.X;
+                   gameLight->RenderLight->FlatLightSkewAngleDegrees.Y = skew.Y;
+               }
+               if(dto.FalloffMode is { } falloffMode)
+                   gameLight->RenderLight->FalloffType = falloffMode;
+               if(dto.Flags is { } flags)
+                   gameLight->RenderLight->LightFlags = flags;
            }
 
            gameLight->Update();

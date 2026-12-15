@@ -46,6 +46,12 @@ public class LightDTO
     public float ShadowPlaneNear { get; set; }
     public float ShadowPlaneFar { get; set; }
 
+    // BillyBrio: these weren't saved before (flat light angles, falloff mode, shadow/reflection toggles).
+    // Null in older scenes: then the light keeps its defaults.
+    public Vector2? FlatSkew { get; set; }
+    public FalloffType? FalloffMode { get; set; }
+    public LightFlags? Flags { get; set; }
+
     // BillyBrio: light effects, follow and aim (null = none)
     public global::Brio.Game.World.LightFxDTO? Fx { get; set; }
 }

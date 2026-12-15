@@ -68,6 +68,9 @@ public unsafe class Light : IGameLight, IDisposable
             GameLight->RenderLight->CharacterShadowRange = data.RenderLight->CharacterShadowRange;
             GameLight->RenderLight->ShadowPlaneNear = data.RenderLight->ShadowPlaneNear;
             GameLight->RenderLight->ShadowPlaneFar = data.RenderLight->ShadowPlaneFar;
+            GameLight->RenderLight->FlatLightSkewAngleDegrees = data.RenderLight->FlatLightSkewAngleDegrees;
+            GameLight->RenderLight->FalloffType = data.RenderLight->FalloffType;
+            GameLight->RenderLight->LightFlags = data.RenderLight->LightFlags;
         }
     }
 
