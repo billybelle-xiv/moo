@@ -101,6 +101,13 @@ guide:
       - "This guide is always here in the Guide tab of the What's New window."
 
 changelog:
+  - version: "1.0.47"
+    date: "December 14th 2026"
+    tagline: "The right face"
+    items:
+      - "Fix: BillyBrio Paint picked the vanilla face texture even when you wear a modded face (sculpt or makeup), so painting didn't show on your character. It now picks your modded face texture first (then the biggest one), and the texture list shows each texture's size and whether it's modded or vanilla. Modded face textures always show in the list, whatever they're named."
+      - "BillyBrio Paint: if the game swaps a texture for a different size while you paint, it tells you instead of silently losing the paint."
+
   - version: "1.0.46"
     date: "December 14th 2026"
     tagline: "Paint it red"

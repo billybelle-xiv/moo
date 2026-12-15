@@ -187,7 +187,7 @@ public unsafe class TexturePaintService : IDisposable
         return true;
     }
 
-    private record struct TexEntry(string FileName, string Label, uint SamplerId, nint Handle);
+    private record struct TexEntry(string FileName, string Label, uint SamplerId, nint Handle, bool Modded, int Pixels, bool IsFace);
 
     private static string Short(string path)
     {
@@ -203,8 +203,14 @@ public unsafe class TexturePaintService : IDisposable
 
     private static readonly string[] SlotNames = ["Head", "Body", "Hands", "Legs", "Feet", "Earrings", "Necklace", "Bracelets", "Right ring", "Left ring", "Hair", "Face", "Ears/tail", "Tail", "Extra"];
 
+    /// <summary>Penumbra gives modded files a "|...|" prefix or a path on disk; vanilla ones are plain game paths.</summary>
+    private static bool IsModded(string file)
+        => file.StartsWith('|') || file.Contains(":\\") || file.Contains(":/");
+
     private static bool LooksLikeColor(TexEntry e)
     {
+        if(e.Modded && e.IsFace)
+            return true; // a sculpt's own skin texture can be named anything
         var n = Short(e.FileName).ToLowerInvariant();
         return e.SamplerId == DiffuseSamplerId || n.Contains("_base") || n.EndsWith("_d.tex") || n.Contains("_diff") || n.Contains("_col");
     }
@@ -244,7 +250,11 @@ public unsafe class TexturePaintService : IDisposable
                         if(string.IsNullOrEmpty(file) || !seen.Add(file))
                             continue;
                         string slotName = slot < SlotNames.Length ? SlotNames[slot] : $"Slot {slot}";
-                        list.Add(new TexEntry(file, $"{slotName} · {Short(file)}  ({matName})", entry.Id, (nint)entry.Texture));
+                        var k = entry.Texture->Texture;
+                        bool modded = IsModded(file);
+                        list.Add(new TexEntry(file,
+                            $"{slotName} · {Short(file)} · {k->ActualWidth}x{k->ActualHeight}{(modded ? " · modded" : " · vanilla")}  ({matName})",
+                            entry.Id, (nint)entry.Texture, modded, (int)(k->ActualWidth * k->ActualHeight), slotName == "Face"));
                     }
                 }
             }
@@ -440,6 +450,14 @@ public unsafe class TexturePaintService : IDisposable
             Detach(s);
             if(Attach(s, (TextureResourceHandle*)match.Handle))
                 Brio.Log.Debug($"[Paint] Put the paint back on {s.FileName} after a redraw.");
+            else
+            {
+                var k = ((TextureResourceHandle*)match.Handle)->Texture;
+                s.Error = k != null && (k->ActualWidth != s.W || k->ActualHeight != s.H)
+                    ? $"The game loaded a different size of this texture ({k->ActualWidth}x{k->ActualHeight} instead of {s.W}x{s.H}). Close it and start again (your strokes on it are lost)."
+                    : "Couldn't put the paint back on after a redraw. Close it and start again.";
+                Brio.Log.Info($"[Paint] {s.FileName}: {s.Error}");
+            }
         }
     }
 
@@ -705,8 +723,16 @@ public unsafe class TexturePaintService : IDisposable
             shown = textures;
         if(_pickedFile is null || !shown.Exists(e => e.FileName == _pickedFile))
         {
-            var face = shown.Find(e => e.Label.StartsWith("Face", StringComparison.Ordinal) && LooksLikeColor(e));
-            _pickedFile = face.Handle != 0 ? face.FileName : shown.Count > 0 ? shown[0].FileName : null;
+            // The face's color texture: a modded one (your sculpt/makeup) before vanilla, then the biggest.
+            TexEntry best = default;
+            foreach(var e in shown)
+            {
+                if(!e.IsFace || !LooksLikeColor(e))
+                    continue;
+                if(best.Handle == 0 || (e.Modded && !best.Modded) || (e.Modded == best.Modded && e.Pixels > best.Pixels))
+                    best = e;
+            }
+            _pickedFile = best.Handle != 0 ? best.FileName : shown.Count > 0 ? shown[0].FileName : null;
         }
         var picked = shown.Find(e => e.FileName == _pickedFile);
 
@@ -726,6 +752,7 @@ public unsafe class TexturePaintService : IDisposable
         }
         ImGui.SameLine();
         ImGui.Checkbox("Only color textures", ref _colorOnly);
+        ImGui.TextDisabled("Tip: hover the picture once you start. If the cyan ring doesn't show on the character, it's the wrong texture: pick another.");
 
         if(picked.Handle == 0)
         {
