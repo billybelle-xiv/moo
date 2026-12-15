@@ -131,6 +131,12 @@ guide:
       - "This guide is always here in the Guide tab of the What's New window."
 
 changelog:
+  - version: "1.0.52"
+    date: "December 15th 2026"
+    tagline: "Undo, properly"
+    items:
+      - "Fix: undo (and redo) on a light only covered moving, turning and scaling it. Now it covers its settings too: color, brightness, range, type, angles, falloff, shadows and reflections, light shapes, gels and so on. Each finished change (letting go of a slider, picking a color, clicking a button) is one undo step."
+
   - version: "1.0.51"
     date: "December 15th 2026"
     tagline: "Lights stay put"
