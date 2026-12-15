@@ -174,6 +174,8 @@ public class LightWindow : Window, IDisposable
             LightEditor.DrawLightProperties(lightRender);
         }
 
+        LightEditor.DrawFilmTools(lightRender);
+
         ImBrio.VerticalPadding(5);
 
         if(ImGui.CollapsingHeader("Advanced Shadows Settings"u8, ImGuiTreeNodeFlags.None))

@@ -45,4 +45,7 @@ public class LightDTO
     public float CharacterShadowRange { get; set; }
     public float ShadowPlaneNear { get; set; }
     public float ShadowPlaneFar { get; set; }
+
+    // BillyBrio: light effects, follow and aim (null = none)
+    public global::Brio.Game.World.LightFxDTO? Fx { get; set; }
 }

@@ -235,6 +235,7 @@ public class EnvironmentService : MediatorSubscriberBase
                 a1->Wind = state.Value.Wind;
 
                 FlatBackgroundService.Instance?.Apply(a1); // one-click flat background
+        FilmLook.Apply(a1); // haze, day-for-night
                 return original;
             }
 
@@ -261,6 +262,7 @@ public class EnvironmentService : MediatorSubscriberBase
         }
 
         FlatBackgroundService.Instance?.Apply(a1); // one-click flat background
+        FilmLook.Apply(a1); // haze, day-for-night
         return original;
     }
 

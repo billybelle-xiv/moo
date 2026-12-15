@@ -102,6 +102,22 @@ public class VirtualCameraManager : IDisposable
         _moveSpeed = configurationService.Configuration.Interface.DefaultFreeCameraMovementSpeed;
     }
 
+    /// <summary>BillyBrio: /brio unlock: takes every lock (soft and hard) off every camera.</summary>
+    public int UnlockAll()
+    {
+        int n = 0;
+        var all = new System.Collections.Generic.List<CameraEntity>(_createdCameras.Values);
+        if(GetDefaultCamera() is { } def && !all.Contains(def))
+            all.Add(def);
+        foreach(var cam in all)
+        {
+            if(cam.IsLocked) n++;
+            cam.IsLocked = false;
+            cam.HardLocked = false;
+        }
+        return n;
+    }
+
     /// <summary>BillyBrio: the camera you're looking through is hard locked.</summary>
     public bool IsCurrentCameraHardLocked
     {
