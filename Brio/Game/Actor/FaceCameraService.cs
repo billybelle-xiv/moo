@@ -244,6 +244,8 @@ public class FaceCameraService : IDisposable
             if(StraightAheadOf(actor) is Vector3 ahead)
             {
                 face.FaceCameraAt(ahead, global::Brio.Game.Actor.LookAtTargetType.All);
+                if(face.GetData() is { } held)
+                    held.StraightAhead = true; // follows the model when it's turned or tilted
                 _neutralized.Add(actor.GameObject.GameObjectId);
             }
             else
