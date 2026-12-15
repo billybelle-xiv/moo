@@ -101,6 +101,12 @@ guide:
       - "This guide is always here in the Guide tab of the What's New window."
 
 changelog:
+  - version: "1.0.42"
+    date: "December 14th 2026"
+    tagline: "Bursts begone"
+    items:
+      - "Fixed: effects with no caster (teleport bursts, crafting finishes) weren't matched to anyone. They're now matched by who they play on, so a hidden person's go too."
+
   - version: "1.0.41"
     date: "December 14th 2026"
     tagline: "Sparkles begone"
