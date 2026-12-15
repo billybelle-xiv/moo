@@ -84,6 +84,11 @@ public class CommandHandlerService : IDisposable
                 }
                 break;
 
+            case "paint":
+                if(global::Brio.Game.World.TexturePaintService.Instance is { } paint)
+                    paint.Open();
+                break;
+
             case "face":
                 {
                     int lines = LogFace();

@@ -100,6 +100,14 @@ public class ActorAppearanceWidget(ActorAppearanceCapability capability) : Widge
 
         ImGui.SameLine();
 
+        // BillyBrio: paint on this character's textures (GPose only)
+        if(ImBrio.FontIconButton("paint_textures", FontAwesomeIcon.Palette, "Paint on this character (GPose only, goes back to normal when you leave GPose)"))
+        {
+            global::Brio.Game.World.TexturePaintService.Instance?.Open(Capability.Entity);
+        }
+
+        ImGui.SameLine();
+
         if(ImBrio.FontIconButtonRight("reset_appearance", FontAwesomeIcon.Undo, 1, "Reset", Capability.IsAppearanceOverridden))
             _ = Capability.ResetAppearance();
 
