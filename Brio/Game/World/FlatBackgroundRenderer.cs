@@ -1272,6 +1272,8 @@ float4 PSMain(VSOut i) : SV_Target
         {
             Perf.AddCpu(System.Diagnostics.Stopwatch.GetTimestamp() - t0);
         }
+        // BillyBrio camera filter: drawn after BillyDrop (and after the screenshot reads the picture).
+        CameraFilterRenderer.Instance?.Queue();
     }
 
     // ---------- What BillyDrop costs per frame (shown in its settings) ----------
@@ -1424,6 +1426,7 @@ float4 PSMain(VSOut i) : SV_Target
     {
         if(!IsCapturing)
             return;
+        DrawCancelButton();
         var vp = ImGui.GetMainViewport();
         var dl = ImGui.GetForegroundDrawList(vp);
         // Custom Resolution makes the window's pixels bigger or smaller; size everything by
@@ -1442,6 +1445,38 @@ float4 PSMain(VSOut i) : SV_Target
         var tp = new Vector2(vp.Pos.X + (vp.Size.X - size.X) / 2f, vp.Pos.Y + h + 4f * scale);
         dl.AddRectFilled(tp - new Vector2(8, 3) * zoom, tp + size + new Vector2(8, 3) * zoom, ImGui.GetColorU32(new Vector4(0f, 0f, 0f, 0.55f)), 6f * zoom);
         dl.AddText(ImGui.GetFont(), fontSize, tp, ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 1f)), label);
+    }
+
+    /// <summary>A Cancel button under the progress bar (Esc works too).</summary>
+    private static void DrawCancelButton()
+    {
+        if(s_saving)
+            return;
+        try
+        {
+            var vp = ImGui.GetMainViewport();
+            float zoom = s_baseDisplayH > 0 ? vp.Size.Y / s_baseDisplayH : 1f;
+            float scale = Math.Max(0.5f, (s_baseDisplayH > 0 ? s_baseDisplayH : vp.Size.Y) / 1440f) * zoom;
+            ImGui.SetNextWindowPos(new Vector2(vp.Pos.X + (vp.Size.X / 2f), vp.Pos.Y + (40f * scale)), ImGuiCond.Always, new Vector2(0.5f, 0f));
+            ImGui.SetNextWindowBgAlpha(0.6f);
+            const ImGuiWindowFlags flags = ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoSavedSettings
+                | ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.NoNav | ImGuiWindowFlags.NoMove;
+            bool cancel = false;
+            if(ImGui.Begin("###billybrio_capture_cancel", flags))
+            {
+                if(ImGui.Button("Cancel screenshot (Esc)"))
+                    cancel = true;
+            }
+            ImGui.End();
+            if(ImGui.IsKeyPressed(ImGuiKey.Escape, false))
+                cancel = true;
+            if(cancel)
+                AbortCapture("you cancelled it.");
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Debug(ex, "[BillyBrio] Couldn't draw the screenshot Cancel button.");
+        }
     }
 
     public static bool KeepGameWindows = true;
@@ -1523,6 +1558,14 @@ float4 PSMain(VSOut i) : SV_Target
             }
             if(ImGui.IsItemHovered())
                 ImGui.SetTooltip("Exactly what's on screen (BillyDrop or the world, ReShade included), with the same\nsize, double size, freezing and waiting for ReShade. Many frames averaged, so it's extra clean.");
+            bool confirm = modeCfg.Configuration.Interface.ConfirmScreenshots;
+            if(ImGui.Checkbox("Click twice to take a screenshot###billydrop_confirm", ref confirm))
+            {
+                modeCfg.Configuration.Interface.ConfirmScreenshots = confirm;
+                modeCfg.ApplyChange();
+            }
+            if(ImGui.IsItemHovered())
+                ImGui.SetTooltip("The first click (or hotkey press) only asks; click again within 3 seconds to take it.\nStops accidental shots. A screenshot in progress can always be cancelled (button or Esc).");
             ImGui.Spacing();
         }
 
@@ -1617,6 +1660,30 @@ float4 PSMain(VSOut i) : SV_Target
     /// for the screenshot and switched back off afterwards.
     /// </summary>
     public static void RequestCapture() => StartCapture(isRetry: false);
+
+    // ---------- Click twice to take a screenshot ----------
+    private static long s_armedUntil;
+
+    /// <summary>True for a few seconds after the first click: the next click takes the shot.</summary>
+    public static bool IsArmed => Environment.TickCount64 < s_armedUntil;
+
+    /// <summary>The screenshot button and hotkey: with "click twice" on, the first press only asks.</summary>
+    public static void RequestCaptureConfirmed()
+    {
+        if(IsCapturing || s_saving)
+            return;
+        bool confirm = global::Brio.Config.ConfigurationService.Instance?.Configuration.Interface.ConfirmScreenshots ?? true;
+        if(!confirm || IsArmed)
+        {
+            s_armedUntil = 0;
+            RequestCapture();
+            return;
+        }
+        s_armedUntil = Environment.TickCount64 + 3000;
+        Brio.PopToast(NormalScreenshotMode
+            ? "Click again (or press the hotkey again) to take the screenshot."
+            : "Click again (or press the hotkey again) to take the transparent screenshot.", "BillyBrio");
+    }
 
     private static void StartCapture(bool isRetry)
     {
@@ -3182,6 +3249,8 @@ float4 PSMain(VSOut i) : SV_Target
 
             var folder = TransparentPngFolder;
             var path = System.IO.Path.Combine(folder, $"BillyBrio_{(s_normalShot ? "Screenshot" : "Transparent")}_{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.png");
+            // The camera filter is drawn after the shot is taken: put it on normal screenshots here.
+            CameraFilter.Values? filter = s_normalShot && CameraFilter.IsActive ? CameraFilter.Snapshot(w, h) : null;
             CaptureStatus = "Saving...";
             s_saving = true;
             System.Threading.Tasks.Task.Run(() =>
@@ -3189,6 +3258,8 @@ float4 PSMain(VSOut i) : SV_Target
                 try
                 {
                     System.IO.Directory.CreateDirectory(folder);
+                    if(filter is { } f)
+                        CameraFilter.GradeImage(pixels, w, h, f);
                     bool crop = !s_normalShot && (global::Brio.Config.ConfigurationService.Instance?.Configuration.Interface.TransparentAutoCrop ?? false);
                     if(crop && TryAutoCrop(pixels, w, h, out var cropped, out int cw, out int ch))
                     {

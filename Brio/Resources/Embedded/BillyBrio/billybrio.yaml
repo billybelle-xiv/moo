@@ -26,6 +26,7 @@ guide:
   - title: "Screenshots (transparent or normal)"
     icon: "Images"
     items:
+      - "Click twice to take a screenshot (turn it off in the button's right-click menu), and Cancel (or Esc) stops one that's in progress."
       - "The screenshot button right next to Spawn (+) on the main window. Right-click it to choose Transparent background or Normal screenshot, the size, and the folder."
       - "Transparent background: your characters and props with no background at all, hair strands and soft edges included, ready for Photoshop. Works even with BillyDrop off (it turns it on just for the shot)."
       - "Normal screenshot: exactly what's on screen (BillyDrop or the world, ReShade included), with many frames averaged for an extra clean, shimmer-free shot."
@@ -78,6 +79,18 @@ guide:
       - "Tiny spots the texture barely covers (like the inside of a stretched eyelid) are easier in Photoshop afterwards: a Multiply layer with a soft brush."
       - "Save as .tex keeps the painted texture in Downloads/BillyBrio Paint, e.g. to turn it into a mod later. Your mods are never changed."
       - "Everything goes back to normal when you leave GPose. Anyone using the exact same texture file shows the paint too (e.g. copies of the same character)."
+  - title: "Lights like a film set"
+    icon: "Lightbulb"
+    items:
+      - "Light shape: one click makes a light a Softbox, Umbrella, Beauty dish, Ring light, Fresnel, Grid, Snoot or Bare bulb."
+      - "Effects: Candle, Fire, TV, Neon buzz, Lightning, Police lights, Pulse, Rainbow, Color shift or Club lights, with Speed and Amount. Police lights and Color shift use a second color."
+      - "Follow and aim: pick an actor and a body part. Follow keeps the light next to it (it turns with them), Aim keeps it pointed at it. Move the light by hand and it follows from its new spot."
+      - "Negative fill (experimental): makes a light take light away instead, for more shape and contrast."
+      - "Color: a light's Color section has a Kelvin slider, a green/magenta Tint, real gels with a strength slider, and a Role (key, fill, rim, background, practical)."
+      - "Color schemes (select Lights in the list) recolor every light by its role in one click, or build a scheme from any color with the color wheel (complementary, triad...)."
+      - "Camera filter (select Lights in the list): warm/cool, tint, exposure, contrast, saturation, split toning, glow, vignette and film looks like Bleach bypass or Moody teal. Live in GPose and in normal screenshots."
+      - "Film looks (select Lights in the list): Haze for depth (not with BillyDrop on, both use the game's fog) and Day-for-night for a moonlit look from a daytime scene."
+      - "Effects, follow and aim are saved with your scenes."
   - title: "Cameras and looking"
     icon: "Camera"
     items:
@@ -88,6 +101,7 @@ guide:
       - "In a free cam, the mouse wheel speeds you up or slows you down (adjustable in Settings)."
       - "Lost someone? Camera Editor > Target Entity: pick an actor and the camera points straight at them."
       - "Camera locks: the lock button next to a camera cycles Unlocked, Soft lock (the camera can't move) and Hard lock (red: no moving, the camera's settings are greyed out and the game's own GPose settings windows can't be changed). The camera's right-click menu has all three."
+      - "Stuck with a lock? /brio unlock takes every lock off every camera."
       - "The posing gizmo lines up properly in the ReShade Vertical Previewer (portrait shots)."
 
   - title: "Scenes, projects and saving"
@@ -117,6 +131,23 @@ guide:
       - "This guide is always here in the Guide tab of the What's New window."
 
 changelog:
+  - version: "1.0.49"
+    date: "December 14th 2026"
+    tagline: "Lights, camera, action"
+    items:
+      - "Fix: a hard-locked camera could cover the whole screen (it covered the game's full-screen photo frame layer), so nothing could be clicked, BillyBrio included. Only the game's GPose settings windows are covered now, and the cover always stays underneath BillyBrio's windows. New: /brio unlock takes every lock off every camera."
+      - "New light shapes (Light Properties > Light shape): one click turns a light into a Softbox, Umbrella, Beauty dish, Ring light, Fresnel, Grid, Snoot or Bare bulb, like putting a modifier on a real light."
+      - "New light effects (Effects): Candle, Fire, TV, Neon buzz, Lightning, Police lights and Pulse, with Speed and Amount. They play live in GPose, work with any color and brightness you set, and are saved with your scenes."
+      - "New: Follow and aim. Keep a light with an actor's face, chest, waist, hands or feet (a candle in a hand, a hair light that moves with the head) and/or keep it pointed at them. Move the light by hand any time and it keeps following from there. Saved with scenes."
+      - "New: Negative fill (experimental). A checkbox under a light's brightness makes it take light away instead, like a black flag next to the face."
+      - "New film looks (select Lights in the list): Haze, a thin atmospheric haze with amount, start, depth and color (uses the game's fog, so not together with BillyDrop), and Day-for-night, which turns the sun and ambient light dark and moonlight blue."
+      - "New light color tools (a light's Color section): a color temperature slider in Kelvin (candle, tungsten, daylight, shade...), a green/magenta Tint, and 21 real gels (CTO, CTB, Bastard Amber, Steel Blue, Congo Blue, Surprise Pink, UV...) with a strength slider. Give each light a role: key, fill, rim, background or practical."
+      - "New color schemes (select Lights in the list): one click recolors every light by its role: Teal & orange, Warm key / cool rim, Golden hour, Moonlight, Neon night, Horror, Noir or Clean studio. Or pick any color and get a Complementary, Split complementary, Triad or Analogous setup. Brightness isn't touched."
+      - "New camera filter (select Lights in the list): a filter on the lens for the whole picture, live in GPose and in normal screenshots: Cool/Warm, Green/Magenta, Exposure, Contrast, Saturation, Split toning (shadow and highlight colors), Glow (pro-mist), Vignette, and looks: Bleach bypass, Cross-process, Faded film, Sepia, Duotone, Black & white, Vintage warm and Moody teal. Transparent screenshots are left as they are."
+      - "New light effects: Rainbow, Color shift (glides to a second color) and Club lights."
+      - "Screenshots: click twice to take one. The first click (or hotkey press) only asks (the button turns into a yellow check), click again within 3 seconds to take it, so no more accidental transparent shots. You can turn this off in the screenshot button's right-click menu."
+      - "Screenshots: a Cancel button (or Esc) while a screenshot is being taken. Everything goes back to normal right away."
+
   - version: "1.0.48"
     date: "December 14th 2026"
     tagline: "Skin first"

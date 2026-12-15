@@ -33,6 +33,8 @@ public class LightTransformWidget(LightTransformCapability lightGizmoCapability)
 
         LightEditor.DrawLightProperties(lightRenderingCapability);
 
+        LightEditor.DrawFilmTools(lightRenderingCapability);
+
         if(ImGui.CollapsingHeader("Advanced Settings"u8, ImGuiTreeNodeFlags.None))
         {
             LightEditor.DrawAdvancedShadows(lightRenderingCapability);

@@ -402,6 +402,7 @@ public unsafe class LightingService : MediatorSubscriberBase
 
             gameLight->Update();
             gameLight->UpdateTransforms(false);
+            LightFxService.Instance?.FromDTO(gameLight, dto.Fx);
         });
     }
 
@@ -435,7 +436,8 @@ public unsafe class LightingService : MediatorSubscriberBase
             ShadowPlaneNear = renderLight->ShadowPlaneNear,
             ShadowPlaneFar = renderLight->ShadowPlaneFar,
             IsGPoseLight = light.IsGPoseLight,
-            GposeLightIndex = light.GposeLightIndex
+            GposeLightIndex = light.GposeLightIndex,
+            Fx = LightFxService.Instance?.ToDTO(light),
         };
     }
 
@@ -468,6 +470,7 @@ public unsafe class LightingService : MediatorSubscriberBase
 
            gameLight->Update();
            gameLight->UpdateTransforms(false);
+           LightFxService.Instance?.FromDTO(gameLight, dto.Fx);
 
            var entity = CreateEntity(light);
 

@@ -134,14 +134,16 @@ public class MainWindow : Window, IDisposable
 
             // BillyBrio: transparent screenshot, right next to Spawn.
             ImGui.SameLine();
+            bool shotArmed = global::Brio.Game.World.FlatBackgroundRenderer.IsArmed;
+            using(ImRaii.PushColor(ImGuiCol.Text, new System.Numerics.Vector4(1f, 0.85f, 0.3f, 1f), shotArmed))
             using(ImRaii.Disabled(_gPoseService.IsGPosing == false || global::Brio.Game.World.FlatBackgroundRenderer.IsCapturing))
                 if(ImBrio.FontIconButton("billybrio_transparent_png",
-                    global::Brio.Game.World.FlatBackgroundRenderer.NormalScreenshotMode ? FontAwesomeIcon.Camera : FontAwesomeIcon.FileImage,
-                    global::Brio.Game.World.FlatBackgroundRenderer.NormalScreenshotMode
+                    shotArmed ? FontAwesomeIcon.Check : global::Brio.Game.World.FlatBackgroundRenderer.NormalScreenshotMode ? FontAwesomeIcon.Camera : FontAwesomeIcon.FileImage,
+                    shotArmed ? "Click again to take it" : global::Brio.Game.World.FlatBackgroundRenderer.NormalScreenshotMode
                         ? "Take a screenshot\nExactly what's on screen, ReShade included: many frames averaged for an extra clean shot,\nat the size you picked (with Custom Resolution). Motion, physics and the HUD are handled for you.\nRight-click: transparent or normal, size, and where they're saved."
                         : "Save transparent PNG\nYour characters and props with no background at all (hair strands and soft edges included),\nready to drop into Photoshop. Motion and physics are frozen for you while it works.\nRight-click: transparent or normal, size, and where they're saved.\n\nThe HUD is hidden for you too. The screen flashes through a few colors for a few seconds."))
                 {
-                    global::Brio.Game.World.FlatBackgroundRenderer.RequestCapture();
+                    global::Brio.Game.World.FlatBackgroundRenderer.RequestCaptureConfirmed();
                 }
             if(ImGui.IsItemClicked(ImGuiMouseButton.Right))
                 ImGui.OpenPopup("billybrio_png_popup");

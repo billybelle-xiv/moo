@@ -35,6 +35,11 @@ public unsafe class GPoseSettingsLock : IDisposable
     private static bool IsEndWindow(string name)
         => name.Contains("End", StringComparison.OrdinalIgnoreCase) || name.Contains("Exit", StringComparison.OrdinalIgnoreCase);
 
+    // Full-screen layers (the photo frame/stamp image and the like) aren't settings: never cover those.
+    private static bool IsOverlayLayer(string name)
+        => name.Contains("Stamp", StringComparison.OrdinalIgnoreCase) || name.Contains("Image", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("Frame", StringComparison.OrdinalIgnoreCase) || name.Contains("Filter", StringComparison.OrdinalIgnoreCase);
+
     private void OnDraw()
     {
         try
@@ -53,16 +58,20 @@ public unsafe class GPoseSettingsLock : IDisposable
                 if(addon == null || !addon->IsVisible || addon->RootNode == null)
                     continue;
                 var name = addon->NameString;
-                if(!IsGPoseWindow(name) || IsEndWindow(name))
+                if(!IsGPoseWindow(name) || IsEndWindow(name) || IsOverlayLayer(name))
                     continue;
-                if(_logged.Add(name))
-                    Brio.Log.Info($"[Camera] Hard lock covers the game window \"{name}\".");
 
                 float scale = addon->Scale <= 0 ? 1f : addon->Scale;
                 var pos = new Vector2(addon->X, addon->Y);
                 var size = new Vector2(addon->RootNode->Width * scale, addon->RootNode->Height * scale);
                 if(size.X < 4 || size.Y < 4)
                     continue;
+                // Anything taking up a big part of the screen isn't a settings window either.
+                var screen = ImGui.GetMainViewport().Size;
+                if(size.X * size.Y > screen.X * screen.Y * 0.3f)
+                    continue;
+                if(_logged.Add(name))
+                    Brio.Log.Info($"[Camera] Hard lock covers the game window \"{name}\".");
 
                 ImGui.SetNextWindowPos(pos);
                 ImGui.SetNextWindowSize(size);
@@ -70,14 +79,16 @@ public unsafe class GPoseSettingsLock : IDisposable
                 const ImGuiWindowFlags flags = ImGuiWindowFlags.NoDecoration | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoResize
                     | ImGuiWindowFlags.NoSavedSettings | ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.NoNav
                     | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse;
-                if(ImGui.Begin($"###billybrio_gpose_lock_{name}", flags))
+                if(ImGui.Begin($"###billybrio_gpose_lock_{name}", flags | ImGuiWindowFlags.NoBringToFrontOnFocus))
                 {
+                    // Always underneath BillyBrio's own windows, so they stay clickable.
+                    ImGuiP.BringWindowToDisplayBack(ImGuiP.GetCurrentWindow());
                     const string label = "Camera hard locked";
                     var textSize = ImGui.CalcTextSize(label);
                     ImGui.SetCursorPos(new Vector2(Math.Max(4f, (size.X - textSize.X) / 2f), 6f));
                     ImGui.TextColored(new Vector4(1f, 0.6f, 0.6f, 1f), label);
                     if(ImGui.IsWindowHovered())
-                        ImGui.SetTooltip("This camera is hard locked, so the game's GPose settings can't be changed.\nUnlock it (the lock icon next to the camera) to change them again.");
+                        ImGui.SetTooltip("This camera is hard locked, so the game's GPose settings can't be changed.\nUnlock it (the lock icon next to the camera, or /brio unlock) to change them again.");
                 }
                 ImGui.End();
             }

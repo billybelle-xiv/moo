@@ -14,6 +14,7 @@ public class InterfaceConfiguration
     public bool SteadyCameraSpeed { get; set; } = false;        // free cam moves by time (same speed at any FPS) instead of a step per frame
     public string TransparentPngFolder { get; set; } = string.Empty;
     public bool ShrinkBigTransparentPngs { get; set; } = true; // > 4K wide: save at half size (supersampled)
+    public bool ConfirmScreenshots { get; set; } = true;          // click (or press the hotkey) twice to take a screenshot
     public int ScreenshotMode { get; set; } = 0;                 // 0 = transparent background, 1 = normal screenshot
     public bool SupersampleTransparentPngs { get; set; } = true;
     public bool StartGPoseIdle { get; set; } = true; // GPose starts with your character in its idle stance, not mid-emote

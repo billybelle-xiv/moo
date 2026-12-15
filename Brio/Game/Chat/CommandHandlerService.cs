@@ -84,6 +84,14 @@ public class CommandHandlerService : IDisposable
                 }
                 break;
 
+            case "unlock":
+                if(Brio.TryGetService<global::Brio.Game.Camera.VirtualCameraManager>(out var cams))
+                {
+                    int n = cams.UnlockAll();
+                    _chatGui.Print($"[BillyBrio] Unlocked {n} camera(s).");
+                }
+                break;
+
             case "paint":
                 if(global::Brio.Game.World.TexturePaintService.Instance is { } paint)
                     paint.Open();
