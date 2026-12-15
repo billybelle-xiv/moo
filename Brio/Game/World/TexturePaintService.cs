@@ -1,0 +1,910 @@
+using Brio.Entities;
+using Brio.Entities.Actor;
+using Brio.Game.Actor.Extensions;
+using Brio.Game.GPose;
+using Dalamud.Bindings.ImGui;
+using Dalamud.Game.ClientState.Objects.Types;
+using Dalamud.Interface.Textures;
+using Dalamud.Interface.Textures.TextureWraps;
+using Dalamud.Plugin;
+using Dalamud.Plugin.Services;
+using FFXIVClientStructs.FFXIV.Client.Graphics.Scene;
+using FFXIVClientStructs.FFXIV.Client.System.Resource.Handle;
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Numerics;
+using System.Threading.Tasks;
+using TerraFX.Interop.DirectX;
+using KernelTexture = FFXIVClientStructs.FFXIV.Client.Graphics.Kernel.Texture;
+using SceneObject = FFXIVClientStructs.FFXIV.Client.Graphics.Scene.Object;
+
+namespace Brio.Game.World;
+
+/// <summary>
+/// BillyBrio: paint on a character's textures in GPose (e.g. a red waterline under a pulled-down
+/// eyelid). The texture is shown flat in a window; you paint there and the character updates live.
+/// Paint lives in the texture, so it follows posing and gets lit like the rest of the skin.
+/// It only lasts while you're in GPose: leaving GPose puts every original texture back.
+/// (Everything using the exact same texture file shows the paint too, e.g. copies of the same character.)
+/// </summary>
+public unsafe class TexturePaintService : IDisposable
+{
+    private const uint DiffuseSamplerId = 0x115306BE; // g_SamplerDiffuse
+    private static readonly Guid IidSrv1 = new("91308b87-9040-411d-8c67-c39253ce3802"); // ID3D11ShaderResourceView1
+
+    private readonly IDalamudPluginInterface _pluginInterface;
+    private readonly GPoseService _gPoseService;
+    private readonly EntityManager _entityManager;
+    private readonly ITextureReadbackProvider _readback;
+
+    private ID3D11Device* _device;
+    private ID3D11DeviceContext* _context;
+
+    private readonly Dictionary<string, Session> _sessions = [];
+
+    // Window state
+    private bool _open;
+    private IGameObject? _actor;
+    private string _actorName = "";
+    private string? _pickedFile;
+    private bool _colorOnly = true;
+    private Vector3 _color = new(0.55f, 0.16f, 0.16f);
+    private float _size = 24f;
+    private float _softness = 0.6f;
+    private float _strength = 0.5f;
+    private bool _erase;
+    private bool _showMarker = true;
+    private float _zoom = -1f;
+    private Vector2 _pan;
+    private string _message = "";
+    private DateTime _lastReattach = DateTime.MinValue;
+
+    public static TexturePaintService? Instance { get; private set; }
+
+    public TexturePaintService(IDalamudPluginInterface pluginInterface, GPoseService gPoseService, EntityManager entityManager, ITextureReadbackProvider readback)
+    {
+        Instance = this;
+        _pluginInterface = pluginInterface;
+        _gPoseService = gPoseService;
+        _entityManager = entityManager;
+        _readback = readback;
+        _pluginInterface.UiBuilder.Draw += OnDraw;
+    }
+
+    /// <summary>Opens the paint window for the selected actor.</summary>
+    public void Open(global::Brio.Entities.Core.Entity? entity = null)
+    {
+        if(!_gPoseService.IsGPosing)
+            return;
+        if(entity is ActorEntity actor)
+        {
+            _actor = actor.GameObject;
+            _actorName = actor.FriendlyName;
+            _pickedFile = null;
+        }
+        else
+        {
+            UseSelectedActor();
+        }
+        _message = "";
+        _open = true;
+    }
+
+    private void UseSelectedActor()
+    {
+        if(_entityManager.SelectedEntity is ActorEntity actor)
+        {
+            _actor = actor.GameObject;
+            _actorName = actor.FriendlyName;
+            _pickedFile = null;
+        }
+    }
+
+    // ---------- Sessions ----------
+
+    private sealed class Session
+    {
+        public string FileName = "";
+        public string Label = "";
+        public int W, H;
+        public byte[] Original = [];
+        public byte[] Painted = [];
+        public byte[] StrokeBase = [];
+        public float[] StrokeMask = [];
+        public Task<(RawImageSpecification Specification, byte[] RawData)>? Loading;
+        public string? Error;
+        public bool Ready;
+
+        public ID3D11Texture2D* Tex;
+        public ID3D11ShaderResourceView* Srv;
+        public ID3D11ShaderResourceView* Srv1;
+
+        // Where it's swapped in.
+        public TextureResourceHandle* Handle;
+        public KernelTexture* Kernel;
+        public void* OrigSrv;
+        public bool Attached;
+
+        public Rect Dirty = Rect.Empty;
+        public Rect Marker = Rect.Empty;
+        public Vector2 MarkerAt = new(-1, -1);
+        public float MarkerSize;
+
+        public bool Stroking;
+        public Rect StrokeRect = Rect.Empty;
+        public Vector2 LastStamp;
+        public readonly List<UndoStep> Undo = [];
+        public readonly List<UndoStep> Redo = [];
+    }
+
+    private readonly record struct UndoStep(Rect Area, byte[] Pixels);
+
+    private struct Rect
+    {
+        public int X0, Y0, X1, Y1; // X1/Y1 exclusive
+        public static Rect Empty => new() { X0 = int.MaxValue, Y0 = int.MaxValue, X1 = int.MinValue, Y1 = int.MinValue };
+        public readonly bool IsEmpty => X1 <= X0 || Y1 <= Y0;
+        public readonly int W => X1 - X0;
+        public readonly int H => Y1 - Y0;
+        public void Add(Rect r)
+        {
+            if(r.IsEmpty) return;
+            X0 = Math.Min(X0, r.X0); Y0 = Math.Min(Y0, r.Y0);
+            X1 = Math.Max(X1, r.X1); Y1 = Math.Max(Y1, r.Y1);
+        }
+        public static Rect Around(Vector2 c, float r, int w, int h)
+            => new()
+            {
+                X0 = Math.Clamp((int)MathF.Floor(c.X - r) - 1, 0, w),
+                Y0 = Math.Clamp((int)MathF.Floor(c.Y - r) - 1, 0, h),
+                X1 = Math.Clamp((int)MathF.Ceiling(c.X + r) + 2, 0, w),
+                Y1 = Math.Clamp((int)MathF.Ceiling(c.Y + r) + 2, 0, h),
+            };
+    }
+
+    /// <summary>Wraps the game's own texture view so Dalamud can read it back (it isn't ours: never released here).</summary>
+    private sealed class GameTextureWrap(nint srv, int width, int height) : IDalamudTextureWrap
+    {
+        public ImTextureID Handle => new(srv);
+        public int Width => width;
+        public int Height => height;
+        public void Dispose() { }
+    }
+
+    private bool EnsureDevice()
+    {
+        if(_device != null)
+            return true;
+        var handle = _pluginInterface.UiBuilder.DeviceHandle;
+        if(handle == 0)
+            return false;
+        _device = (ID3D11Device*)handle;
+        _device->AddRef();
+        ID3D11DeviceContext* context;
+        _device->GetImmediateContext(&context);
+        _context = context;
+        return true;
+    }
+
+    private record struct TexEntry(string FileName, string Label, uint SamplerId, nint Handle);
+
+    private static string Short(string path)
+    {
+        var p = path;
+        if(p.StartsWith('|'))
+        {
+            int bar = p.IndexOf('|', 1);
+            if(bar > 0) p = p[(bar + 1)..];
+        }
+        int slash = Math.Max(p.LastIndexOf('/'), p.LastIndexOf('\\'));
+        return slash >= 0 ? p[(slash + 1)..] : p;
+    }
+
+    private static readonly string[] SlotNames = ["Head", "Body", "Hands", "Legs", "Feet", "Earrings", "Necklace", "Bracelets", "Right ring", "Left ring", "Hair", "Face", "Ears/tail", "Tail", "Extra"];
+
+    private static bool LooksLikeColor(TexEntry e)
+    {
+        var n = Short(e.FileName).ToLowerInvariant();
+        return e.SamplerId == DiffuseSamplerId || n.Contains("_base") || n.EndsWith("_d.tex") || n.Contains("_diff") || n.Contains("_col");
+    }
+
+    private List<TexEntry> ListTextures()
+    {
+        var list = new List<TexEntry>();
+        try
+        {
+            if(_actor is not ICharacter chara || _actor.Address == 0)
+                return list;
+            var bcb = chara.GetCharacterBase();
+            if(bcb == null)
+                return list;
+            var cb = &bcb->CharacterBase;
+            if(((SceneObject*)cb)->GetObjectType() != ObjectType.CharacterBase)
+                return list;
+
+            var seen = new HashSet<string>();
+            for(int slot = 0; slot < cb->SlotCount; slot++)
+            {
+                var model = cb->Models[slot];
+                if(model == null)
+                    continue;
+                for(int m = 0; m < model->MaterialCount; m++)
+                {
+                    var mat = model->Materials[m];
+                    if(mat == null || mat->Textures == null)
+                        continue;
+                    string matName = mat->MaterialResourceHandle != null ? Short(((ResourceHandle*)mat->MaterialResourceHandle)->FileName.ToString()) : "?";
+                    for(int t = 0; t < mat->TextureCount; t++)
+                    {
+                        var entry = mat->Textures[t];
+                        if(entry.Texture == null || entry.Texture->Texture == null)
+                            continue;
+                        var file = ((ResourceHandle*)entry.Texture)->FileName.ToString();
+                        if(string.IsNullOrEmpty(file) || !seen.Add(file))
+                            continue;
+                        string slotName = slot < SlotNames.Length ? SlotNames[slot] : $"Slot {slot}";
+                        list.Add(new TexEntry(file, $"{slotName} · {Short(file)}  ({matName})", entry.Id, (nint)entry.Texture));
+                    }
+                }
+            }
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Debug(ex, "[Paint] Couldn't list the textures.");
+        }
+        return list;
+    }
+
+    private void StartSession(TexEntry entry)
+    {
+        var handle = (TextureResourceHandle*)entry.Handle;
+        var kernel = handle->Texture;
+        if(kernel == null || kernel->D3D11ShaderResourceView == null)
+        {
+            _message = "That texture isn't loaded yet.";
+            return;
+        }
+
+        var session = new Session { FileName = entry.FileName, Label = entry.Label };
+        // Hold the texture so it can't go away while it's read.
+        ((ResourceHandle*)handle)->IncRef();
+        session.Handle = handle;
+        session.Kernel = kernel;
+        var wrap = new GameTextureWrap((nint)kernel->D3D11ShaderResourceView, (int)kernel->ActualWidth, (int)kernel->ActualHeight);
+        session.Loading = _readback.GetRawImageAsync(wrap, new TextureModificationArgs { DxgiFormat = (int)DXGI_FORMAT.DXGI_FORMAT_B8G8R8A8_UNORM }, leaveWrapOpen: true);
+        _sessions[entry.FileName] = session;
+        _zoom = -1f;
+        Brio.Log.Info($"[Paint] Reading {entry.FileName} ({kernel->ActualWidth}x{kernel->ActualHeight}, {kernel->TextureFormat}).");
+    }
+
+    private void FinishLoading(Session s)
+    {
+        if(s.Loading is null || !s.Loading.IsCompleted)
+            return;
+        var task = s.Loading;
+        s.Loading = null;
+        var handle = s.Handle;
+
+        try
+        {
+            if(!task.IsCompletedSuccessfully)
+                throw task.Exception?.InnerException ?? new Exception("reading the texture failed");
+
+            var (spec, raw) = task.Result;
+            int w = spec.Width, h = spec.Height;
+            int pitch = spec.Pitch > 0 ? spec.Pitch : w * 4;
+            var pixels = new byte[w * h * 4];
+            for(int y = 0; y < h; y++)
+                Buffer.BlockCopy(raw, y * pitch, pixels, y * w * 4, w * 4);
+
+            s.W = w; s.H = h;
+            s.Original = pixels;
+            s.Painted = (byte[])pixels.Clone();
+            s.StrokeBase = new byte[pixels.Length];
+            s.StrokeMask = new float[w * h];
+
+            if(!EnsureDevice() || !CreateOwnTexture(s))
+                throw new Exception("couldn't make the paint texture");
+
+            // Released the read hold; Attach takes its own.
+            s.Handle = null; s.Kernel = null;
+            ((ResourceHandle*)handle)->DecRef();
+            if(!Attach(s, handle))
+                s.Error = "The texture changed while it was being read; try again.";
+            s.Ready = s.Error is null;
+            Brio.Log.Info($"[Paint] Painting on {s.FileName} ({w}x{h}).");
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Warning(ex, $"[Paint] Couldn't read {s.FileName}.");
+            s.Error = $"Couldn't read this texture: {ex.Message}";
+            if(s.Handle != null)
+            {
+                ((ResourceHandle*)s.Handle)->DecRef();
+                s.Handle = null; s.Kernel = null;
+            }
+        }
+    }
+
+    private bool CreateOwnTexture(Session s)
+    {
+        var desc = new D3D11_TEXTURE2D_DESC
+        {
+            Width = (uint)s.W,
+            Height = (uint)s.H,
+            MipLevels = 0, // full mip chain
+            ArraySize = 1,
+            Format = DXGI_FORMAT.DXGI_FORMAT_B8G8R8A8_UNORM,
+            SampleDesc = new DXGI_SAMPLE_DESC { Count = 1, Quality = 0 },
+            Usage = D3D11_USAGE.D3D11_USAGE_DEFAULT,
+            BindFlags = (uint)(D3D11_BIND_FLAG.D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_FLAG.D3D11_BIND_RENDER_TARGET),
+            MiscFlags = (uint)D3D11_RESOURCE_MISC_FLAG.D3D11_RESOURCE_MISC_GENERATE_MIPS,
+        };
+        ID3D11Texture2D* tex;
+        if(_device->CreateTexture2D(&desc, null, &tex).FAILED)
+            return false;
+        ID3D11ShaderResourceView* srv;
+        if(_device->CreateShaderResourceView((ID3D11Resource*)tex, null, &srv).FAILED)
+        {
+            tex->Release();
+            return false;
+        }
+        // The game keeps ID3D11ShaderResourceView1 pointers in its textures; hand it the same kind.
+        ID3D11ShaderResourceView* srv1 = null;
+        var iid = IidSrv1;
+        if(srv->QueryInterface(&iid, (void**)&srv1).FAILED || srv1 == null)
+            srv1 = srv; // still works for binding
+        else
+            srv1->Release(); // keep it borrowed: same object as srv
+        s.Tex = tex;
+        s.Srv = srv;
+        s.Srv1 = srv1;
+        UploadAll(s);
+        return true;
+    }
+
+    private static bool Attach(Session s, TextureResourceHandle* handle)
+    {
+        var kernel = handle->Texture;
+        if(kernel == null || kernel->D3D11ShaderResourceView == null || kernel->ActualWidth != s.W || kernel->ActualHeight != s.H)
+            return false;
+        ((ResourceHandle*)handle)->IncRef();
+        s.Handle = handle;
+        s.Kernel = kernel;
+        s.OrigSrv = kernel->D3D11ShaderResourceView;
+        s.Srv1->AddRef();
+        kernel->D3D11ShaderResourceView = s.Srv1;
+        s.Attached = true;
+        return true;
+    }
+
+    private static void Detach(Session s)
+    {
+        if(!s.Attached || s.Handle == null)
+            return;
+        if(s.Handle->Texture == s.Kernel && s.Kernel != null && s.Kernel->D3D11ShaderResourceView == s.Srv1)
+        {
+            s.Kernel->D3D11ShaderResourceView = s.OrigSrv;
+            s.Srv1->Release();
+        }
+        ((ResourceHandle*)s.Handle)->DecRef();
+        s.Handle = null;
+        s.Kernel = null;
+        s.OrigSrv = null;
+        s.Attached = false;
+    }
+
+    private void EndSession(Session s)
+    {
+        Detach(s);
+        if(s.Loading is not null)
+        {
+            // Still reading: drop the hold once it's done (it holds a reference to the texture).
+            var handle = s.Handle;
+            s.Handle = null;
+            if(handle != null)
+                ((ResourceHandle*)handle)->DecRef();
+        }
+        if(s.Srv != null) s.Srv->Release();
+        if(s.Tex != null) s.Tex->Release();
+        s.Srv = null; s.Srv1 = null; s.Tex = null;
+        _sessions.Remove(s.FileName);
+    }
+
+    private void EndAll()
+    {
+        foreach(var s in new List<Session>(_sessions.Values))
+            EndSession(s);
+        _sessions.Clear();
+    }
+
+    /// <summary>After a redraw the character gets a new texture object; move the paint over to it.</summary>
+    private void Reattach()
+    {
+        if((DateTime.Now - _lastReattach).TotalSeconds < 0.5 || _sessions.Count == 0)
+            return;
+        _lastReattach = DateTime.Now;
+
+        var current = ListTextures();
+        foreach(var s in _sessions.Values)
+        {
+            if(!s.Ready)
+                continue;
+            var match = current.Find(e => e.FileName == s.FileName);
+            if(match.Handle == 0)
+                continue; // not on this actor (or another actor uses it): leave it be
+            if(s.Attached && (nint)s.Handle == match.Handle && s.Kernel == ((TextureResourceHandle*)match.Handle)->Texture
+               && s.Kernel->D3D11ShaderResourceView == s.Srv1)
+                continue;
+            Detach(s);
+            if(Attach(s, (TextureResourceHandle*)match.Handle))
+                Brio.Log.Debug($"[Paint] Put the paint back on {s.FileName} after a redraw.");
+        }
+    }
+
+    // ---------- Uploading ----------
+
+    private void UploadAll(Session s)
+    {
+        s.Dirty = new Rect { X0 = 0, Y0 = 0, X1 = s.W, Y1 = s.H };
+        Flush(s, null);
+    }
+
+    private void UploadRegion(Session s, Rect r, byte[] source, int sourceWidth, int sx, int sy)
+    {
+        if(r.IsEmpty || s.Tex == null)
+            return;
+        var box = new D3D11_BOX { left = (uint)r.X0, top = (uint)r.Y0, front = 0, right = (uint)r.X1, bottom = (uint)r.Y1, back = 1 };
+        fixed(byte* p = source)
+            _context->UpdateSubresource((ID3D11Resource*)s.Tex, 0, &box, p + ((sy * sourceWidth) + sx) * 4, (uint)(sourceWidth * 4), 0);
+    }
+
+    /// <summary>Sends this frame's changes (and the "where am I painting" ring) to the GPU.</summary>
+    private void Flush(Session s, Vector2? markerAt)
+    {
+        bool any = false;
+        var redo = s.Dirty;
+        redo.Add(s.Marker);
+        if(!redo.IsEmpty)
+        {
+            UploadRegion(s, redo, s.Painted, s.W, redo.X0, redo.Y0);
+            any = true;
+        }
+        s.Dirty = Rect.Empty;
+        s.Marker = Rect.Empty;
+
+        if(markerAt is { } at && _showMarker)
+        {
+            float radius = MathF.Max(6f, _size / 2f);
+            float thick = MathF.Max(2f, radius * 0.15f);
+            var r = Rect.Around(at, radius + thick, s.W, s.H);
+            if(!r.IsEmpty)
+            {
+                var buf = new byte[r.W * r.H * 4];
+                for(int y = 0; y < r.H; y++)
+                    Buffer.BlockCopy(s.Painted, (((r.Y0 + y) * s.W) + r.X0) * 4, buf, y * r.W * 4, r.W * 4);
+                for(int y = 0; y < r.H; y++)
+                {
+                    for(int x = 0; x < r.W; x++)
+                    {
+                        float d = Vector2.Distance(new Vector2(r.X0 + x + 0.5f, r.Y0 + y + 0.5f), at);
+                        float a = 1f - Math.Clamp(MathF.Abs(d - radius) / thick, 0f, 1f);
+                        if(a <= 0f) continue;
+                        int i = ((y * r.W) + x) * 4;
+                        buf[i + 0] = (byte)(buf[i + 0] + ((255 - buf[i + 0]) * a)); // B
+                        buf[i + 1] = (byte)(buf[i + 1] + ((230 - buf[i + 1]) * a)); // G
+                        buf[i + 2] = (byte)(buf[i + 2] * (1f - a));                   // R
+                    }
+                }
+                UploadRegion(s, r, buf, r.W, 0, 0);
+                s.Marker = r;
+                any = true;
+            }
+        }
+
+        if(any && s.Srv != null)
+            _context->GenerateMips(s.Srv);
+    }
+
+    // ---------- Painting ----------
+
+    private static float Smooth(float t) => t * t * (3f - (2f * t));
+
+    private void Stamp(Session s, Vector2 c)
+    {
+        float r = MathF.Max(0.5f, _size / 2f);
+        float inner = r * (1f - _softness);
+        var area = Rect.Around(c, r, s.W, s.H);
+        if(area.IsEmpty)
+            return;
+        byte cb = (byte)Math.Clamp(_color.Z * 255f, 0, 255);
+        byte cg = (byte)Math.Clamp(_color.Y * 255f, 0, 255);
+        byte cr = (byte)Math.Clamp(_color.X * 255f, 0, 255);
+
+        for(int y = area.Y0; y < area.Y1; y++)
+        {
+            for(int x = area.X0; x < area.X1; x++)
+            {
+                float d = Vector2.Distance(new Vector2(x + 0.5f, y + 0.5f), c);
+                if(d > r) continue;
+                float a = d <= inner ? 1f : 1f - Smooth(Math.Clamp((d - inner) / MathF.Max(0.001f, r - inner), 0f, 1f));
+                a *= _strength;
+                int idx = (y * s.W) + x;
+                if(a <= s.StrokeMask[idx]) continue;
+                s.StrokeMask[idx] = a;
+                int i = idx * 4;
+                byte tb = _erase ? s.Original[i + 0] : cb;
+                byte tg = _erase ? s.Original[i + 1] : cg;
+                byte tr = _erase ? s.Original[i + 2] : cr;
+                s.Painted[i + 0] = (byte)(s.StrokeBase[i + 0] + ((tb - s.StrokeBase[i + 0]) * a));
+                s.Painted[i + 1] = (byte)(s.StrokeBase[i + 1] + ((tg - s.StrokeBase[i + 1]) * a));
+                s.Painted[i + 2] = (byte)(s.StrokeBase[i + 2] + ((tr - s.StrokeBase[i + 2]) * a));
+                // alpha stays as it was
+            }
+        }
+        s.Dirty.Add(area);
+        s.StrokeRect.Add(area);
+    }
+
+    private void BeginStroke(Session s, Vector2 at)
+    {
+        Buffer.BlockCopy(s.Painted, 0, s.StrokeBase, 0, s.Painted.Length);
+        s.Stroking = true;
+        s.StrokeRect = Rect.Empty;
+        s.LastStamp = at;
+        Stamp(s, at);
+    }
+
+    private void ContinueStroke(Session s, Vector2 at)
+    {
+        float spacing = MathF.Max(0.75f, _size * 0.15f);
+        var delta = at - s.LastStamp;
+        float dist = delta.Length();
+        if(dist < spacing)
+            return;
+        int steps = (int)(dist / spacing);
+        for(int i = 1; i <= steps; i++)
+            Stamp(s, s.LastStamp + (delta * (i / (float)steps)));
+        s.LastStamp = at;
+    }
+
+    private void EndStroke(Session s)
+    {
+        s.Stroking = false;
+        var r = s.StrokeRect;
+        if(r.IsEmpty)
+            return;
+        s.Undo.Add(new UndoStep(r, Crop(s.StrokeBase, s.W, r)));
+        if(s.Undo.Count > 40)
+            s.Undo.RemoveAt(0);
+        s.Redo.Clear();
+        for(int y = r.Y0; y < r.Y1; y++)
+            Array.Clear(s.StrokeMask, (y * s.W) + r.X0, r.W);
+    }
+
+    private static byte[] Crop(byte[] src, int w, Rect r)
+    {
+        var buf = new byte[r.W * r.H * 4];
+        for(int y = 0; y < r.H; y++)
+            Buffer.BlockCopy(src, (((r.Y0 + y) * w) + r.X0) * 4, buf, y * r.W * 4, r.W * 4);
+        return buf;
+    }
+
+    private static void Paste(byte[] dst, int w, Rect r, byte[] pixels)
+    {
+        for(int y = 0; y < r.H; y++)
+            Buffer.BlockCopy(pixels, y * r.W * 4, dst, (((r.Y0 + y) * w) + r.X0) * 4, r.W * 4);
+    }
+
+    private static void Step(Session s, List<UndoStep> from, List<UndoStep> to)
+    {
+        if(from.Count == 0)
+            return;
+        var step = from[^1];
+        from.RemoveAt(from.Count - 1);
+        to.Add(new UndoStep(step.Area, Crop(s.Painted, s.W, step.Area)));
+        Paste(s.Painted, s.W, step.Area, step.Pixels);
+        s.Dirty.Add(step.Area);
+    }
+
+    private void ResetPaint(Session s)
+    {
+        var all = new Rect { X0 = 0, Y0 = 0, X1 = s.W, Y1 = s.H };
+        s.Undo.Add(new UndoStep(all, (byte[])s.Painted.Clone()));
+        s.Redo.Clear();
+        Buffer.BlockCopy(s.Original, 0, s.Painted, 0, s.Original.Length);
+        s.Dirty.Add(all);
+    }
+
+    private string SaveTex(Session s)
+    {
+        var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "BillyBrio Paint");
+        Directory.CreateDirectory(folder);
+        var name = Path.GetFileNameWithoutExtension(Short(s.FileName));
+        var path = Path.Combine(folder, $"{name}_painted.tex");
+        using var fs = File.Create(path);
+        using var bw = new BinaryWriter(fs);
+        // Uncompressed B8G8R8A8 .tex (format 0x1450), one mip level.
+        bw.Write(0x00800000u);
+        bw.Write(0x1450u);
+        bw.Write((ushort)s.W);
+        bw.Write((ushort)s.H);
+        bw.Write((ushort)1);
+        bw.Write((byte)1);
+        bw.Write((byte)0);
+        bw.Write(0u); bw.Write(1u); bw.Write(2u);
+        bw.Write(80u);
+        for(int i = 1; i < 13; i++) bw.Write(0u);
+        bw.Write(s.Painted);
+        return path;
+    }
+
+    // ---------- Frame ----------
+
+    private void OnDraw()
+    {
+        try
+        {
+            if(!_gPoseService.IsGPosing)
+            {
+                if(_sessions.Count > 0)
+                {
+                    EndAll();
+                    Brio.Log.Info("[Paint] Left GPose: every painted texture is back to normal.");
+                }
+                _open = false;
+                return;
+            }
+
+            foreach(var s in new List<Session>(_sessions.Values))
+                FinishLoading(s);
+            Reattach();
+
+            if(_open)
+                DrawWindow();
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Warning(ex, "[Paint] Something went wrong; putting the original textures back.");
+            EndAll();
+            _open = false;
+        }
+    }
+
+    private void DrawWindow()
+    {
+        ImGui.SetNextWindowSize(new Vector2(720, 760), ImGuiCond.FirstUseEver);
+        if(!ImGui.Begin("BillyBrio Paint###billybrio_paint", ref _open, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
+        {
+            ImGui.End();
+            return;
+        }
+
+        try
+        {
+            DrawWindowContents();
+        }
+        finally
+        {
+            ImGui.End();
+        }
+    }
+
+    private void DrawWindowContents()
+    {
+        ImGui.TextUnformatted(_actor is null ? "No actor picked." : $"Painting on: {_actorName}");
+        ImGui.SameLine();
+        if(ImGui.SmallButton("Use selected actor"))
+            UseSelectedActor();
+        ImGui.TextDisabled("GPose only: leaving GPose puts every texture back to normal.");
+
+        var textures = ListTextures();
+        var shown = _colorOnly ? textures.FindAll(LooksLikeColor) : textures;
+        if(shown.Count == 0)
+            shown = textures;
+        if(_pickedFile is null || !shown.Exists(e => e.FileName == _pickedFile))
+        {
+            var face = shown.Find(e => e.Label.StartsWith("Face", StringComparison.Ordinal) && LooksLikeColor(e));
+            _pickedFile = face.Handle != 0 ? face.FileName : shown.Count > 0 ? shown[0].FileName : null;
+        }
+        var picked = shown.Find(e => e.FileName == _pickedFile);
+
+        ImGui.SetNextItemWidth(-ImGui.CalcTextSize("Only color textures").X - 40);
+        if(ImGui.BeginCombo("###paint_tex", picked.Handle != 0 ? picked.Label : "(nothing to paint)"))
+        {
+            foreach(var e in shown)
+            {
+                bool painting = _sessions.ContainsKey(e.FileName);
+                if(ImGui.Selectable($"{(painting ? "● " : "")}{e.Label}###{e.FileName}", e.FileName == _pickedFile))
+                {
+                    _pickedFile = e.FileName;
+                    _zoom = -1f;
+                }
+            }
+            ImGui.EndCombo();
+        }
+        ImGui.SameLine();
+        ImGui.Checkbox("Only color textures", ref _colorOnly);
+
+        if(picked.Handle == 0)
+        {
+            ImGui.TextWrapped("Pick an actor in BillyBrio and press \"Use selected actor\".");
+            return;
+        }
+
+        if(!_sessions.TryGetValue(picked.FileName, out var s))
+        {
+            if(ImGui.Button("Start painting this texture"))
+                StartSession(picked);
+            if(_message.Length > 0)
+                ImGui.TextColored(new Vector4(1f, 0.6f, 0.6f, 1f), _message);
+            return;
+        }
+
+        if(s.Error is not null)
+        {
+            ImGui.TextColored(new Vector4(1f, 0.6f, 0.6f, 1f), s.Error);
+            if(ImGui.Button("Close this texture"))
+                EndSession(s);
+            return;
+        }
+        if(!s.Ready)
+        {
+            ImGui.TextUnformatted("Reading the texture...");
+            return;
+        }
+
+        DrawToolbar(s);
+        DrawCanvas(s);
+    }
+
+    private void DrawToolbar(Session s)
+    {
+        ImGui.ColorEdit3("###paint_color", ref _color, ImGuiColorEditFlags.NoInputs);
+        ImGui.SameLine();
+        if(ImGui.RadioButton("Paint", !_erase)) _erase = false;
+        ImGui.SameLine();
+        if(ImGui.RadioButton("Erase (back to original)", _erase)) _erase = true;
+        ImGui.SameLine();
+        ImGui.Checkbox("Show where on the character", ref _showMarker);
+        if(ImGui.IsItemHovered())
+            ImGui.SetTooltip("While your mouse is over the picture, a cyan ring shows on the character\nwhere the brush is. It isn't painted in.");
+
+        float third = (ImGui.GetContentRegionAvail().X - (ImGui.GetStyle().ItemSpacing.X * 2)) / 3f;
+        ImGui.SetNextItemWidth(third);
+        ImGui.SliderFloat("###paint_size", ref _size, 1f, 256f, "Size %.0f", ImGuiSliderFlags.Logarithmic);
+        ImGui.SameLine();
+        ImGui.SetNextItemWidth(third);
+        ImGui.SliderFloat("###paint_soft", ref _softness, 0f, 1f, "Softness %.2f");
+        ImGui.SameLine();
+        ImGui.SetNextItemWidth(third);
+        ImGui.SliderFloat("###paint_strength", ref _strength, 0.02f, 1f, "Strength %.2f");
+
+        using(Dalamud.Interface.Utility.Raii.ImRaii.Disabled(s.Undo.Count == 0))
+            if(ImGui.Button("Undo"))
+                Step(s, s.Undo, s.Redo);
+        ImGui.SameLine();
+        using(Dalamud.Interface.Utility.Raii.ImRaii.Disabled(s.Redo.Count == 0))
+            if(ImGui.Button("Redo"))
+                Step(s, s.Redo, s.Undo);
+        ImGui.SameLine();
+        if(ImGui.Button("Fit"))
+            _zoom = -1f;
+        ImGui.SameLine();
+        if(ImGui.Button("Clear paint"))
+            ResetPaint(s);
+        ImGui.SameLine();
+        if(ImGui.Button("Save as .tex"))
+        {
+            try
+            {
+                var path = SaveTex(s);
+                _message = $"Saved: {path}";
+                Brio.Log.Info($"[Paint] Saved {path}");
+            }
+            catch(Exception ex)
+            {
+                _message = $"Couldn't save: {ex.Message}";
+            }
+        }
+        if(ImGui.IsItemHovered())
+            ImGui.SetTooltip("Saves the painted texture to Downloads\\BillyBrio Paint, e.g. to make it a mod later.\nIt doesn't change your mods.");
+        ImGui.SameLine();
+        if(ImGui.Button("Stop (put original back)"))
+        {
+            EndSession(s);
+            return;
+        }
+
+        ImGui.TextDisabled("Left-drag: paint · Alt+click: pick a color · Wheel: zoom · Right-drag: move · Ctrl+Z / Ctrl+Y");
+        if(_message.Length > 0)
+            ImGui.TextDisabled(_message);
+    }
+
+    private void DrawCanvas(Session s)
+    {
+        var avail = ImGui.GetContentRegionAvail();
+        if(avail.X < 50 || avail.Y < 50)
+            return;
+        var origin = ImGui.GetCursorScreenPos();
+        ImGui.InvisibleButton("###paint_canvas", avail, ImGuiButtonFlags.MouseButtonLeft | ImGuiButtonFlags.MouseButtonRight | ImGuiButtonFlags.MouseButtonMiddle);
+        bool hovered = ImGui.IsItemHovered();
+        bool active = ImGui.IsItemActive();
+        var io = ImGui.GetIO();
+
+        if(_zoom <= 0f)
+        {
+            _zoom = MathF.Min(avail.X / s.W, avail.Y / s.H);
+            _pan = (avail - new Vector2(s.W, s.H) * _zoom) / 2f;
+        }
+
+        var mouse = io.MousePos;
+        Vector2 texel = (mouse - origin - _pan) / _zoom;
+
+        if(hovered && io.MouseWheel != 0f)
+        {
+            _zoom = Math.Clamp(_zoom * (io.MouseWheel > 0 ? 1.2f : 1f / 1.2f), 0.05f, 32f);
+            _pan = mouse - origin - (texel * _zoom);
+            texel = (mouse - origin - _pan) / _zoom;
+        }
+        if(active && (ImGui.IsMouseDown(ImGuiMouseButton.Right) || ImGui.IsMouseDown(ImGuiMouseButton.Middle)))
+            _pan += io.MouseDelta;
+
+        bool inside = texel.X >= 0 && texel.Y >= 0 && texel.X < s.W && texel.Y < s.H;
+
+        if(ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows) && io.KeyCtrl)
+        {
+            if(ImGui.IsKeyPressed(ImGuiKey.Z)) Step(s, s.Undo, s.Redo);
+            if(ImGui.IsKeyPressed(ImGuiKey.Y)) Step(s, s.Redo, s.Undo);
+        }
+
+        if(hovered && io.KeyAlt && ImGui.IsMouseClicked(ImGuiMouseButton.Left) && inside)
+        {
+            int i = (((int)texel.Y * s.W) + (int)texel.X) * 4;
+            _color = new Vector3(s.Painted[i + 2] / 255f, s.Painted[i + 1] / 255f, s.Painted[i + 0] / 255f);
+        }
+        else if(!io.KeyAlt && ImGui.IsMouseDown(ImGuiMouseButton.Left) && (active || s.Stroking))
+        {
+            if(!s.Stroking)
+            {
+                if(hovered && ImGui.IsMouseClicked(ImGuiMouseButton.Left))
+                    BeginStroke(s, texel);
+            }
+            else
+            {
+                ContinueStroke(s, texel);
+            }
+        }
+        if(s.Stroking && !ImGui.IsMouseDown(ImGuiMouseButton.Left))
+            EndStroke(s);
+
+        var dl = ImGui.GetWindowDrawList();
+        dl.PushClipRect(origin, origin + avail, true);
+        dl.AddRectFilled(origin, origin + avail, ImGui.GetColorU32(new Vector4(0.08f, 0.08f, 0.08f, 1f)));
+        var p0 = origin + _pan;
+        var p1 = p0 + (new Vector2(s.W, s.H) * _zoom);
+        dl.AddImage(new ImTextureID((nint)s.Srv), p0, p1);
+        dl.AddRect(p0, p1, ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 0.25f)));
+        if(hovered)
+        {
+            float r = MathF.Max(1f, _size / 2f * _zoom);
+            dl.AddCircle(mouse, r, ImGui.GetColorU32(new Vector4(0f, 0f, 0f, 0.8f)), 48, 3f);
+            dl.AddCircle(mouse, r, ImGui.GetColorU32(new Vector4(0.3f, 0.95f, 1f, 1f)), 48, 1.5f);
+        }
+        dl.PopClipRect();
+
+        Flush(s, hovered && inside && !io.KeyAlt ? texel : null);
+    }
+
+    public void Dispose()
+    {
+        _pluginInterface.UiBuilder.Draw -= OnDraw;
+        try { EndAll(); } catch { }
+        if(_context != null) _context->Release();
+        if(_device != null) _device->Release();
+        _context = null; _device = null;
+        Instance = null;
+        GC.SuppressFinalize(this);
+    }
+}

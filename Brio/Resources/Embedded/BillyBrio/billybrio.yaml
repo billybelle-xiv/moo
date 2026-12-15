@@ -101,6 +101,12 @@ guide:
       - "This guide is always here in the Guide tab of the What's New window."
 
 changelog:
+  - version: "1.0.46"
+    date: "December 14th 2026"
+    tagline: "Paint it red"
+    items:
+      - "New: paint on your character in GPose! The palette button in an actor's Appearance section (or /brio paint) opens BillyBrio Paint. Pick a texture (it picks the face's color texture for you), press Start painting, and paint on the flat picture: the character updates live. While your mouse is over the picture a cyan ring shows on the character where the brush is. The paint sits in the texture itself, so it follows posing (e.g. a red waterline under a pulled-down eyelid) and gets lit like the rest of the skin. Color, size, softness, strength, Erase (back to the original), Alt+click to pick a color, Undo/Redo, Clear, and Save as .tex (to Downloads/BillyBrio Paint, for making a mod later). GPose only: leaving GPose puts every texture back to normal. Anyone using the exact same texture file shows the paint too (e.g. copies of the same character)."
+
   - version: "1.0.45"
     date: "December 14th 2026"
     tagline: "Locked means locked"
