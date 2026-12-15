@@ -175,6 +175,7 @@ public class LightWindow : Window, IDisposable
         }
 
         LightEditor.DrawFilmTools(lightRender);
+        lightGizmo.TrackPropertyEdits(); // BillyBrio: undo covers the light's settings too
 
         ImBrio.VerticalPadding(5);
 

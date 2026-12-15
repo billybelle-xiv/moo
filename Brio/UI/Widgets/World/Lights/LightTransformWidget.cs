@@ -34,6 +34,7 @@ public class LightTransformWidget(LightTransformCapability lightGizmoCapability)
         LightEditor.DrawLightProperties(lightRenderingCapability);
 
         LightEditor.DrawFilmTools(lightRenderingCapability);
+        Capability.TrackPropertyEdits(); // BillyBrio: undo covers the light's settings too
 
         if(ImGui.CollapsingHeader("Advanced Settings"u8, ImGuiTreeNodeFlags.None))
         {

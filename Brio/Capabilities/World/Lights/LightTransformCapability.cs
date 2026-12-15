@@ -161,12 +161,82 @@ public class LightTransformCapability : LightCapability, ITransformable, IHistor
     }
 
     public object CaptureInitialState()
-        => new LightStack(GameLight.SpawnPosition, GameLight.SpawnRotation, GameLight.SpawnScale);
+        => new LightStack(GameLight.SpawnPosition, GameLight.SpawnRotation, GameLight.SpawnScale, ReadProps());
 
     public void Snapshot()
     {
-        _historyService.Snapshot(Entity.Id, this, new LightStack(StructsTransform.Position, StructsTransform.Rotation, StructsTransform.Scale));
+        var props = ReadProps();
+        _lastSnapProps = props;
+        _historyService.Snapshot(Entity.Id, this, new LightStack(StructsTransform.Position, StructsTransform.Rotation, StructsTransform.Scale, props));
     }
+
+    private LightProps? _lastSnapProps;
+
+    private unsafe LightProps? ReadProps()
+    {
+        if(!GameLight.IsValid || GameLight.GameLight->RenderLight == null)
+            return null;
+        var r = GameLight.GameLight->RenderLight;
+        float intensity = r->Intensity;
+        Vector3 color = r->Color;
+        // A light with a running effect (flicker...) changes every frame: remember what you set.
+        if(global::Brio.Game.World.LightFxService.Instance is { } fxs && fxs.TryGet(GameLight, out var fx) && fx.Effect != 0 && fx.HasBase)
+        {
+            intensity = fx.BaseIntensity;
+            color = fx.BaseColor;
+        }
+        return new LightProps(r->EmissionType, color, intensity, r->Range, r->FalloffFactor, r->FalloffType,
+            r->SpotLightAngleDegrees, r->AngularFalloffDegrees, r->FlatLightSkewAngleDegrees.X, r->FlatLightSkewAngleDegrees.Y,
+            r->ShadowPlaneNear, r->ShadowPlaneFar, r->CharacterShadowRange, r->LightFlags);
+    }
+
+    private unsafe void WriteProps(LightProps p)
+    {
+        if(!GameLight.IsValid || GameLight.GameLight->RenderLight == null)
+            return;
+        var r = GameLight.GameLight->RenderLight;
+        r->EmissionType = p.Type;
+        r->Color = p.Color;
+        r->Intensity = p.Intensity;
+        r->Range = p.Range;
+        r->FalloffFactor = p.Falloff;
+        r->FalloffType = p.FalloffMode;
+        r->SpotLightAngleDegrees = p.SpotAngle;
+        r->AngularFalloffDegrees = p.SpotSoftness;
+        r->FlatLightSkewAngleDegrees.X = p.SkewX;
+        r->FlatLightSkewAngleDegrees.Y = p.SkewY;
+        r->ShadowPlaneNear = p.ShadowNear;
+        r->ShadowPlaneFar = p.ShadowFar;
+        r->CharacterShadowRange = p.CharacterShadowRange;
+        r->LightFlags = p.Flags;
+        GameLight.NeedsUpdate = true;
+        if(global::Brio.Game.World.LightFxService.Instance is { } fxs && fxs.TryGet(GameLight, out var fx))
+            fx.HasBase = false; // an effect picks up the restored values as its new base
+        if(Entity.TryGetCapability<LightRenderingCapability>(out var rendering))
+            rendering.SelectedLightType = -1; // the type buttons re-read the type
+    }
+
+    /// <summary>
+    /// Called every frame the light's settings are on screen: once you finish changing a
+    /// setting (let go of the slider, pick a color...), it goes into the undo history.
+    /// </summary>
+    public void TrackPropertyEdits()
+    {
+        if(ImGuiIsEditing())
+            return;
+        var now = ReadProps();
+        if(now is null)
+            return;
+        if(_lastSnapProps is null)
+        {
+            _lastSnapProps = now; // first look: nothing to record yet
+            return;
+        }
+        if(now != _lastSnapProps)
+            Snapshot();
+    }
+
+    private static bool ImGuiIsEditing() => Dalamud.Bindings.ImGui.ImGui.IsAnyItemActive();
 
     public unsafe void ApplyState(object state)
     {
@@ -186,6 +256,12 @@ public class LightTransformCapability : LightCapability, ITransformable, IHistor
             Rotation = lightStack.Rotation,
             Scale = lightStack.Scale
         };
+
+        if(lightStack.Props is { } props)
+        {
+            WriteProps(props);
+            _lastSnapProps = props;
+        }
     }
 
     public unsafe void SetTransform(Transform transform)
@@ -199,4 +275,10 @@ public class LightTransformCapability : LightCapability, ITransformable, IHistor
         Light.GameLight.GameLight->Transform.Scale = StructsTransform.Scale = transform.Scale;
     }
 }
-public record struct LightStack(StructsVector3 Position, StructsQuaternion Rotation, StructsVector3 Scale);
+public record struct LightStack(StructsVector3 Position, StructsQuaternion Rotation, StructsVector3 Scale, LightProps? Props = null);
+
+/// <summary>BillyBrio: a light's settings (not just where it is), so undo covers them too.</summary>
+public record struct LightProps(
+    global::Brio.Game.World.Interop.LightType Type, Vector3 Color, float Intensity, float Range, float Falloff,
+    global::Brio.Game.World.Interop.FalloffType FalloffMode, float SpotAngle, float SpotSoftness, float SkewX, float SkewY,
+    float ShadowNear, float ShadowFar, float CharacterShadowRange, global::Brio.Game.World.Interop.LightFlags Flags);
