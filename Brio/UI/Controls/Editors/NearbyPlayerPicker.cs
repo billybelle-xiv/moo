@@ -17,6 +17,7 @@ namespace Brio.UI.Controls.Editors;
 public static class NearbyPlayerPicker
 {
     private static string _search = string.Empty;
+    private static nint _lastPointed;
 
     /// <summary>Draws the search box and list. Returns true when a player was spawned.</summary>
     public static bool Draw(ActorSpawnService spawnService, IObjectTable objectTable)
@@ -28,6 +29,16 @@ public static class NearbyPlayerPicker
         if(ImGui.IsWindowAppearing())
             ImGui.SetKeyboardFocusHere();
         ImGui.InputTextWithHint("###nearby_player_search", "Search by name...", ref _search, 64);
+
+        // BillyBrio: names on hover (point at someone in the world to see who they are)
+        if(global::Brio.Game.Actor.HoverNamesService.Instance is { } names)
+        {
+            bool on = names.Enabled;
+            if(ImGui.Checkbox("Show names when I hover people###nearby_hover_names", ref on))
+                names.Enabled = on;
+            if(ImGui.IsItemHovered())
+                ImGui.SetTooltip("Point at someone in GPose and their name shows next to your mouse,\nand they light up in this list. Hover a name here to find them in the world.\n/brio names turns it on and off too.");
+        }
 
         var players = new List<(IPlayerCharacter Player, float Distance, string World)>();
         for(int i = ActorTableHelpers.OverworldStart; i <= ActorTableHelpers.OverworldEnd; i++)
@@ -79,7 +90,13 @@ public static class NearbyPlayerPicker
                         ? $"{player.Name.TextValue}  [{distance:0.0}m]"
                         : $"{player.Name.TextValue} @ {world}  [{distance:0.0}m]";
 
-                    if(ImGui.Selectable($"{label}###nearby_{player.GameObjectId}"))
+                    bool pointedAt = player.Address == global::Brio.Game.Actor.HoverNamesService.WorldHovered;
+                    bool clicked = ImGui.Selectable($"{label}###nearby_{player.GameObjectId}", pointedAt);
+                    if(pointedAt && player.Address != _lastPointed)
+                        ImGui.SetScrollHereY(); // you're pointing at them in the world: bring them into view
+                    if(ImGui.IsItemHovered())
+                        global::Brio.Game.Actor.HoverNamesService.HighlightFromList(player.Address);
+                    if(clicked)
                     {
                         // If they're hidden (Hide people / flat background), show them while we copy:
                         // their look can only be read while they're drawn.
@@ -137,6 +154,7 @@ public static class NearbyPlayerPicker
             }
         }
 
+        _lastPointed = global::Brio.Game.Actor.HoverNamesService.WorldHovered;
         return spawned;
     }
 

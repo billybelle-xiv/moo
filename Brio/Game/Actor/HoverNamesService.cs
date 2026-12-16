@@ -1,0 +1,215 @@
+using Brio.Config;
+using Brio.Game.GPose;
+using Dalamud.Bindings.ImGui;
+using Dalamud.Game.ClientState.Objects.SubKinds;
+using Dalamud.Plugin;
+using Dalamud.Plugin.Services;
+using System;
+using System.Numerics;
+
+namespace Brio.Game.Actor;
+
+/// <summary>
+/// BillyBrio: who's that? In GPose, with "Show names on hover" on, hovering a player in the
+/// world shows their name next to your mouse. And hovering a name in the Nearby Player list
+/// marks that player in the world (that one works with the setting off too).
+/// Only draws: it never changes anyone or catches clicks.
+/// </summary>
+public unsafe class HoverNamesService : IDisposable
+{
+    public static HoverNamesService? Instance { get; private set; }
+
+    private readonly IDalamudPluginInterface _pluginInterface;
+    private readonly GPoseService _gPoseService;
+    private readonly IObjectTable _objectTable;
+    private readonly IGameGui _gameGui;
+    private readonly ConfigurationService _config;
+
+    private static nint s_listHighlight;
+    private static int s_listHighlightFrame = -10;
+
+    /// <summary>The player under the mouse in the world this frame (0 = nobody).</summary>
+    public static nint WorldHovered { get; private set; }
+
+    public HoverNamesService(IDalamudPluginInterface pluginInterface, GPoseService gPoseService, IObjectTable objectTable, IGameGui gameGui, ConfigurationService config)
+    {
+        _pluginInterface = pluginInterface;
+        _gPoseService = gPoseService;
+        _objectTable = objectTable;
+        _gameGui = gameGui;
+        _config = config;
+        _pluginInterface.UiBuilder.Draw += OnDraw;
+        Instance = this;
+    }
+
+    public bool Enabled
+    {
+        get => _config.Configuration.Interface.HoverNames;
+        set
+        {
+            _config.Configuration.Interface.HoverNames = value;
+            _config.ApplyChange();
+        }
+    }
+
+    /// <summary>Called by the Nearby Player list for the row under the mouse.</summary>
+    public static void HighlightFromList(nint address)
+    {
+        s_listHighlight = address;
+        s_listHighlightFrame = ImGui.GetFrameCount();
+    }
+
+    private void OnDraw()
+    {
+        WorldHovered = 0;
+        try
+        {
+            if(!_gPoseService.IsGPosing)
+                return;
+
+            var draw = ImGui.GetBackgroundDrawList();
+
+            // Hovering a name in the list: mark them in the world.
+            if(s_listHighlight != 0 && ImGui.GetFrameCount() - s_listHighlightFrame <= 1)
+            {
+                var p = FindPlayer(s_listHighlight);
+                if(p is not null)
+                    DrawMarker(draw, p, ImGui.GetColorU32(new Vector4(1f, 0.85f, 0.2f, 1f)), showName: true);
+            }
+
+            // (Not over a window: a popup like the Nearby Player list being open is fine.)
+            if(!Enabled || ImGui.IsWindowHovered(ImGuiHoveredFlags.AnyWindow) || ImGui.IsAnyItemActive())
+                return;
+
+            var hovered = PlayerUnderMouse(ImGui.GetMousePos());
+            if(hovered is null)
+                return;
+
+            WorldHovered = hovered.Address;
+            DrawMarker(draw, hovered, ImGui.GetColorU32(new Vector4(0.6f, 0.85f, 1f, 1f)), showName: false);
+            DrawTag(draw, ImGui.GetMousePos() + new Vector2(18, 14), hovered);
+        }
+        catch(Exception ex)
+        {
+            // Never let a name tag take anything down: turn it off and say why.
+            Brio.Log.Warning(ex, "[Names] Showing names on hover failed, so it's been turned off.");
+            if(Enabled)
+                Enabled = false;
+        }
+    }
+
+    private IPlayerCharacter? FindPlayer(nint address)
+    {
+        for(int i = ActorTableHelpers.OverworldStart; i <= ActorTableHelpers.OverworldEnd; i++)
+            if(_objectTable[i] is IPlayerCharacter p && p.Address == address)
+                return p;
+        return null;
+    }
+
+    private bool TryBody(IPlayerCharacter player, out Vector2 feet, out Vector2 head)
+    {
+        feet = head = default;
+        var go = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)player.Address;
+        float height = Math.Clamp(go->Height, 1.0f, 3.5f);
+        var pos = player.Position;
+        bool a = _gameGui.WorldToScreen(pos, out feet, out bool inViewA);
+        bool b = _gameGui.WorldToScreen(pos + new Vector3(0, height, 0), out head, out bool inViewB);
+        return a && b && (inViewA || inViewB);
+    }
+
+    private IPlayerCharacter? PlayerUnderMouse(Vector2 mouse)
+    {
+        var local = _objectTable.LocalPlayer;
+        IPlayerCharacter? best = null;
+        float bestSize = 0;
+
+        for(int i = ActorTableHelpers.OverworldStart; i <= ActorTableHelpers.OverworldEnd; i++)
+        {
+            if(_objectTable[i] is not IPlayerCharacter player)
+                continue;
+            if(local is not null && player.Address == local.Address)
+                continue;
+            if(string.IsNullOrWhiteSpace(player.Name.TextValue))
+                continue;
+            if(!TryBody(player, out var feet, out var head))
+                continue;
+
+            float tall = Vector2.Distance(feet, head);
+            if(tall < 6)
+                continue; // too far away to point at
+            float halfWidth = Math.Max(6f, tall * 0.18f);
+            if(DistanceToSegment(mouse, feet, head) > halfWidth)
+                continue;
+
+            // Several people under the mouse: the biggest on screen is the closest.
+            if(tall > bestSize)
+            {
+                bestSize = tall;
+                best = player;
+            }
+        }
+        return best;
+    }
+
+    private void DrawMarker(ImDrawListPtr draw, IPlayerCharacter player, uint color, bool showName)
+    {
+        if(!TryBody(player, out var feet, out var head))
+            return;
+        float tall = Vector2.Distance(feet, head);
+        float w = Math.Max(6f, tall * 0.22f);
+        var min = new Vector2(Math.Min(feet.X, head.X) - w, Math.Min(feet.Y, head.Y));
+        var max = new Vector2(Math.Max(feet.X, head.X) + w, Math.Max(feet.Y, head.Y));
+
+        // Corner brackets around them
+        float c = Math.Max(5f, w * 0.6f);
+        draw.AddLine(min, min + new Vector2(c, 0), color, 2f);
+        draw.AddLine(min, min + new Vector2(0, c), color, 2f);
+        draw.AddLine(new Vector2(max.X, min.Y), new Vector2(max.X - c, min.Y), color, 2f);
+        draw.AddLine(new Vector2(max.X, min.Y), new Vector2(max.X, min.Y + c), color, 2f);
+        draw.AddLine(new Vector2(min.X, max.Y), new Vector2(min.X + c, max.Y), color, 2f);
+        draw.AddLine(new Vector2(min.X, max.Y), new Vector2(min.X, max.Y - c), color, 2f);
+        draw.AddLine(max, max - new Vector2(c, 0), color, 2f);
+        draw.AddLine(max, max - new Vector2(0, c), color, 2f);
+
+        if(showName)
+        {
+            var size = ImGui.CalcTextSize(player.Name.TextValue);
+            DrawTag(draw, new Vector2((min.X + max.X) / 2 - size.X / 2 - 6, min.Y - size.Y - 14), player);
+        }
+    }
+
+    private static void DrawTag(ImDrawListPtr draw, Vector2 at, IPlayerCharacter player)
+    {
+        string name = player.Name.TextValue;
+        string world = string.Empty;
+        try { world = player.HomeWorld.ValueNullable?.Name.ExtractText() ?? string.Empty; }
+        catch { /* the world name is only a nice-to-have */ }
+
+        var nameSize = ImGui.CalcTextSize(name);
+        var worldSize = world.Length > 0 ? ImGui.CalcTextSize(world) : Vector2.Zero;
+        var pad = new Vector2(6, 4);
+        var size = new Vector2(Math.Max(nameSize.X, worldSize.X), nameSize.Y + (world.Length > 0 ? worldSize.Y : 0)) + pad * 2;
+
+        draw.AddRectFilled(at, at + size, ImGui.GetColorU32(new Vector4(0.08f, 0.06f, 0.1f, 0.85f)), 5f);
+        draw.AddText(at + pad, ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 1f)), name);
+        if(world.Length > 0)
+            draw.AddText(at + pad + new Vector2(0, nameSize.Y), ImGui.GetColorU32(new Vector4(0.7f, 0.7f, 0.8f, 1f)), world);
+    }
+
+    private static float DistanceToSegment(Vector2 p, Vector2 a, Vector2 b)
+    {
+        var ab = b - a;
+        float len = ab.LengthSquared();
+        if(len < 0.0001f)
+            return Vector2.Distance(p, a);
+        float t = Math.Clamp(Vector2.Dot(p - a, ab) / len, 0f, 1f);
+        return Vector2.Distance(p, a + ab * t);
+    }
+
+    public void Dispose()
+    {
+        _pluginInterface.UiBuilder.Draw -= OnDraw;
+        if(Instance == this)
+            Instance = null;
+    }
+}
