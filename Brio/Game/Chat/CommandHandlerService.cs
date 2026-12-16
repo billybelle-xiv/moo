@@ -84,6 +84,16 @@ public class CommandHandlerService : IDisposable
                 }
                 break;
 
+            case "names":
+                if(global::Brio.Game.Actor.HoverNamesService.Instance is { } names)
+                {
+                    names.Enabled = !names.Enabled;
+                    _chatGui.Print(names.Enabled
+                        ? "[BillyBrio] Names on hover: on. Point at someone in GPose to see who they are."
+                        : "[BillyBrio] Names on hover: off.");
+                }
+                break;
+
             case "unlock":
                 if(Brio.TryGetService<global::Brio.Game.Camera.VirtualCameraManager>(out var cams))
                 {

@@ -65,6 +65,7 @@ guide:
       - "Build expression library: every one of the game's facial expressions (and the faces from body emotes like /cackle) as its own slider, made on a temporary copy so your actor is never touched. The branch button makes a version with just one part or one side (winks, smirks, one raised brow...)."
       - "Saved faces have a search box and an In use filter. Expression slider values are saved with your scenes."
       - "Sliders and face bone posing work together: pose any face bone with the gizmo on top of your sliders and nothing else on the face moves. If a face ever acts weird, /brio face writes the selected actor's selected bones, edited bones and slider values to the log."
+      - "Every part of the expression sliders folds away: click a heading (Emote expression, Saved face sliders, Add-on sliders, and Brows / Eyes / Cheeks / Mouth / Jaw inside it) to open or close it. BillyBrio remembers which ones you closed."
 
   - title: "Painting (GPose only)"
     icon: "Palette"
@@ -119,6 +120,7 @@ guide:
     icon: "Users"
     items:
       - "Spawn nearby players from a searchable list. Copies are linked to the real player, so they wear their current mods live. People who aren't synced also get an MCDF saved so scenes can bring them back later."
+      - "Who's that? Turn on Show names when I hover people (in the Nearby Player list, in Settings, or with /brio names), then point at anyone in GPose to see their name and world. They light up in the Nearby Player list too, and hovering a name in that list marks that person in the world."
       - "Apply Design shows your Glamourer designs in your Glamourer folders (searching shows a flat list)."
       - "Drag any edge or corner of the main window to resize it."
 
@@ -131,6 +133,15 @@ guide:
       - "This guide is always here in the Guide tab of the What's New window."
 
 changelog:
+  - version: "1.0.53"
+    date: "December 15th 2026"
+    tagline: "Tidy faces, known faces"
+    items:
+      - "New: the expression sliders fold away. Click any heading (Emote expression, Saved face sliders, Add-on sliders) to close it, and the add-on sliders are split into Brows, Eyes, Cheeks, Mouth and Jaw. BillyBrio remembers which ones you closed."
+      - "New: names on hover. Turn on Show names when I hover people (in the Nearby Player list, in Settings, or /brio names), then point at anyone in GPose to see their name and world. It only shows names: it doesn't catch clicks, so posing works as normal."
+      - "New: in the Nearby Player list, hovering a name marks that person in the world (Ktisis style), and pointing at someone in the world lights them up in the list."
+      - "Test these: fold and unfold the slider sections (and reopen BillyBrio: they should stay the way you left them). Turn on names and point at a few people in a crowd. Hover names in the Nearby Player list and check the right person gets marked."
+
   - version: "1.0.52"
     date: "December 15th 2026"
     tagline: "Undo, properly"

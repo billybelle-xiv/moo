@@ -9,6 +9,7 @@ public class InterfaceConfiguration
 
     // BillyBrio: hide the game's own windows in GPose (only BillyBrio's stay on screen)
     public bool HideGameWindowsInGPose { get; set; } = false;
+    public bool HoverNames { get; set; } = false; // BillyBrio: in GPose, hovering a player shows their name
     public bool ScrollChangesCameraSpeed { get; set; } = true; // free cam: mouse wheel = movement speed
     public float ScrollCameraSpeedStep { get; set; } = 15f;     // percent per wheel notch
     public bool SteadyCameraSpeed { get; set; } = false;        // free cam moves by time (same speed at any FPS) instead of a step per frame
@@ -54,6 +55,7 @@ public class InterfaceConfiguration
     public bool HideMonsters { get; set; } = true;
     public bool HideCompanions { get; set; } = true;   // minions, mounts, fashion accessories
     public bool HideObjects { get; set; } = true;      // aetherytes, gathering points, other clickable objects
+    public System.Collections.Generic.HashSet<string> ClosedFaceSections { get; set; } = []; // BillyBrio: folded-away expression slider sections
     public System.Collections.Generic.Dictionary<string, string> PaintPicks { get; set; } = []; // BillyBrio Paint: character name -> texture file name you picked
     public bool HideAllOtherEffects { get; set; } = false; // every effect not clearly your actors' is hidden (world effects too)
     public bool MuteHiddenPeople { get; set; } = true;  // Other PCs sound off while people are hidden in GPose

@@ -1246,6 +1246,14 @@ public class SettingsWindow : Window
             }
         }
 
+        bool hoverNames = _configurationService.Configuration.Interface.HoverNames;
+        if(ImGui.Checkbox("Show names when I hover people (GPose)", ref hoverNames))
+        {
+            _configurationService.Configuration.Interface.HoverNames = hoverNames;
+            _configurationService.ApplyChange();
+        }
+        ImBrio.AttachToolTip("In GPose, point at another player and their name (and world) shows next to your mouse.\nHandy in a crowd before spawning a copy of someone. Only shows names: it doesn't catch clicks.\nAlso in the Nearby Player list, and /brio names turns it on and off.");
+
         bool scrollSpeed = _configurationService.Configuration.Interface.ScrollChangesCameraSpeed;
         if(ImGui.Checkbox("Mouse wheel changes free camera speed", ref scrollSpeed))
         {
