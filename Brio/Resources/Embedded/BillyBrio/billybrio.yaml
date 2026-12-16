@@ -133,6 +133,13 @@ guide:
       - "This guide is always here in the Guide tab of the What's New window."
 
 changelog:
+  - version: "1.0.55"
+    date: "December 15th 2026"
+    tagline: "Head to toe, for real"
+    items:
+      - "Fix: the hover brackets still stopped around people's knees or hips. Their height was measured against the wrong ground level. It now uses the same measuring BillyDrop uses for characters, so the brackets go from feet to just over the head."
+      - "Test this: hover a few people of different sizes (and someone sitting) and check the brackets fit them head to toe."
+
   - version: "1.0.54"
     date: "December 15th 2026"
     tagline: "Head to toe"

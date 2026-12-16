@@ -25,6 +25,7 @@ public unsafe class HoverNamesService : IDisposable
     private readonly IGameGui _gameGui;
     private readonly ConfigurationService _config;
 
+    private static readonly System.Collections.Generic.HashSet<nint> s_measured = [];
     private static nint s_listHighlight;
     private static int s_listHighlightFrame = -10;
 
@@ -121,6 +122,8 @@ public unsafe class HoverNamesService : IDisposable
             pos = (Vector3)chara->DrawObject.Object.Position;
             if(TopOfBody(chara, out float top) && top > pos.Y + 0.2f)
                 height = (top - pos.Y) * 1.12f;
+            if(s_measured.Add(player.Address))
+                Brio.Log.Debug($"[Names] Measured {player.Name.TextValue}: {height:0.00} m tall (game size {go->Height:0.00}).");
         }
 
         bool a = _gameGui.WorldToScreen(pos, out feet, out bool inViewA);
@@ -137,8 +140,18 @@ public unsafe class HoverNamesService : IDisposable
         var pose = skel->PartialSkeletons[0].GetHavokPose(0); // the body
         if(pose == null || pose->Skeleton == null)
             return false;
-        global::Brio.Core.Transform root = skel->Transform;
-        var model = global::Brio.Core.NumericsExtensions.ToMatrix(root);
+        // Same placement BillyDrop uses to measure characters: the model's own position,
+        // turn and size (times the character's height scale).
+        var brioBase = (global::Brio.Game.Actor.Interop.BrioCharacterBase*)chara;
+        float scaleFactor = brioBase->ScaleFactor;
+        if(scaleFactor <= 0.01f || float.IsNaN(scaleFactor) || scaleFactor > 10f)
+            scaleFactor = 1f;
+        var model = global::Brio.Core.NumericsExtensions.ToMatrix(new global::Brio.Core.Transform
+        {
+            Position = (Vector3)chara->DrawObject.Object.Position,
+            Rotation = (Quaternion)chara->DrawObject.Object.Rotation,
+            Scale = (Vector3)chara->DrawObject.Object.Scale * scaleFactor,
+        });
         int count = pose->Skeleton->Bones.Length;
         for(int i = 0; i < count; i++)
         {
