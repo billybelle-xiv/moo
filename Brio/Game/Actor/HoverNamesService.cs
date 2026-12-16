@@ -110,11 +110,44 @@ public unsafe class HoverNamesService : IDisposable
     {
         feet = head = default;
         var go = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)player.Address;
-        float height = Math.Clamp(go->Height, 1.0f, 3.5f);
         var pos = player.Position;
+        float height = Math.Clamp(go->Height, 1.0f, 3.5f); // fallback: the game's rough size
+
+        // Better: measure them. The highest bone of their body (their head, as posed right now)
+        // plus a little room for hair and ears.
+        if(go->DrawObject != null)
+        {
+            var chara = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.CharacterBase*)go->DrawObject;
+            pos = (Vector3)chara->DrawObject.Object.Position;
+            if(TopOfBody(chara, out float top) && top > pos.Y + 0.2f)
+                height = (top - pos.Y) * 1.12f;
+        }
+
         bool a = _gameGui.WorldToScreen(pos, out feet, out bool inViewA);
         bool b = _gameGui.WorldToScreen(pos + new Vector3(0, height, 0), out head, out bool inViewB);
         return a && b && (inViewA || inViewB);
+    }
+
+    private static bool TopOfBody(FFXIVClientStructs.FFXIV.Client.Graphics.Scene.CharacterBase* chara, out float top)
+    {
+        top = float.MinValue;
+        var skel = chara->Skeleton;
+        if(skel == null || skel->PartialSkeletonCount < 1 || skel->PartialSkeletons == null)
+            return false;
+        var pose = skel->PartialSkeletons[0].GetHavokPose(0); // the body
+        if(pose == null || pose->Skeleton == null)
+            return false;
+        global::Brio.Core.Transform root = skel->Transform;
+        var model = global::Brio.Core.NumericsExtensions.ToMatrix(root);
+        int count = pose->Skeleton->Bones.Length;
+        for(int i = 0; i < count; i++)
+        {
+            global::Brio.Core.Transform t = pose->AccessBoneModelSpace(i, FFXIVClientStructs.Havok.Animation.Rig.hkaPose.PropagateOrNot.DontPropagate);
+            float y = Vector3.Transform(t.Position, model).Y;
+            if(!float.IsNaN(y) && !float.IsInfinity(y) && y > top)
+                top = y;
+        }
+        return top > float.MinValue;
     }
 
     private IPlayerCharacter? PlayerUnderMouse(Vector2 mouse)
