@@ -133,6 +133,13 @@ guide:
       - "This guide is always here in the Guide tab of the What's New window."
 
 changelog:
+  - version: "1.0.54"
+    date: "December 15th 2026"
+    tagline: "Head to toe"
+    items:
+      - "Fix: the brackets you get when you hover someone (names on hover, and hovering a name in the Nearby Player list) only went up to their waist. They now measure the person as they're posed right now (feet to the top of their head, plus a little room for hair and ears), so tall, short, sitting and crouching characters all fit."
+      - "Test this: hover a few people of different sizes (a Lalafell, a Roegadyn, someone sitting) and check the brackets go from their feet to just over their head."
+
   - version: "1.0.53"
     date: "December 15th 2026"
     tagline: "Tidy faces, known faces"
