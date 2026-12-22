@@ -250,6 +250,22 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
         }
     }
 
+    /// <summary>Selects the object in your scene that uses this address (a map piece or one you spawned).</summary>
+    public bool SelectByAddress(nint address)
+    {
+        foreach(var obj in _spawnedObjects)
+        {
+            if(obj.Address != address)
+                continue;
+            var entity = _worldObjectEntities.Components[obj.EntityIndex];
+            if(entity is null)
+                return false;
+            _entityManager.SetSelectedEntity(entity.Id);
+            return true;
+        }
+        return false;
+    }
+
     /// <summary>Adds a piece of the map to your scene (and selects it), so you can hide, move or resize it.</summary>
     public MapObject? AddMapObject(nint address, string path, bool hide = false, bool select = true)
     {

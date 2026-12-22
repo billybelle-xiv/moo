@@ -45,7 +45,7 @@ guide:
       - "Stick to floor (on by default): grabbed things follow steps, slopes and table tops. Snap to ground drops the selection straight onto the floor under it."
       - "Reset Pose and Reset Position are separate: reset the bones without moving your character, or move them back without losing the pose."
       - "Bone locks are saved with your scenes."
-      - "Pick from the map (spawn menu): every piece of the map near your camera gets a small dot. Hover one to outline it, click to add it to your scene, Shift+click to hide it right away. Once it's in your scene you can hide it (eye button), move, turn or resize it with the gizmo, copy it, and undo. Holding the trash button puts it back how the map had it, and everything goes back when you leave GPose. Hidden and moved map pieces are saved with your scenes (on the same map)."
+      - "Pick from the map (spawn menu): point at anything on the map and it gets outlined (or use the small dots, handy for tiny or tucked-away things). Click to add it to your scene, Shift+click to hide it right away. Once it's in your scene you can hide it (eye button), move, turn or resize it with the gizmo, copy it, and undo. Holding the trash button puts it back how the map had it, and everything goes back when you leave GPose. Hidden and moved map pieces are saved with your scenes (on the same map)."
 
   - title: "Animation"
     icon: "Running"
@@ -135,6 +135,17 @@ guide:
       - "Test builds: to try new things before everyone else, turn on Get plugin testing builds in Dalamud's settings (Experimental tab), then in the plugin installer, open BillyBrio and tick Receive plugin testing versions. Test builds are marked (test build) here."
 
 changelog:
+  - version: "1.0.57"
+    date: "December 22nd 2026"
+    tagline: "Point and pick"
+    testing: true
+    items:
+      - "New: in Pick from the map, just point at something. Whatever piece of the map is under your mouse gets outlined, and clicking adds it to your scene (Shift+click hides it). Things behind a wall don't get picked, and when pieces overlap the smaller one wins, so you get the lamp, not the whole street."
+      - "Pointing at something that's already in your scene (a map piece you picked, or something you spawned) selects it."
+      - "The dots are still there for tiny or tucked-away things, and the new Show dots checkbox turns them off."
+      - "The How far slider in Pick from the map now measures from exactly where your camera is looking from right now (it used Brio's own camera tracking before, which could be off). Move the camera closer to narrow things down."
+      - "Test these: point at a few things of different sizes (a lamp, a table, a wall, a big building). Check the outline matches what you meant. Check you can't pick things behind walls, and that pointing at something already in your scene selects it."
+
   - version: "1.0.56"
     date: "December 21st 2026"
     tagline: "Rearrange the map"

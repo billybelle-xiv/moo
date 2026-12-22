@@ -46,6 +46,7 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
     private bool _picking;
 
     public float Range { get; set; } = 25f;
+    public bool ShowDots { get; set; } = true;
 
     public bool Picking
     {
@@ -188,8 +189,8 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
 
             DrawPanel();
 
-            var cam = _cameraManager.CurrentCamera?.ViewPosition;
-            if(cam is not { } camPos)
+            // Measured from exactly where the picture is drawn from (your current camera view).
+            if(CameraEye() is not { } camPos)
                 return;
 
             var draw = ImGui.GetBackgroundDrawList();
@@ -209,6 +210,8 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
                 if(!_gameGui.WorldToScreen(p.Position, out var screen, out bool inView) || !inView)
                     continue;
 
+                if(!ShowDots)
+                    continue;
                 float r = float.Lerp(6f, 3f, Math.Clamp(dist / Range, 0f, 1f));
                 bool hover = !overWindow && Vector2.Distance(mouse, screen) <= r + 5f;
                 if(hover && dist < hoveredDist)
@@ -222,15 +225,27 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
                 draw.AddNgon(screen, r + 1f, 0xFF000000, 4, 1.5f);
             }
 
+            // No dot under the mouse: whatever piece of the map the mouse is over.
+            if(hovered is null && !overWindow)
+            {
+                var under = PieceUnderMouse(mouse, camPos);
+                if(under is { } u)
+                {
+                    hovered = u;
+                    hoveredDist = Vector3.Distance(camPos, u.Position);
+                }
+            }
+
             if(hovered is { } h)
             {
+                bool inScene = _worldObjects.HasMapObject(h.Address) || _worldObjects.IsSpawnedByBrio(h.Address);
                 SetOutline(h.Address);
                 ImGui.SetNextFrameWantCaptureMouse(true); // the click is ours, not the game's
                 using(Dalamud.Interface.Utility.Raii.ImRaii.Tooltip())
                 {
                     ImGui.TextUnformatted(NiceName(h.Path));
                     ImGui.TextDisabled($"{hoveredDist:0.0}y away");
-                    ImGui.TextDisabled("Click: add it to your scene\nShift+click: hide it");
+                    ImGui.TextDisabled(inScene ? "Already in your scene. Click: select it" : "Click: add it to your scene\nShift+click: hide it");
                 }
 
                 if(ImGui.IsMouseClicked(ImGuiMouseButton.Left))
@@ -238,7 +253,10 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
                     bool hide = ImGui.GetIO().KeyShift;
                     var piece = h;
                     ClearOutline();
-                    _framework.RunOnFrameworkThread(() => _worldObjects.AddMapObject(piece.Address, piece.Path, hide));
+                    if(inScene)
+                        _framework.RunOnFrameworkThread(() => _worldObjects.SelectByAddress(piece.Address));
+                    else
+                        _framework.RunOnFrameworkThread(() => _worldObjects.AddMapObject(piece.Address, piece.Path, hide));
                 }
             }
             else
@@ -257,18 +275,104 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
         }
     }
 
+    /// <summary>Where the game's active camera is looking from right now.</summary>
+    private static Vector3? CameraEye()
+    {
+        var camMgr = FFXIVClientStructs.FFXIV.Client.Game.Control.CameraManager.Instance();
+        if(camMgr == null)
+            return null;
+        var cam = camMgr->GetActiveCamera();
+        if(cam == null)
+            return null;
+        var vp = ImGui.GetMainViewport();
+        var ray = cam->CameraBase.SceneCamera.ScreenPointToRay(vp.Pos + vp.Size / 2);
+        Vector3 eye = ray.Origin;
+        return float.IsNaN(eye.X) ? null : eye;
+    }
+
+    /// <summary>
+    /// The piece of the map under the mouse: the game's own "does this ray hit your box" test
+    /// for each piece, stopped at the first wall the ray hits (so nothing behind a wall gets
+    /// picked). When boxes overlap, the smallest one wins: the lamp, not the whole street.
+    /// </summary>
+    private Piece? PieceUnderMouse(Vector2 mouse, Vector3 camPos)
+    {
+        var camMgr = FFXIVClientStructs.FFXIV.Client.Game.Control.CameraManager.Instance();
+        if(camMgr == null)
+            return null;
+        var cam = camMgr->GetActiveCamera();
+        if(cam == null)
+            return null;
+
+        var ray = cam->CameraBase.SceneCamera.ScreenPointToRay(mouse);
+        Vector3 origin = ray.Origin;
+        Vector3 dir = ray.Direction;
+        if(dir.LengthSquared() < 0.5f)
+            return null;
+
+        float wall = float.MaxValue;
+        if(FFXIVClientStructs.FFXIV.Common.Component.BGCollision.BGCollisionModule.RaycastMaterialFilter(ray.Origin, ray.Direction, out var hit))
+            wall = Vector3.Distance(origin, hit.Point);
+
+        Piece? best = null;
+        float bestSize = float.MaxValue;
+
+        foreach(var p in _pieces)
+        {
+            if(Vector3.Distance(camPos, p.Position) > Range + 15f)
+                continue;
+            var bg = (BrioBgObjectEx*)p.Address;
+            if(bg->ModelResourceHandle == null || bg->ModelResourceHandle->LoadState != 7)
+                continue; // not loaded yet: asking for its box would crash
+            if(bg->Transparency == 255 && !_worldObjects.HasMapObject(p.Address))
+                continue; // invisible
+
+            var draw = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.DrawObject*)p.Address;
+            if(!draw->IsVisible)
+                continue; // hidden by the game or BillyDrop
+
+            var testRay = ray;
+            FFXIVClientStructs.FFXIV.Common.Math.Vector3 entry;
+            if(!draw->HitTestBounds(&testRay, &entry))
+                continue;
+            if(Vector3.Distance(origin, entry) > wall + 0.5f)
+                continue; // behind the wall the mouse is on
+
+            FFXIVClientStructs.FFXIV.Common.Math.AxisAlignedBounds box;
+            draw->ComputeAxisAlignedBounds(&box);
+            Vector3 size = (Vector3)box.Max - (Vector3)box.Min;
+            if(size.X > 150f || size.Y > 150f || size.Z > 150f)
+                continue; // whole chunks of ground and sky
+            float boxSize = Math.Max(size.X, 0.1f) * Math.Max(size.Y, 0.1f) * Math.Max(size.Z, 0.1f);
+            if(boxSize < bestSize)
+            {
+                bestSize = boxSize;
+                best = p;
+            }
+        }
+        return best;
+    }
+
     private void DrawPanel()
     {
         var vp = ImGui.GetMainViewport();
         ImGui.SetNextWindowPos(new Vector2(vp.WorkPos.X + vp.WorkSize.X / 2, vp.WorkPos.Y + 40), ImGuiCond.Appearing, new Vector2(0.5f, 0));
         if(ImGui.Begin("Pick from the map###billybrio_map_pick", ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoFocusOnAppearing))
         {
-            ImGui.TextUnformatted("Click a dot to add that piece of the map to your scene.");
-            ImGui.TextDisabled("Shift+click hides it right away. Everything goes back when you leave GPose.");
+            ImGui.TextUnformatted("Point at anything on the map (or a dot) and click to add it to your scene.");
+            ImGui.TextDisabled("Shift+click hides it right away. Pieces already in your scene get selected.\nEverything goes back when you leave GPose.");
+            bool dots = ShowDots;
+            if(ImGui.Checkbox("Show dots###map_pick_dots", ref dots))
+                ShowDots = dots;
+            if(ImGui.IsItemHovered())
+                ImGui.SetTooltip("A dot on every piece near you. Handy for small or hidden things the mouse can't easily point at.");
+            ImGui.SameLine();
             float range = Range;
             ImGui.SetNextItemWidth(200);
             if(ImGui.SliderFloat("How far###map_pick_range", ref range, 5f, 100f, "%.0f y"))
                 Range = range;
+            if(ImGui.IsItemHovered())
+                ImGui.SetTooltip("Only pieces within this distance of your camera (where you're looking from right now) can be picked.\nMove the camera closer to narrow it down.");
             ImGui.SameLine();
             if(ImGui.Button("Look again###map_pick_rescan"))
                 _lastScan = DateTime.MinValue;
