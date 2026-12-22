@@ -161,6 +161,14 @@ guide:
       - "Test builds: to try new things before everyone else, turn on Get plugin testing builds in Dalamud's settings (Experimental tab), then in the plugin installer, open BillyBrio and tick Receive plugin testing versions. Test builds are marked (test build) here."
 
 changelog:
+  - version: "1.0.62"
+    date: "December 22nd 2026"
+    tagline: "Preview, fixed"
+    testing: true
+    items:
+      - "Fix: BillyBrio's portrait preview showed mostly the sideways picture, with see-through speckles on your character, and the area around it was dimmed instead of black. It was finding the game's windows by comparing two pictures, which ReShade and moving effects (snow, sparkles) throw off. It now reads where the game's windows actually are, so only those spots stay upright and the rest is the preview."
+      - "Test these: Portrait Mode with BillyBrio's previewer and ReShade on. Check the preview is upright and solid (no see-through spots), the area around it is black (with Black picked), and the GPose settings window is upright and clickable. Move the GPose settings window around and open a few other game windows."
+
   - version: "1.0.61"
     date: "December 22nd 2026"
     tagline: "Fill the screen"

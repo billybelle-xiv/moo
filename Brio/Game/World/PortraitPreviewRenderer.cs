@@ -27,12 +27,12 @@ cbuffer Preview : register(b0)
     float4 A; // cos, sin, scale squared, border width
     float4 B; // screen width, screen height, preview center x, preview center y
     float4 C; // background color rgb, 1 = show the sideways picture behind instead
-    float4 D; // 1 = we have the before-windows pictures, difference that counts as a game window
+    float4 D; // 1 = we have the before-windows picture, unused, number of game windows, unused
+    float4 R[32]; // the game's windows on screen (left, top, right, bottom in pixels)
 };
 
 Texture2D Src : register(t0);     // the picture now (scene, game windows, BillyDrop)
 Texture2D Clean : register(t1);   // the scene right before the game drew its windows
-Texture2D WithUi : register(t2);  // the same, right after the game drew its windows
 SamplerState Smp : register(s0);
 
 struct VSOut
@@ -50,12 +50,17 @@ VSOut VSMain(uint id : SV_VertexID)
     return o;
 }
 
-bool GameWindowAt(float2 uv)
+bool GameWindowAt(float2 px)
 {
-    float3 a = Clean.SampleLevel(Smp, uv, 0).rgb;
-    float3 b = WithUi.SampleLevel(Smp, uv, 0).rgb;
-    float3 d = abs(a - b);
-    return max(d.r, max(d.g, d.b)) > D.y;
+    int n = (int)D.z;
+    [loop]
+    for (int k = 0; k < n; k++)
+    {
+        float4 r = R[k];
+        if (px.x >= r.x && px.y >= r.y && px.x < r.z && px.y < r.w)
+            return true;
+    }
+    return false;
 }
 
 float4 PSMain(VSOut i) : SV_Target
@@ -63,7 +68,7 @@ float4 PSMain(VSOut i) : SV_Target
     float2 here = i.pos.xy / B.xy;
 
     // The game's own windows (GPose settings...) stay upright, right where the game put them.
-    if (D.x > 0.5 && GameWindowAt(here))
+    if (GameWindowAt(i.pos.xy))
         return float4(Src.SampleLevel(Smp, here, 0).rgb, 1);
 
     // Where this spot of the screen comes from in the game's (sideways) picture:
@@ -85,10 +90,11 @@ float4 PSMain(VSOut i) : SV_Target
         return float4(C.rgb, 1);
     }
 
-    // Inside the preview: where a game window covers the sideways picture, use the clean scene.
+    // Inside the preview: where a game window covers the sideways picture, use the clean scene
+    // (taken right before the game drew its windows), or plain dark if we don't have it.
     float2 guv = g / B.xy;
-    if (D.x > 0.5 && GameWindowAt(guv))
-        return float4(Clean.SampleLevel(Smp, guv, 0).rgb, 1);
+    if (GameWindowAt(g))
+        return D.x > 0.5 ? float4(Clean.SampleLevel(Smp, guv, 0).rgb, 1) : float4(C.rgb, 1);
     return float4(Src.SampleLevel(Smp, guv, 0).rgb, 1);
 }
 ";
@@ -97,6 +103,40 @@ float4 PSMain(VSOut i) : SV_Target
     private struct Values
     {
         public Vector4 A, B, C, D;
+        public fixed float R[32 * 4];
+    }
+
+    private readonly Vector4[] _windows = new Vector4[32];
+    private int _windowCount;
+
+    /// <summary>Where the game's own windows are right now (read from the game, not guessed from pixels).</summary>
+    private void ReadGameWindows()
+    {
+        _windowCount = 0;
+        var manager = FFXIVClientStructs.FFXIV.Client.UI.RaptureAtkUnitManager.Instance();
+        if(manager == null)
+            return;
+        var screen = ImGui.GetIO().DisplaySize;
+        float screenArea = Math.Max(1f, screen.X * screen.Y);
+        var list = manager->AtkUnitManager.AllLoadedUnitsList;
+        int count = Math.Min((int)list.Count, 256);
+        for(int i = 0; i < count && _windowCount < _windows.Length; i++)
+        {
+            var addon = list.Entries[i].Value;
+            if(addon == null || !addon->IsVisible || addon->RootNode == null)
+                continue;
+            var name = addon->NameString;
+            // Full-screen layers (GPose photo frames and the like) belong to the picture, not windows.
+            if(name.Contains("Stamp", StringComparison.OrdinalIgnoreCase) || name.Contains("Image", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("Frame", StringComparison.OrdinalIgnoreCase) || name.Contains("Filter", StringComparison.OrdinalIgnoreCase))
+                continue;
+            float scale = addon->Scale <= 0 ? 1f : addon->Scale;
+            float x = addon->X, y = addon->Y;
+            float w = addon->RootNode->Width * scale, h = addon->RootNode->Height * scale;
+            if(w < 2 || h < 2 || w * h > screenArea * 0.4f)
+                continue;
+            _windows[_windowCount++] = new Vector4(x, y, x + w, y + h);
+        }
     }
 
     // ---------- Keeping the game's windows upright ----------
@@ -125,7 +165,7 @@ float4 PSMain(VSOut i) : SV_Target
         if(_clean != null && _snapW == rt.Width && _snapH == rt.Height && _snapFormat == (int)rt.Format)
             return true;
         ReleaseSnaps();
-        if(!MakeTex(rt, out _clean, out _cleanSrv) || !MakeTex(rt, out _withUi, out _withUiSrv))
+        if(!MakeTex(rt, out _clean, out _cleanSrv))
         {
             ReleaseSnaps();
             return false;
@@ -218,18 +258,6 @@ float4 PSMain(VSOut i) : SV_Target
         try
         {
             LastScreenPicture = (nint)res;
-            if(!_haveClean || res == null)
-                return;
-            D3D11_TEXTURE2D_DESC desc;
-            ((ID3D11Texture2D*)res)->GetDesc(&desc);
-            if(!EnsureSnap(desc) || _snapW != desc.Width || _snapH != desc.Height)
-            {
-                _haveClean = false;
-                return;
-            }
-            _context->OMSetRenderTargets(0, null, null);
-            _context->CopyResource((ID3D11Resource*)_withUi, res);
-            _context->OMSetRenderTargets(1, &rtv, null);
         }
         finally
         {
@@ -270,6 +298,8 @@ float4 PSMain(VSOut i) : SV_Target
                 Brio.Log.Warning("[PortraitPreview] Couldn't find when the game draws its windows, so they're hidden while the preview is on.");
                 SetFallback(true);
             }
+
+            ReadGameWindows();
 
             var dlist = ImGui.GetBackgroundDrawList();
             delegate* unmanaged<nint, nint, void> cbk = &GrabWithWindowsCallback;
@@ -579,6 +609,14 @@ float4 PSMain(VSOut i) : SV_Target
             var values = MakeValues(desc.Width, desc.Height);
             bool windows = _haveClean && _clean != null && _snapW == desc.Width && _snapH == desc.Height;
             values.D.X = windows ? 1f : 0f;
+            values.D.Z = _windowCount;
+            for(int k = 0; k < _windowCount; k++)
+            {
+                values.R[k * 4 + 0] = _windows[k].X;
+                values.R[k * 4 + 1] = _windows[k].Y;
+                values.R[k * 4 + 2] = _windows[k].Z;
+                values.R[k * 4 + 3] = _windows[k].W;
+            }
             D3D11_MAPPED_SUBRESOURCE mapped;
             if(_context->Map((ID3D11Resource*)_cb, 0, D3D11_MAP.D3D11_MAP_WRITE_DISCARD, 0, &mapped).SUCCEEDED)
             {
@@ -601,7 +639,7 @@ float4 PSMain(VSOut i) : SV_Target
             var srvs = stackalloc ID3D11ShaderResourceView*[3];
             srvs[0] = _copySrv;
             srvs[1] = windows ? _cleanSrv : _copySrv;
-            srvs[2] = windows ? _withUiSrv : _copySrv;
+            srvs[2] = _copySrv;
             _context->PSSetShaderResources(0, 3, srvs);
             var smp = _sampler;
             _context->PSSetSamplers(0, 1, &smp);
