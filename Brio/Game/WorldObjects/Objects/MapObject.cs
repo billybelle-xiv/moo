@@ -80,7 +80,11 @@ public unsafe class MapObject : WorldObject
             if(!IsValid)
                 return;
             if(_isBg)
+            {
                 BgObject->Transparency = value ? _mapTransparency == 255 ? (byte)0 : _mapTransparency : (byte)255;
+                if(value && _hideHard)
+                    ((SceneDrawObject*)_draw)->IsVisible = _mapVisible;
+            }
             else
                 ((SceneDrawObject*)_draw)->IsVisible = value && _mapVisible;
         }
@@ -157,8 +161,42 @@ public unsafe class MapObject : WorldObject
     /// </summary>
     public void Keep()
     {
-        if(!IsValid || _isBg)
+        if(!IsValid)
             return;
+
+        if(_isBg)
+        {
+            // Some pieces (event decorations in animated groups) get put back by the game every
+            // frame: keep re-applying what you set.
+            var bg = BgObject;
+            bool fought = false;
+            if(_hidden && bg->Transparency != 255)
+            {
+                bg->Transparency = 255;
+                fought = true;
+                _hideHard = true; // fading it out doesn't stick: switch it off completely too
+            }
+            if(_hidden && _hideHard && ((SceneDrawObject*)_draw)->IsVisible)
+                ((SceneDrawObject*)_draw)->IsVisible = false;
+            if(_moved)
+            {
+                var o = Obj;
+                if(Vector3.DistanceSquared(o->Position, Transform.Position) > 1e-6f
+                    || Vector3.DistanceSquared(o->Scale, Transform.Scale) > 1e-6f
+                    || MathF.Abs(Quaternion.Dot(o->Rotation, Transform.Rotation)) < 0.99999f)
+                {
+                    Apply(Transform);
+                    fought = true;
+                }
+            }
+            if(fought && !_loggedFight)
+            {
+                _loggedFight = true;
+                Brio.Log.Information($"[Map objects] The game keeps putting {FriendlyName} ({Path}) back, so BillyBrio re-applies your changes every frame.");
+            }
+            return;
+        }
+
         if(_moved)
         {
             Obj->Position = Transform.Position;
@@ -168,6 +206,9 @@ public unsafe class MapObject : WorldObject
         if(_hidden && ((SceneDrawObject*)_draw)->IsVisible)
             ((SceneDrawObject*)_draw)->IsVisible = false;
     }
+
+    private bool _loggedFight;
+    private bool _hideHard;
 
     public void SetOutline(bool on)
     {
@@ -188,7 +229,12 @@ public unsafe class MapObject : WorldObject
             _moved = false;
             SetOutline(false);
             if(_isBg)
+            {
                 BgObject->Transparency = _mapTransparency;
+                if(_hideHard)
+                    ((SceneDrawObject*)_draw)->IsVisible = _mapVisible;
+                _hideHard = false;
+            }
             else
                 ((SceneDrawObject*)_draw)->IsVisible = _mapVisible;
 

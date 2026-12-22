@@ -162,6 +162,14 @@ guide:
       - "Test builds: to try new things before everyone else, turn on Get plugin testing builds in Dalamud's settings (Experimental tab), then in the plugin installer, open BillyBrio and tick Receive plugin testing versions. Test builds are marked (test build) here."
 
 changelog:
+  - version: "1.0.65"
+    date: "December 22nd 2026"
+    tagline: "Make it stick"
+    testing: true
+    items:
+      - "Fix: some map pieces (like event decorations in animated groups, such as the Starlight tree) get put back by the game constantly, so hiding or moving them didn't stick. BillyBrio now keeps re-applying your changes, and switches a piece off completely when fading it out doesn't stick. It notes in the log when the game is fighting it."
+      - "Test this: add the Starlight tree, hide it with the eye button, show it again, then move and turn it with the gizmo. Leave GPose and check it's back to normal."
+
   - version: "1.0.64"
     date: "December 22nd 2026"
     tagline: "No more black blocks"
