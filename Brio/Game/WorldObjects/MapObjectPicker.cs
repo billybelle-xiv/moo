@@ -275,6 +275,11 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
 
     private void OnDraw()
     {
+        if(_whatsThisPending)
+        {
+            try { RunWhatsThis(); }
+            catch(Exception ex) { _whatsThisPending = false; Brio.Log.Warning(ex, "[Map objects] What's this failed."); }
+        }
         if(!_picking)
             return;
         try
@@ -472,6 +477,124 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
             }
         }
         return best;
+    }
+
+    // ---------- /brio whatsthis: what's under the mouse, everything (for tracking down things we can't pick) ----------
+
+    private bool _whatsThisPending;
+
+    /// <summary>On the next frame, lists everything under the mouse (map, event objects, NPCs...) to chat and the log.</summary>
+    public void WhatsThis() => _whatsThisPending = true;
+
+    private void RunWhatsThis()
+    {
+        _whatsThisPending = false;
+        var lines = new List<(float Dist, string Text)>();
+        var camMgr = FFXIVClientStructs.FFXIV.Client.Game.Control.CameraManager.Instance();
+        var cam = camMgr == null ? null : camMgr->GetActiveCamera();
+        if(cam == null)
+        {
+            Print("[BillyBrio] What's this: no camera.");
+            return;
+        }
+        var ray = cam->CameraBase.SceneCamera.ScreenPointToRay(ImGui.GetMousePos());
+        Vector3 origin = ray.Origin, dir = Vector3.Normalize(ray.Direction);
+
+        float wall = -1;
+        if(FFXIVClientStructs.FFXIV.Common.Component.BGCollision.BGCollisionModule.RaycastMaterialFilter(ray.Origin, ray.Direction, out var hit))
+            wall = Vector3.Distance(origin, hit.Point);
+
+        // How far a point is from the mouse's line, and how far along it.
+        (float off, float along) Near(Vector3 p)
+        {
+            float t = Vector3.Dot(p - origin, dir);
+            return (Vector3.Distance(p, origin + dir * Math.Max(t, 0)), t);
+        }
+
+        bool BoxHit(nint addr, out float d)
+        {
+            d = -1;
+            var o = (SceneObject*)addr;
+            var type = o->GetObjectType();
+            if(type == GameObjectType.BgObject)
+            {
+                var bg = (BrioBgObjectEx*)addr;
+                if(bg->ModelResourceHandle == null || bg->ModelResourceHandle->LoadState != 7)
+                    return false;
+            }
+            else if(type != GameObjectType.CharacterBase)
+                return false;
+            var r = ray;
+            FFXIVClientStructs.FFXIV.Common.Math.Vector3 entry;
+            if(!((FFXIVClientStructs.FFXIV.Client.Graphics.Scene.DrawObject*)addr)->HitTestBounds(&r, &entry))
+                return false;
+            d = Vector3.Distance(origin, entry);
+            return true;
+        }
+
+        // 1) Everything in the map's tree, any type
+        var world = SceneWorld.Instance();
+        if(world != null)
+        {
+            var stack = new Stack<nint>();
+            var root = (SceneObject*)world;
+            var sib = root->NextSiblingObject;
+            int guard = 0;
+            while(sib != null && sib != root && guard++ < 200000) { stack.Push((nint)sib); sib = sib->NextSiblingObject; }
+            PushChildren(root, stack);
+            while(stack.Count > 0 && guard++ < 300000)
+            {
+                var o = (SceneObject*)stack.Pop();
+                if(o == null) continue;
+                PushChildren(o, stack);
+                var type = o->GetObjectType();
+                Vector3 pos = o->Position;
+                var (off, along) = Near(pos);
+                bool boxHit = BoxHit((nint)o, out float bd);
+                if(!boxHit && (off > 4f || along < 0 || along > 150f))
+                    continue;
+                string what = type.ToString();
+                if(type == GameObjectType.BgObject && ((BrioBgObjectEx*)o)->ModelResourceHandle != null)
+                    what += " " + ((BrioBgObjectEx*)o)->ModelResourceHandle->FileName.ToString();
+                string seen = _onMap.Contains((nint)o) ? "picker sees it" : "picker DOESN'T see it";
+                lines.Add((boxHit ? bd : along, $"map tree: {what} | {(boxHit ? $"mouse hits its box at {bd:0.0}" : $"{off:0.0} from mouse line, {along:0.0} away")} | {seen}"));
+            }
+        }
+
+        // 2) Everything in the object list (players, NPCs, event objects...)
+        foreach(var obj in _objectTable)
+        {
+            if(obj is null || obj.Address == 0) continue;
+            var go = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)obj.Address;
+            var draw = (SceneObject*)go->DrawObject;
+            Vector3 pos = draw != null ? (Vector3)draw->Position : (Vector3)go->Position;
+            var (off, along) = Near(pos);
+            float bd = 0;
+            bool boxHit = draw != null && BoxHit((nint)draw, out bd);
+            if(!boxHit && (off > 6f || along < 0 || along > 150f))
+                continue;
+            string dtype = draw == null ? "no model" : draw->GetObjectType().ToString();
+            string seen = draw != null && _onMap.Contains((nint)draw) ? "picker sees it" : "picker DOESN'T see it";
+            lines.Add((boxHit ? bd : along, $"object list: {go->ObjectKind} \"{obj.Name.TextValue}\" id {go->BaseId} | model: {dtype} | {(boxHit ? $"mouse hits its box at {bd:0.0}" : $"{off:0.0} from mouse line, {along:0.0} away")} | {seen}"));
+        }
+
+        lines.Sort((a, b) => a.Dist.CompareTo(b.Dist));
+        Print($"[BillyBrio] What's this: {lines.Count} things near your mouse{(wall >= 0 ? $" (the first wall is {wall:0.0} away)" : "")}. Closest first:");
+        int n = 0;
+        foreach(var l in lines)
+        {
+            Brio.Log.Information($"[Map objects] {l.Text}");
+            if(n++ < 12)
+                Print("  " + l.Text);
+        }
+        if(lines.Count > 12)
+            Print($"  ...and {lines.Count - 12} more in the log.");
+    }
+
+    private static void Print(string text)
+    {
+        Brio.Log.Information(text);
+        global::Brio.Game.Chat.CommandHandlerService.PrintToChat?.Invoke(text);
     }
 
     private void DrawPanel()

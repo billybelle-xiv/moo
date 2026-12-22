@@ -153,6 +153,27 @@ public class MainWindow : Window, IDisposable
                     global::Brio.Game.World.FlatBackgroundRenderer.DrawPngFolderControls();
             }
 
+            // BillyBrio: post frame (Aethergram and friends). Click = on/off, right-click = shape and options.
+            if(global::Brio.Game.World.AethergramFrame.Instance is { } frame)
+            {
+                ImGui.SameLine();
+                using(ImRaii.PushColor(ImGuiCol.Text, new System.Numerics.Vector4(1f, 0.55f, 0.8f, 1f), frame.IsOn))
+                using(ImRaii.Disabled(_gPoseService.IsGPosing == false))
+                    if(ImBrio.FontIconButton("billybrio_post_frame", FontAwesomeIcon.CropAlt,
+                        frame.IsOn ? "Post frame: on\nClick to hide it. Right-click: shape (square, portrait, story...), size and cropping."
+                                   : "Post frame\nShows the shape your Aethergram (or any) post will be, and dims the rest,\nso you can pose for the crop. Right-click: shape, size and cropping."))
+                    {
+                        frame.Toggle();
+                    }
+                if(ImGui.IsItemClicked(ImGuiMouseButton.Right))
+                    ImGui.OpenPopup("billybrio_frame_popup");
+                using(var framePopup = ImRaii.Popup("billybrio_frame_popup"))
+                {
+                    if(framePopup.Success)
+                        frame.DrawControls();
+                }
+            }
+
             // BillyDrop: a color square showing the backdrop color. Click = on/off,
             // right-click = quick color and options.
             ImGui.SameLine();

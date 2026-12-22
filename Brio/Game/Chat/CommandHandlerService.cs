@@ -14,6 +14,9 @@ public class CommandHandlerService : IDisposable
 
     private readonly ICommandManager _commandManager;
     private readonly IChatGui _chatGui;
+
+    /// <summary>BillyBrio: lets other parts of the plugin print a line to chat.</summary>
+    public static System.Action<string>? PrintToChat { get; private set; }
     private readonly UIManager _uiManager;
     private readonly Mediator _mediator;
 
@@ -21,6 +24,7 @@ public class CommandHandlerService : IDisposable
     {
         _commandManager = commandManager;
         _chatGui = chatGui;
+        PrintToChat = text => _chatGui.Print(text);
         _uiManager = uiManager;
         _mediator = mediator;
 
@@ -82,6 +86,10 @@ public class CommandHandlerService : IDisposable
                     int n = hide.LogLeftovers();
                     _chatGui.Print($"[BillyBrio] Wrote {n} visible leftover model(s)/effect(s) to the log (/xllog).");
                 }
+                break;
+
+            case "whatsthis":
+                global::Brio.Game.WorldObjects.MapObjectPicker.Instance?.WhatsThis();
                 break;
 
             case "names":

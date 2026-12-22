@@ -188,6 +188,37 @@ public static class CameraEditor
     }
 
     // Switch this camera between a Brio (orbit) camera and a free camera.
+    /// <summary>BillyBrio: the camera lock (click cycles Unlocked / Soft / Hard, right-click picks one).</summary>
+    private static void DrawLockButton(BrioCameraCapability capability)
+    {
+        var cam = capability.CameraEntity;
+        var lockIcon = cam.IsLocked ? FontAwesomeIcon.Lock : FontAwesomeIcon.Unlock;
+        using(ImRaii.PushColor(ImGuiCol.Text, new Vector4(1f, 0.55f, 0.55f, 1f), cam.HardLocked))
+        {
+            if(ImBrio.ToggelFontIconButton("camera_editor_lock", lockIcon, new Vector2(25, 0), cam.IsLocked, tooltip: cam.LockTooltip + "\nRight-click to pick a lock."))
+                cam.CycleLock();
+        }
+        using(var popup = ImRaii.ContextPopupItem("camera_editor_lock_popup"))
+        {
+            if(popup.Success)
+            {
+                if(ImGui.MenuItem("Unlocked###camera_editor_unlock", "", !cam.IsLocked))
+                {
+                    cam.IsLocked = false; cam.HardLocked = false;
+                }
+                if(ImGui.MenuItem("Soft lock (can't move)###camera_editor_softlock", "", cam.IsLocked && !cam.HardLocked))
+                {
+                    cam.IsLocked = true; cam.HardLocked = false;
+                }
+                if(ImGui.MenuItem("Hard lock (no changes at all)###camera_editor_hardlock", "", cam.HardLocked))
+                {
+                    cam.IsLocked = true; cam.HardLocked = true;
+                }
+            }
+        }
+        ImBrio.VerticalSeparator(24);
+    }
+
     private static void DrawCameraModeSwitch(BrioCameraCapability capability)
     {
         var manager = global::Brio.Game.Camera.VirtualCameraManager.Instance;
@@ -229,6 +260,8 @@ public static class CameraEditor
         {
             if(capability.CameraEntity.HardLocked)
                 ImGui.TextColored(new Vector4(1f, 0.55f, 0.55f, 1f), "Hard locked: unlock this camera to change it.");
+            DrawLockButton(capability); // outside the greyed-out part, so you can always unlock
+            ImGui.SameLine();
             using(ImRaii.Disabled(!capability.IsAllowed || capability.CameraEntity.HardLocked))
             {
                 var width = -ImGui.CalcTextSize("XxxxxX").X;
@@ -443,6 +476,8 @@ public static class CameraEditor
         {
             if(capability.CameraEntity.HardLocked)
                 ImGui.TextColored(new Vector4(1f, 0.55f, 0.55f, 1f), "Hard locked: unlock this camera to change it.");
+            DrawLockButton(capability); // outside the greyed-out part, so you can always unlock
+            ImGui.SameLine();
             using(ImRaii.Disabled(!capability.IsAllowed || capability.CameraEntity.HardLocked))
             {
                 if(camera is not null)

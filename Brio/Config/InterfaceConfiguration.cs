@@ -9,6 +9,16 @@ public class InterfaceConfiguration
 
     // BillyBrio: hide the game's own windows in GPose (only BillyBrio's stay on screen)
     public bool HideGameWindowsInGPose { get; set; } = false;
+    // BillyBrio: post frame (Aethergram etc.)
+    public int FrameShape { get; set; } = 0;
+    public int FrameLastShape { get; set; } = 2;
+    public float FrameSize { get; set; } = 0.92f;
+    public float FrameOffsetX { get; set; } = 0f;
+    public float FrameOffsetY { get; set; } = 0f;
+    public float FrameDim { get; set; } = 0.55f;
+    public bool FrameGrid { get; set; } = true;
+    public bool FrameCropShots { get; set; } = true;
+    public bool FramePreviewerOnAtShot { get; set; } = false;
     public bool HoverNames { get; set; } = false; // BillyBrio: in GPose, hovering a player shows their name
     public bool ScrollChangesCameraSpeed { get; set; } = true; // free cam: mouse wheel = movement speed
     public float ScrollCameraSpeedStep { get; set; } = 15f;     // percent per wheel notch

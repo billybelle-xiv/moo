@@ -1280,6 +1280,9 @@ float4 PSMain(VSOut i) : SV_Target
         }
         // BillyBrio camera filter: drawn after BillyDrop (and after the screenshot reads the picture).
         CameraFilterRenderer.Instance?.Queue();
+        // BillyBrio's own portrait previewer (no ReShade needed), then the post frame on top.
+        PortraitPreviewRenderer.Instance?.Queue();
+        AethergramFrame.Instance?.DrawOverlay();
     }
 
     // ---------- What BillyDrop costs per frame (shown in its settings) ----------
@@ -3257,6 +3260,8 @@ float4 PSMain(VSOut i) : SV_Target
             var path = System.IO.Path.Combine(folder, $"BillyBrio_{(s_normalShot ? "Screenshot" : "Transparent")}_{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.png");
             // The camera filter is drawn after the shot is taken: put it on normal screenshots here.
             CameraFilter.Values? filter = s_normalShot && CameraFilter.IsActive ? CameraFilter.Snapshot(w, h) : null;
+            // Post frame: cut the shot to the frame you posed in.
+            bool framed = AethergramFrame.TryGetCrop(s_normalShot, out var frameMin, out var frameMax, out float frameTurn);
             CaptureStatus = "Saving...";
             s_saving = true;
             System.Threading.Tasks.Task.Run(() =>
@@ -3266,7 +3271,21 @@ float4 PSMain(VSOut i) : SV_Target
                     System.IO.Directory.CreateDirectory(folder);
                     if(filter is { } f)
                         CameraFilter.GradeImage(pixels, w, h, f);
-                    bool crop = !s_normalShot && (global::Brio.Config.ConfigurationService.Instance?.Configuration.Interface.TransparentAutoCrop ?? false);
+                    if(framed && frameTurn != 0)
+                    {
+                        // Portrait Mode: the game drew it sideways. Turn it upright first.
+                        pixels = TurnUpright(pixels, w, h, frameTurn, out int tw, out int th);
+                        w = tw;
+                        h = th;
+                    }
+                    if(framed && CropToFrame(pixels, w, h, frameMin, frameMax, out var framedPixels, out int fw, out int fh))
+                    {
+                        Brio.Log.Info($"[FlatBG] Cropped to the post frame: {w}x{h} -> {fw}x{fh}.");
+                        pixels = framedPixels;
+                        w = fw;
+                        h = fh;
+                    }
+                    bool crop = !framed && !s_normalShot && (global::Brio.Config.ConfigurationService.Instance?.Configuration.Interface.TransparentAutoCrop ?? false);
                     if(crop && TryAutoCrop(pixels, w, h, out var cropped, out int cw, out int ch))
                     {
                         Brio.Log.Info($"[FlatBG] Trimmed the empty space: {w}x{h} -> {cw}x{ch}.");
@@ -3293,6 +3312,49 @@ float4 PSMain(VSOut i) : SV_Target
             ReleaseCaptureTextures();
             FinishCapture($"Couldn't take the transparent screenshot: {ex.Message}", false);
         }
+    }
+
+    /// <summary>Turns a sideways (Portrait Mode) shot upright: the same turn as the Vertical Previewer shader.</summary>
+    private static byte[] TurnUpright(byte[] src, int width, int height, float angle, out int outWidth, out int outHeight)
+    {
+        float c = MathF.Round(MathF.Cos(angle));
+        float sn = MathF.Round(MathF.Sin(angle));
+        bool swap = MathF.Abs(sn) > 0.5f;
+        outWidth = swap ? height : width;
+        outHeight = swap ? width : height;
+        int ow = outWidth, oh = outHeight;
+        var dst = new byte[ow * oh * 4];
+        float halfW = width / 2f, halfH = height / 2f, halfOutW = ow / 2f, halfOutH = oh / 2f;
+        System.Threading.Tasks.Parallel.For(0, oh, oy =>
+        {
+            float v = oy + 0.5f - halfOutH;
+            for(int ox = 0; ox < ow; ox++)
+            {
+                float u = ox + 0.5f - halfOutW;
+                int sx = Math.Clamp((int)MathF.Floor(halfW + u * c + v * sn), 0, width - 1);
+                int sy = Math.Clamp((int)MathF.Floor(halfH - u * sn + v * c), 0, height - 1);
+                Buffer.BlockCopy(src, (sy * width + sx) * 4, dst, (oy * ow + ox) * 4, 4);
+            }
+        });
+        return dst;
+    }
+
+    /// <summary>Cuts a shot down to the post frame (given as parts of the screen, 0..1).</summary>
+    private static bool CropToFrame(byte[] rgba, int w, int h, Vector2 min01, Vector2 max01, out byte[] cropped, out int cw, out int ch)
+    {
+        cropped = rgba; cw = w; ch = h;
+        int x0 = Math.Clamp((int)MathF.Round(min01.X * w), 0, w - 1);
+        int y0 = Math.Clamp((int)MathF.Round(min01.Y * h), 0, h - 1);
+        int x1 = Math.Clamp((int)MathF.Round(max01.X * w), x0 + 1, w);
+        int y1 = Math.Clamp((int)MathF.Round(max01.Y * h), y0 + 1, h);
+        int nw = x1 - x0, nh = y1 - y0;
+        if(nw < 16 || nh < 16 || (nw == w && nh == h))
+            return false;
+        var outPixels = new byte[nw * nh * 4];
+        for(int y = 0; y < nh; y++)
+            Buffer.BlockCopy(rgba, ((y0 + y) * w + x0) * 4, outPixels, y * nw * 4, nw * 4);
+        cropped = outPixels; cw = nw; ch = nh;
+        return true;
     }
 
     /// <summary>

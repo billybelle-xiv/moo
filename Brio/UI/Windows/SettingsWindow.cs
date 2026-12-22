@@ -637,6 +637,18 @@ public class SettingsWindow : Window
             if(ImGui.IsItemHovered())
                 ImGui.SetTooltip("While Portrait Mode is on, lines the skeleton and gizmo up with\nthe 'Vertical Previewer and Composition' ReShade shader.\nSet the values below to match the shader's own settings.");
 
+            // BillyBrio: our own previewer (no ReShade needed)
+            bool builtInPreview = posingConfig.BuiltInVerticalPreview;
+            if(ImGui.Checkbox("Use BillyBrio's own previewer (no ReShade needed)", ref builtInPreview))
+            {
+                posingConfig.BuiltInVerticalPreview = builtInPreview;
+                if(builtInPreview)
+                    posingConfig.VerticalPreviewCompat = verticalPreviewCompat = true;
+                _configurationService.ApplyChange();
+            }
+            if(ImGui.IsItemHovered())
+                ImGui.SetTooltip("In Portrait Mode, BillyBrio shows the sideways picture upright itself, the same way the\nReShade shader does (turn the shader off). The settings below set its angle, size and position.\nIt's never in your screenshots, so they always come out full size, no toggling needed.");
+
             if(verticalPreviewCompat)
             {
                 using(ImRaii.PushIndent())

@@ -45,7 +45,27 @@ guide:
       - "Stick to floor (on by default): grabbed things follow steps, slopes and table tops. Snap to ground drops the selection straight onto the floor under it."
       - "Reset Pose and Reset Position are separate: reset the bones without moving your character, or move them back without losing the pose."
       - "Bone locks are saved with your scenes."
-      - "Pick from the map (spawn menu): point at anything on the map and it gets outlined (or use the small dots, handy for tiny or tucked-away things). Click to add it to your scene, Shift+click to hide it right away. Once it's in your scene you can hide it (eye button), move, turn or resize it with the gizmo, copy it, and undo. Holding the trash button puts it back how the map had it, and everything goes back when you leave GPose. Hidden and moved map pieces are saved with your scenes (on the same map)."
+
+  - title: "Portrait shots and post frames"
+    icon: "CropAlt"
+    items:
+      - "Post frame: the crop button next to the screenshot button. It shows the shape your post will be and dims everything outside it, so you can pose, light and frame for the crop. Click to show or hide it, right-click for the options."
+      - "Shapes: Square (1:1), Portrait (3:4, the shape of Aethergram's grid and Explore tiles), Landscape (1.91:1), Story / Reel (9:16, with shaded strips where the app's name, buttons and caption usually sit), Full portrait (your screen turned upright, nothing drawn over it) and Profile picture (the round crop)."
+      - "In the menu: size, moving it left/right and up/down, how dark the outside is, a thirds grid, and Crop BillyBrio screenshots to the frame (on by default), so shots come out already cut and ready to post. It shows the size the shot will be saved at."
+      - "Portrait Mode turns the camera on its side, so the game draws your tall shot using the screen's full width as its height: much crisper. On a 2560x1440 screen, a story or full portrait shot is 1440x2560 instead of 810x1440, and a 3:4 post is 1440x1920 instead of 1080x1440 (bigger again with Custom Resolution)."
+      - "BillyBrio's own previewer (no ReShade needed): tick Use BillyBrio's own previewer (in the frame's menu, or Settings > Overlay) and turn ReShade's Vertical Previewer off. In Portrait Mode the picture is shown upright in the middle of the screen, the post frame and posing tools line up with it, and it's never in your screenshots, so they always come out upright and full size."
+      - "Angle, size and position of the preview are in Settings > Overlay > ReShade Vertical Previewer (they work for both previewers)."
+      - "Still using ReShade's Vertical Previewer? Normal screenshots include ReShade, so turn the shader off right after you click the screenshot button for the full size shot (or tick I leave the Vertical Previewer on for the shot in the frame's menu). Transparent shots are always full size."
+
+  - title: "Picking from the map"
+    icon: "Mountain"
+    items:
+      - "Pick from the map (spawn menu): point at anything on the map (a wall, a lamp, a venue's table, a seasonal event's decorations) and it gets a yellow outline. A quick click adds it to your scene, Shift+click hides it right away. Dragging still turns the camera."
+      - "Things behind a wall can't be picked, and when pieces overlap, the smaller one wins (the lamp, not the whole street). Pointing at something already in your scene selects it."
+      - "Show dots puts a small dot on every piece near you, handy for tiny or tucked-away things. How far only counts pieces that close to your camera, so fly the camera over to narrow things down."
+      - "Once it's in your scene it works like anything you spawned: hide it (eye button), move, turn or resize it with the gizmo, copy it, rename it, undo. Holding the trash button puts it back exactly how the map had it."
+      - "Everything you changed goes back to normal when you leave GPose. Hidden and moved pieces are saved with your scenes and come back when you load the scene on the same map."
+      - "Can't pick something? Point at it and type /brio whatsthis: it lists everything under your mouse in chat and says whether Pick from the map can see it."
 
   - title: "Animation"
     icon: "Running"
@@ -92,7 +112,8 @@ guide:
       - "Color schemes (select Lights in the list) recolor every light by its role in one click, or build a scheme from any color with the color wheel (complementary, triad...)."
       - "Camera filter (select Lights in the list): warm/cool, tint, exposure, contrast, saturation, split toning, glow, vignette and film looks like Bleach bypass or Moody teal. Live in GPose and in normal screenshots."
       - "Film looks (select Lights in the list): Haze for depth (not with BillyDrop on, both use the game's fog) and Day-for-night for a moonlit look from a daytime scene."
-      - "Effects, follow and aim are saved with your scenes."
+      - "Effects, follow and aim are saved with your scenes, and so are each light's Flat X/Y angles, falloff mode and shadow / reflection toggles."
+      - "Undo and redo on a light cover everything: moving it, and its settings (color, brightness, range, angles, shapes, gels...). Each finished change is one step."
   - title: "Cameras and looking"
     icon: "Camera"
     items:
@@ -103,8 +124,9 @@ guide:
       - "In a free cam, the mouse wheel speeds you up or slows you down (adjustable in Settings)."
       - "Lost someone? Camera Editor > Target Entity: pick an actor and the camera points straight at them."
       - "Camera locks: the lock button next to a camera cycles Unlocked, Soft lock (the camera can't move) and Hard lock (red: no moving, the camera's settings are greyed out and the game's own GPose settings windows can't be changed). The camera's right-click menu has all three."
+      - "The lock is also the first button in the camera window's toolbar (right-click it to pick a lock)."
       - "Stuck with a lock? /brio unlock takes every lock off every camera."
-      - "The posing gizmo lines up properly in the ReShade Vertical Previewer (portrait shots)."
+      - "Portrait Mode (tall shots): see Portrait shots and post frames below. The posing tools line up with BillyBrio's own previewer or ReShade's Vertical Previewer."
 
   - title: "Scenes, projects and saving"
     icon: "FolderOpen"
@@ -135,6 +157,26 @@ guide:
       - "Test builds: to try new things before everyone else, turn on Get plugin testing builds in Dalamud's settings (Experimental tab), then in the plugin installer, open BillyBrio and tick Receive plugin testing versions. Test builds are marked (test build) here."
 
 changelog:
+  - version: "1.0.60"
+    date: "December 22nd 2026"
+    tagline: "Ready for the feed (no ReShade needed)"
+    testing: true
+    items:
+      - "New: /brio whatsthis. Point your mouse at something and type it: BillyBrio lists everything under your mouse (pieces of the map of every kind, event objects, NPCs...) in chat, closest first, and says whether Pick from the map can see each one. It's for tracking down things that can't be picked yet."
+      - "New: post frame, for Aethergram (the photo app in the Aetherphone plugin) or anywhere else. The new crop button next to the screenshot button shows the shape your post will be and dims everything outside it, so you can pose, light and frame for the crop."
+      - "Shapes: Square (1:1), Portrait (3:4), Landscape (1.91:1), Story / Reel (9:16, with shaded strips where the app's name, buttons and caption usually sit), Full portrait (your screen's own shape turned upright, 1440 x 2560 on a 2560 x 1440 screen, with nothing drawn over it), and Profile picture (shows the round crop)."
+      - "Right-click the button for the shape, size, moving it left/right and up/down, how dark the outside is, a thirds grid, and Crop BillyBrio screenshots to the frame (on by default): shots from BillyBrio's screenshot button come out already cut to the frame, ready to post."
+      - "Test these: turn the frame on in each shape and check it looks right. Take a normal and a transparent screenshot with it on and check they're cropped to the frame. Check the frame doesn't show up in the screenshot itself."
+      - "The post frame works with Portrait Mode (with Fix Gizmo for Vertical Previewer turned on in Settings): the frame moves into the previewer, and tall shots are saved upright using your screen's full width as their height. A 9:16 story gets the whole width, a 3:4 portrait about a third more pixels than without Portrait Mode. The frame shows the size it will save."
+      - "Portrait Mode tip: normal screenshots include ReShade, so for the crisp full-size shot, turn the Vertical Previewer off (its ReShade key) right after you click the screenshot button, and back on after. If you'd rather leave it on, tick I leave the Vertical Previewer on for the shot in the frame's menu (the shot is then cut from the smaller preview). Transparent shots are always full size."
+      - "New: BillyBrio's own portrait previewer, so you don't need ReShade's Vertical Previewer anymore. Tick Use BillyBrio's own previewer (in the post frame's menu, or Settings > Overlay > ReShade Vertical Previewer) and turn the ReShade shader off. In Portrait Mode, BillyBrio shows the sideways picture upright in the middle of the screen, with the same angle, scale and position settings, so the posing tools, the gizmo and the post frame all line up with it."
+      - "It's never in your screenshots: shots taken through it always come out upright and full size, with no toggling."
+      - "Test the previewer: turn it on, turn ReShade's Vertical Previewer off, go into Portrait Mode. Check the picture is upright, the bones and gizmo line up, the post frame sits on it, and screenshots come out full size and upright. Also check your frame rate with it on."
+      - "New: the camera lock button is in the camera window too (first button in its toolbar). Click to cycle Unlocked, Soft lock and Hard lock, right-click to pick one. It stays clickable while the camera is hard locked, so you can always unlock it from there."
+      - "Guide: new sections for Portrait shots and post frames and for Picking from the map, plus light undo and saving."
+      - "Test these: turn on Portrait Mode with the frame on, check the frame sits inside the previewer, and take a normal shot (previewer off) and a transparent shot: both should come out upright, full size and cut to the frame."
+      - "Test this: in GPose, point at the big tree in the Starlight event zone, type /brio whatsthis, and send a screenshot of what it prints."
+
   - version: "1.0.59"
     date: "December 22nd 2026"
     tagline: "Deck the halls (or move them)"
