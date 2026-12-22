@@ -45,6 +45,10 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
     private nint _outlined;
     private bool _picking;
 
+    // A click is "press and let go without moving": dragging turns the camera like normal.
+    private Vector2 _pressAt;
+    private nint _pressedOn;
+
     public float Range { get; set; } = 25f;
     public bool ShowDots { get; set; } = true;
 
@@ -196,6 +200,10 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
             var draw = ImGui.GetBackgroundDrawList();
             var mouse = ImGui.GetMousePos();
             bool overWindow = ImGui.IsWindowHovered(ImGuiHoveredFlags.AnyWindow) || ImGui.IsAnyItemActive();
+            // While you're turning or moving the camera, don't hunt for things under the mouse.
+            bool dragging = ImGui.IsMouseDragging(ImGuiMouseButton.Left, 5f)
+                            || ImGui.IsMouseDown(ImGuiMouseButton.Right) || ImGui.IsMouseDown(ImGuiMouseButton.Middle);
+            overWindow |= dragging;
 
             Piece? hovered = null;
             float hoveredDist = float.MaxValue;
@@ -240,7 +248,7 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
             {
                 bool inScene = _worldObjects.HasMapObject(h.Address) || _worldObjects.IsSpawnedByBrio(h.Address);
                 SetOutline(h.Address);
-                ImGui.SetNextFrameWantCaptureMouse(true); // the click is ours, not the game's
+                // The game keeps the mouse (so dragging still turns the camera): we only act on a quick click.
                 using(Dalamud.Interface.Utility.Raii.ImRaii.Tooltip())
                 {
                     ImGui.TextUnformatted(NiceName(h.Path));
@@ -250,6 +258,13 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
 
                 if(ImGui.IsMouseClicked(ImGuiMouseButton.Left))
                 {
+                    _pressAt = mouse;
+                    _pressedOn = h.Address;
+                }
+
+                if(ImGui.IsMouseReleased(ImGuiMouseButton.Left) && _pressedOn == h.Address && Vector2.Distance(mouse, _pressAt) <= 5f)
+                {
+                    _pressedOn = 0;
                     bool hide = ImGui.GetIO().KeyShift;
                     var piece = h;
                     ClearOutline();
@@ -262,7 +277,14 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
             else
             {
                 ClearOutline();
+                if(ImGui.IsMouseClicked(ImGuiMouseButton.Left))
+                {
+                    _pressAt = mouse;
+                    _pressedOn = 0;
+                }
             }
+            if(ImGui.IsMouseReleased(ImGuiMouseButton.Left))
+                _pressedOn = 0;
 
             if(ImGui.IsKeyPressed(ImGuiKey.Escape))
                 Picking = false;

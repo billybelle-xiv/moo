@@ -135,6 +135,14 @@ guide:
       - "Test builds: to try new things before everyone else, turn on Get plugin testing builds in Dalamud's settings (Experimental tab), then in the plugin installer, open BillyBrio and tick Receive plugin testing versions. Test builds are marked (test build) here."
 
 changelog:
+  - version: "1.0.58"
+    date: "December 22nd 2026"
+    tagline: "Look around while you pick"
+    testing: true
+    items:
+      - "Fix: with Pick from the map open, you couldn't turn or move the camera, because the picker held on to the mouse whenever it was over a piece of the map (which is almost always). Now a quick click picks, and click-and-drag turns the camera like normal. Nothing gets outlined while you're dragging."
+      - "Test this: open Pick from the map, drag to look around (left and right mouse), then do a quick click on something and check it gets picked."
+
   - version: "1.0.57"
     date: "December 22nd 2026"
     tagline: "Point and pick"
