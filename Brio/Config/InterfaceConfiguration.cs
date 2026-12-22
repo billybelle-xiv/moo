@@ -16,6 +16,7 @@ public class InterfaceConfiguration
     public float FrameOffsetX { get; set; } = 0f;
     public float FrameOffsetY { get; set; } = 0f;
     public float FrameDim { get; set; } = 0.55f;
+    public bool FrameDimOn { get; set; } = true;
     public bool FrameGrid { get; set; } = true;
     public bool FrameZoom { get; set; } = false;
     public bool FrameCropShots { get; set; } = true;

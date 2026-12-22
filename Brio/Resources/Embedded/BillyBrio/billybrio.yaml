@@ -69,6 +69,7 @@ guide:
       - "Show dots puts a small dot on every piece near you, handy for tiny or tucked-away things. How far only counts pieces that close to your camera, so fly the camera over to narrow things down."
       - "Once it's in your scene it works like anything you spawned: hide it (eye button), move, turn or resize it with the gizmo, copy it, rename it, undo. Holding the trash button puts it back exactly how the map had it."
       - "Everything you changed goes back to normal when you leave GPose. Hidden and moved pieces are saved with your scenes and come back when you load the scene on the same map."
+      - "Pieces overlap? The Under your mouse list in the picker panel shows everything your mouse points through (closest first) with Add and Hide buttons. Point at the spot, then move the mouse onto the panel and pick the right one."
       - "Can't pick something? Point at it and type /brio whatsthis: it lists everything under your mouse in chat and says whether Pick from the map can see it."
 
   - title: "Animation"
@@ -161,6 +162,19 @@ guide:
       - "Test builds: to try new things before everyone else, turn on Get plugin testing builds in Dalamud's settings (Experimental tab), then in the plugin installer, open BillyBrio and tick Receive plugin testing versions. Test builds are marked (test build) here."
 
 changelog:
+  - version: "1.0.64"
+    date: "December 22nd 2026"
+    tagline: "No more black blocks"
+    testing: true
+    items:
+      - "Fix: black blocks could show inside the portrait preview. The game's always-on screen layers (the mouse cursor, on-screen text, the screen log) were being treated as windows. Now only real windows count."
+      - "Fix: if the preview lost track of when the game draws its windows, it hid all your game windows and kept them hidden until you turned the preview off. It doesn't hide anything anymore: the windows stay upright regardless, and at worst a bit of one shows sideways inside the preview."
+      - "New: Under your mouse list in the Pick from the map panel. It lists every piece your mouse points through, closest first, with Add and Hide buttons (or Select, if it's already in your scene). Hover a row to outline that piece. Use it when pieces overlap, like the Starlight tree and the string lights wrapped around it (pointing at the tree picks the lights, since their box is a bit smaller)."
+      - "Fix: some map pieces were found twice when reading the map."
+      - "New: a checkbox next to Dim outside in the post frame menu turns the dimming around the frame on and off (your amount is kept). Off shows everything outside the frame at full brightness, including the sideways picture around the portrait preview."
+      - "Test this: in the Starlight zone, point at the big tree, move the mouse onto the picker panel, find the tree in Under your mouse (f1ec_a1_tre01) and click Add. Then hide it, move it, and check it comes back when you leave GPose."
+      - "Test this: use the portrait preview for a while (open and close the GPose settings, hide the UI with Scroll Lock and bring it back) and check no black blocks show up and your game windows never disappear."
+
   - version: "1.0.63"
     date: "December 22nd 2026"
     tagline: "Timber!"

@@ -155,9 +155,8 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
             {
                 var bg = (BrioBgObjectEx*)obj;
                 var handle = bg->ModelResourceHandle;
-                if(handle != null)
+                if(handle != null && _onMap.Add((nint)obj))
                 {
-                    _onMap.Add((nint)obj);
                     var path = handle->FileName.ToString();
                     if(!string.IsNullOrEmpty(path))
                     {
@@ -371,7 +370,10 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
             }
             else
             {
-                ClearOutline();
+                if(_panelHover != 0)
+                    SetOutline(_panelHover);
+                else
+                    ClearOutline();
                 if(ImGui.IsMouseClicked(ImGuiMouseButton.Left))
                 {
                     _pressAt = mouse;
@@ -467,6 +469,7 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
 
         Piece? best = null;
         float bestSize = float.MaxValue;
+        var hits = new List<(Piece Piece, float Dist)>();
 
         foreach(var p in _pieces)
         {
@@ -498,13 +501,71 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
             if(size.X > 150f || size.Y > 150f || size.Z > 150f)
                 continue; // whole chunks of ground and sky
             float boxSize = Math.Max(size.X, 0.1f) * Math.Max(size.Y, 0.1f) * Math.Max(size.Z, 0.1f);
+            hits.Add((p, Vector3.Distance(origin, entry)));
             if(boxSize < bestSize)
             {
                 bestSize = boxSize;
                 best = p;
             }
         }
+
+        // Everything the mouse points through, closest first (for the list in the panel).
+        hits.Sort((a, b) => a.Dist.CompareTo(b.Dist));
+        _underMouse.Clear();
+        foreach(var h in hits)
+            if(_underMouse.Count < 10)
+                _underMouse.Add(h);
         return best;
+    }
+
+    private readonly List<(Piece Piece, float Dist)> _underMouse = [];
+    private nint _panelHover; // a row in the "Under your mouse" list you're hovering
+
+    private void DrawUnderMouseList()
+    {
+        ImGui.Separator();
+        ImGui.TextUnformatted("Under your mouse");
+        ImGui.SameLine();
+        ImGui.TextDisabled("(closest first, when pieces overlap)");
+        _panelHover = 0;
+        if(_underMouse.Count == 0)
+        {
+            ImGui.TextDisabled("Point at something on the map.");
+            return;
+        }
+        int row = 0;
+        foreach(var (piece, dist) in _underMouse)
+        {
+            bool inScene = _worldObjects.HasMapObject(piece.Address) || _worldObjects.IsSpawnedByBrio(piece.Address);
+            using(Dalamud.Interface.Utility.Raii.ImRaii.PushId($"under_{row++}"))
+            {
+                if(inScene)
+                {
+                    if(ImGui.SmallButton("Select"))
+                        Pick(piece, true, false);
+                }
+                else
+                {
+                    if(ImGui.SmallButton("Add"))
+                        Pick(piece, false, false);
+                    if(ImGui.IsItemHovered()) _panelHover = piece.Address;
+                    ImGui.SameLine();
+                    if(ImGui.SmallButton("Hide"))
+                        Pick(piece, false, true);
+                }
+                if(ImGui.IsItemHovered()) _panelHover = piece.Address;
+                ImGui.SameLine();
+                ImGui.TextUnformatted($"{piece.Name ?? NiceName(piece.Path)}");
+                if(ImGui.IsItemHovered())
+                {
+                    _panelHover = piece.Address;
+                    ImGui.SetTooltip(piece.Path);
+                }
+                ImGui.SameLine();
+                ImGui.TextDisabled($"{dist:0.0}y{(inScene ? " (in your scene)" : "")}");
+            }
+        }
+        ImGui.TextDisabled("Hover a row to outline that piece.");
     }
 
     // ---------- /brio whatsthis: what's under the mouse, everything (for tracking down things we can't pick) ----------
@@ -654,6 +715,7 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
             if(ImGui.Button("Done###map_pick_done"))
                 Picking = false;
             ImGui.TextDisabled($"{_pieces.Count} map pieces here");
+            DrawUnderMouseList();
         }
         ImGui.End();
     }

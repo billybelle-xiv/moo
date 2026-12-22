@@ -65,6 +65,9 @@ public class AethergramFrame : IDisposable
 
     private InterfaceConfiguration Cfg => _config.Configuration.Interface;
 
+    /// <summary>How dark the outside of the frame is (0 when dimming is turned off).</summary>
+    private float DimAmount => Cfg.FrameDimOn ? Cfg.FrameDim : 0f;
+
     private global::Brio.Game.Camera.CameraFrameSettings? _noCameraFrame;
 
     /// <summary>
@@ -298,7 +301,7 @@ public class AethergramFrame : IDisposable
             var max = Vector2.Max(c0, c1);
 
             var draw = ImGui.GetBackgroundDrawList();
-            uint dim = ImGui.GetColorU32(new Vector4(0f, 0f, 0f, Math.Clamp(Cfg.FrameDim, 0f, 1f)));
+            uint dim = ImGui.GetColorU32(new Vector4(0f, 0f, 0f, Math.Clamp(DimAmount, 0f, 1f)));
             uint line = ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 0.85f));
             uint soft = ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 0.3f));
 
@@ -315,7 +318,7 @@ public class AethergramFrame : IDisposable
                 var c = (min + max) / 2f;
                 float r = size.X / 2f;
                 // Dim the corners outside the circle
-                var corner = ImGui.GetColorU32(new Vector4(0f, 0f, 0f, Math.Clamp(Cfg.FrameDim * 0.8f, 0f, 1f)));
+                var corner = ImGui.GetColorU32(new Vector4(0f, 0f, 0f, Math.Clamp(DimAmount * 0.8f, 0f, 1f)));
                 draw.PushClipRect(min, max, true); // only the corners inside the square
                 draw.PathClear();
                 for(int i = 0; i <= 64; i++)
@@ -467,12 +470,24 @@ public class AethergramFrame : IDisposable
             Changed();
         }
 
-        float dimAmt = Cfg.FrameDim * 100f;
-        ImGui.SetNextItemWidth(180);
-        if(ImGui.SliderFloat("Dim outside###frame_dim", ref dimAmt, 0f, 100f, "%.0f%%"))
+        bool dimOn = Cfg.FrameDimOn;
+        if(ImGui.Checkbox("###frame_dim_on", ref dimOn))
         {
-            Cfg.FrameDim = dimAmt / 100f;
+            Cfg.FrameDimOn = dimOn;
             Changed();
+        }
+        if(ImGui.IsItemHovered())
+            ImGui.SetTooltip("Dim everything outside the frame (on/off). The amount is kept for next time.");
+        ImGui.SameLine();
+        float dimAmt = Cfg.FrameDim * 100f;
+        ImGui.SetNextItemWidth(180 - ImGui.GetFrameHeight() - ImGui.GetStyle().ItemSpacing.X);
+        using(ImRaii.Disabled(!Cfg.FrameDimOn))
+        {
+            if(ImGui.SliderFloat("Dim outside###frame_dim", ref dimAmt, 0f, 100f, "%.0f%%"))
+            {
+                Cfg.FrameDim = dimAmt / 100f;
+                Changed();
+            }
         }
 
         bool zoom = F.Zoom;

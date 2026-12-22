@@ -94,7 +94,11 @@ float4 PSMain(VSOut i) : SV_Target
     // (taken right before the game drew its windows), or plain dark if we don't have it.
     float2 guv = g / B.xy;
     if (GameWindowAt(g))
-        return D.x > 0.5 ? float4(Clean.SampleLevel(Smp, guv, 0).rgb, 1) : float4(C.rgb, 1);
+    {
+        if (D.x > 0.5)
+            return float4(Clean.SampleLevel(Smp, guv, 0).rgb, 1);
+        return float4(Src.SampleLevel(Smp, guv, 0).rgb, 1);
+    }
     return float4(Src.SampleLevel(Smp, guv, 0).rgb, 1);
 }
 ";
@@ -108,6 +112,21 @@ float4 PSMain(VSOut i) : SV_Target
 
     private readonly Vector4[] _windows = new Vector4[32];
     private int _windowCount;
+
+    /// <summary>
+    /// A window you'd click on (GPose settings, menus...), not one of the game's always-on screen
+    /// layers: the mouse cursor, on-screen text, the screen log, HUD bits (names starting with _),
+    /// or full-screen layers like GPose photo frames (those belong to the picture).
+    /// </summary>
+    private static bool IsRealWindow(string name)
+    {
+        if(string.IsNullOrEmpty(name) || name.StartsWith('_'))
+            return false;
+        if(name.Equals("CursorAddon", StringComparison.OrdinalIgnoreCase) || name.Equals("ScreenLog", StringComparison.OrdinalIgnoreCase))
+            return false;
+        return !(name.Contains("Stamp", StringComparison.OrdinalIgnoreCase) || name.Contains("Image", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("Frame", StringComparison.OrdinalIgnoreCase) || name.Contains("Filter", StringComparison.OrdinalIgnoreCase));
+    }
 
     /// <summary>Where the game's own windows are right now (read from the game, not guessed from pixels).</summary>
     private void ReadGameWindows()
@@ -125,10 +144,7 @@ float4 PSMain(VSOut i) : SV_Target
             var addon = list.Entries[i].Value;
             if(addon == null || !addon->IsVisible || addon->RootNode == null)
                 continue;
-            var name = addon->NameString;
-            // Full-screen layers (GPose photo frames and the like) belong to the picture, not windows.
-            if(name.Contains("Stamp", StringComparison.OrdinalIgnoreCase) || name.Contains("Image", StringComparison.OrdinalIgnoreCase)
-                || name.Contains("Frame", StringComparison.OrdinalIgnoreCase) || name.Contains("Filter", StringComparison.OrdinalIgnoreCase))
+            if(!IsRealWindow(addon->NameString))
                 continue;
             float scale = addon->Scale <= 0 ? 1f : addon->Scale;
             float x = addon->X, y = addon->Y;
@@ -290,14 +306,12 @@ float4 PSMain(VSOut i) : SV_Target
             if(!WindowsFallback)
                 inj.EnsureReady();
 
-            // Not found for a while, with game windows on screen: hide them instead.
+            // Not found for a while with real windows on screen: just note it (once). The windows still
+            // stay upright; only the bits of them inside the preview can't be cleaned up.
             if(_haveClean)
                 _framesWithoutClean = 0;
-            else if(!WindowsFallback && AnyGameWindowShown() && ++_framesWithoutClean > 120)
-            {
-                Brio.Log.Warning("[PortraitPreview] Couldn't find when the game draws its windows, so they're hidden while the preview is on.");
-                SetFallback(true);
-            }
+            else if(AnyGameWindowShown() && ++_framesWithoutClean == 120)
+                Brio.Log.Warning("[PortraitPreview] Couldn't find when the game draws its windows this time: bits of them may show sideways inside the preview.");
 
             ReadGameWindows();
 
@@ -308,8 +322,7 @@ float4 PSMain(VSOut i) : SV_Target
         }
         catch(Exception ex)
         {
-            Brio.Log.Warning(ex, "[PortraitPreview] Keeping the game's windows upright failed: hiding them instead.");
-            SetFallback(true);
+            Brio.Log.Warning(ex, "[PortraitPreview] Keeping the game's windows upright failed.");
         }
     }
 
@@ -333,7 +346,7 @@ float4 PSMain(VSOut i) : SV_Target
         for(int i = 0; i < count; i++)
         {
             var addon = list.Entries[i].Value;
-            if(addon != null && addon->IsVisible)
+            if(addon != null && addon->IsVisible && IsRealWindow(addon->NameString))
                 return true;
         }
         return false;
