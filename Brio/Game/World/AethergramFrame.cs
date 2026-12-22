@@ -550,6 +550,8 @@ public class AethergramFrame : IDisposable
         else if(BuiltInPreviewer)
         {
             ImGui.TextDisabled("On: the frame is in BillyBrio's previewer, and tall shots are saved\nupright at full size.");
+            ImGui.TextColored(new Vector4(1f, 0.85f, 0.4f, 1f), "Tip: see a faint box in the preview? Close the game's GPose settings for the cleanest view.");
+            ImGui.TextDisabled("It's only on screen: screenshots are taken before the preview and hide the game's windows.");
         }
         else
         {

@@ -90,9 +90,9 @@ public class ActorContainerCapability : Capability
         _actorSpawnService.AddFromWorld(actor);
     }
 
-    public void DestroyAll()
+    public void DestroyAll(bool hideYou = false)
     {
-        _actorSpawnService.ClearAll();
+        _actorSpawnService.ClearAll(hideYou);
     }
 
     public void Target(ActorEntity entity)

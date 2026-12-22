@@ -50,7 +50,7 @@ VSOut VSMain(uint id : SV_VertexID)
     return o;
 }
 
-bool GameWindowAt(float2 px)
+int WindowIndexAt(float2 px)
 {
     int n = (int)D.z;
     [loop]
@@ -58,9 +58,36 @@ bool GameWindowAt(float2 px)
     {
         float4 r = R[k];
         if (px.x >= r.x && px.y >= r.y && px.x < r.z && px.y < r.w)
-            return true;
+            return k;
     }
-    return false;
+    return -1;
+}
+
+bool GameWindowAt(float2 px) { return WindowIndexAt(px) >= 0; }
+
+// The clean copy is taken before ReShade finishes, so it's a bit off from the finished picture.
+// Compare the two just outside the window's edges and color-match the patch to its surroundings.
+float3 MatchedClean(float2 guv, int k)
+{
+    float4 r = R[k];
+    float3 sumSrc = 0;
+    float3 sumClean = 0;
+    [loop]
+    for (int i = 0; i < 16; i++)
+    {
+        float t = (i + 0.5) / 16.0;
+        float2 p;
+        int side = i % 4;
+        if (side == 0) p = float2(lerp(r.x, r.z, t), r.y - 4);
+        else if (side == 1) p = float2(lerp(r.x, r.z, t), r.w + 4);
+        else if (side == 2) p = float2(r.x - 4, lerp(r.y, r.w, t));
+        else p = float2(r.z + 4, lerp(r.y, r.w, t));
+        float2 uv = saturate(p / B.xy);
+        sumSrc += Src.SampleLevel(Smp, uv, 0).rgb;
+        sumClean += Clean.SampleLevel(Smp, uv, 0).rgb;
+    }
+    float3 ratio = clamp((sumSrc + 0.02) / (sumClean + 0.02), 0.4, 2.5);
+    return saturate(Clean.SampleLevel(Smp, guv, 0).rgb * ratio);
 }
 
 float4 PSMain(VSOut i) : SV_Target
@@ -93,10 +120,11 @@ float4 PSMain(VSOut i) : SV_Target
     // Inside the preview: where a game window covers the sideways picture, use the clean scene
     // (taken right before the game drew its windows), or plain dark if we don't have it.
     float2 guv = g / B.xy;
-    if (GameWindowAt(g))
+    int wk = WindowIndexAt(g);
+    if (wk >= 0)
     {
         if (D.x > 0.5)
-            return float4(Clean.SampleLevel(Smp, guv, 0).rgb, 1);
+            return float4(MatchedClean(guv, wk), 1);
         return float4(Src.SampleLevel(Smp, guv, 0).rgb, 1);
     }
     return float4(Src.SampleLevel(Smp, guv, 0).rgb, 1);

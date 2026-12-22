@@ -335,11 +335,32 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
             }
 
             // No dot under the mouse: whatever piece of the map the mouse is over.
+            int cycleCount = 0;
             if(hovered is null && !overWindow)
             {
                 var under = PieceUnderMouse(mouse, camPos);
                 if(under is { } u)
                 {
+                    // Alt + mouse wheel: step through everything under the mouse (overlapping pieces).
+                    cycleCount = _underMouse.Count;
+                    if(Vector2.Distance(mouse, _cycleAt) > 8f)
+                        _cycleIndex = -1; // moved somewhere else: start over
+                    var io = ImGui.GetIO();
+                    if(io.KeyAlt && cycleCount > 1)
+                    {
+                        ImGui.SetNextFrameWantCaptureMouse(true); // the wheel is ours while Alt is held (no zooming)
+                        if(io.MouseWheel != 0)
+                        {
+                            if(_cycleIndex < 0)
+                            {
+                                _cycleIndex = Math.Max(0, _underMouse.FindIndex(x => x.Piece.Address == u.Address));
+                                _cycleAt = mouse;
+                            }
+                            _cycleIndex = ((_cycleIndex + (io.MouseWheel < 0 ? 1 : -1)) % cycleCount + cycleCount) % cycleCount;
+                        }
+                    }
+                    if(_cycleIndex >= 0 && _cycleIndex < cycleCount)
+                        u = _underMouse[_cycleIndex].Piece;
                     hovered = u;
                     hoveredDist = u.DistanceFrom(camPos);
                 }
@@ -357,6 +378,11 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
                         ImGui.TextDisabled("Event object");
                     ImGui.TextDisabled($"{hoveredDist:0.0}y away");
                     ImGui.TextDisabled(inScene ? "Already in your scene. Click: select it" : "Click: add it to your scene\nShift+click: hide it");
+                    if(cycleCount > 1)
+                    {
+                        int at = _cycleIndex >= 0 ? _cycleIndex + 1 : Math.Max(1, _underMouse.FindIndex(x => x.Piece.Address == h.Address) + 1);
+                        ImGui.TextColored(new Vector4(1f, 0.85f, 0.4f, 1f), $"Hold Alt + scroll: {cycleCount} things overlap here ({at}/{cycleCount})");
+                    }
                 }
 
                 if(ImGui.IsMouseClicked(ImGuiMouseButton.Left))
@@ -519,6 +545,8 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
     }
 
     private readonly List<(Piece Piece, float Dist)> _underMouse = [];
+    private int _cycleIndex = -1;  // Alt + wheel: which of the pieces under the mouse is picked
+    private Vector2 _cycleAt;
     private nint _panelHover; // a row in the "Under your mouse" list you're hovering
 
     private void DrawUnderMouseList()
@@ -693,7 +721,7 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
         if(ImGui.Begin("Pick from the map###billybrio_map_pick", ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoFocusOnAppearing))
         {
             ImGui.TextUnformatted("Point at anything on the map (or a dot) and click to add it to your scene.");
-            ImGui.TextDisabled("Shift+click hides it right away. Pieces already in your scene get selected.\nEverything goes back when you leave GPose.");
+            ImGui.TextDisabled("Shift+click hides it right away. Pieces already in your scene get selected.\nThings overlapping? Hold Alt and scroll to step through them.\nEverything goes back when you leave GPose.");
             bool dots = ShowDots;
             if(ImGui.Checkbox("Show dots###map_pick_dots", ref dots))
                 ShowDots = dots;

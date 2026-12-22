@@ -226,7 +226,11 @@ public class ActorSpawnService : MediatorSubscriberBase
         }
     }
 
-    public void ClearAll()
+    /// <param name="hideYou">
+    /// BillyBrio: also hide your own GPose character (a scene load that shows only what the scene has).
+    /// Your character is never deleted: it's the game's, and BillyBrio can't remove it.
+    /// </param>
+    public void ClearAll(bool hideYou = false)
     {
         if(AnyGPoseActorStillLoading(out var loadingName))
         {
@@ -241,6 +245,18 @@ public class ActorSpawnService : MediatorSubscriberBase
             if(obj == null)
                 continue;
 
+            // Your own GPose character: never "destroyed" (that silently does nothing and left you
+            // standing in every loaded scene). Hidden when the scene should show only its own people.
+            if(IsYou(obj))
+            {
+                if(hideYou && global::Brio.Brio.TryGetService<OverworldHideService>(out var hideMe))
+                {
+                    hideMe.HideGPoseActor(obj);
+                    Brio.Log.Info("[Scene] Your own GPose character isn't in this scene, so it's hidden (until GPose ends).");
+                }
+                continue;
+            }
+
             if(!IsBrioMade(obj))
             {
                 if(global::Brio.Brio.TryGetService<OverworldHideService>(out var hide))
@@ -249,6 +265,15 @@ public class ActorSpawnService : MediatorSubscriberBase
             }
             DestroyObject(obj);
         }
+    }
+
+    private bool IsYou(IGameObject obj)
+    {
+        var me = _objectTable.LocalPlayer;
+        return me is not null
+            && obj.ObjectKind == Dalamud.Game.ClientState.Objects.Enums.ObjectKind.Pc
+            && obj.Name.TextValue == me.Name.TextValue
+            && !_createdIndexes.ContainsKey(obj.ObjectIndex); // a spawned copy of you isn't you
     }
 
     /// <summary>

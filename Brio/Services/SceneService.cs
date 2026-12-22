@@ -436,7 +436,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
 
         if(ConfigurationService.Instance.Configuration.SceneDestoryActorsBeforeImport || destroyAll)
         {
-            actorCapability.DestroyAll();
+            actorCapability.DestroyAll(hideYou: onlySceneEntities);
 
             _virtualCameraManager.DestroyAll();
             _lightingService.DestroyAll();

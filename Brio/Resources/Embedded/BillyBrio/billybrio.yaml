@@ -57,6 +57,7 @@ guide:
       - "BillyBrio's own previewer (no ReShade needed): tick Use BillyBrio's own previewer (in the frame's menu, or Settings > Overlay) and turn ReShade's Vertical Previewer off. In Portrait Mode the picture is shown upright in the middle of the screen, the post frame and posing tools line up with it, and it's never in your screenshots, so they always come out upright and full size."
       - "Angle, size and position of the preview are in Settings > Overlay > ReShade Vertical Previewer (they work for both previewers)."
       - "The game's own windows (like GPose settings) stay upright on top of BillyBrio's preview, in their normal spots."
+      - "Faint box in the preview where the GPose settings window sits? Close the game's GPose settings for the cleanest view. It never shows in screenshots: they're taken before the preview, and the screenshot button hides the game's windows."
       - "Around the preview: Black, or The sideways picture (your pose lying on its side behind it, like ReShade's previewer)."
       - "Zoom to fill the screen (frame menu, BillyBrio's previewer only): the preview zooms in until the frame fills your screen. Thirds grid in the same menu turns the grid on and off."
       - "Still using ReShade's Vertical Previewer? Normal screenshots include ReShade, so turn the shader off right after you click the screenshot button for the full size shot (or tick I leave the Vertical Previewer on for the shot in the frame's menu). Transparent shots are always full size."
@@ -69,6 +70,7 @@ guide:
       - "Show dots puts a small dot on every piece near you, handy for tiny or tucked-away things. How far only counts pieces that close to your camera, so fly the camera over to narrow things down."
       - "Once it's in your scene it works like anything you spawned: hide it (eye button), move, turn or resize it with the gizmo, copy it, rename it, undo. Holding the trash button puts it back exactly how the map had it."
       - "Everything you changed goes back to normal when you leave GPose. Hidden and moved pieces are saved with your scenes and come back when you load the scene on the same map."
+      - "Things overlapping? Hold Alt and scroll to step through everything under your mouse, then click the outlined one."
       - "Pieces overlap? The Under your mouse list in the picker panel shows everything your mouse points through (closest first) with Add and Hide buttons. Point at the spot, then move the mouse onto the panel and pick the right one."
       - "Can't pick something? Point at it and type /brio whatsthis: it lists everything under your mouse in chat and says whether Pick from the map can see it."
 
@@ -162,6 +164,19 @@ guide:
       - "Test builds: to try new things before everyone else, turn on Get plugin testing builds in Dalamud's settings (Experimental tab), then in the plugin installer, open BillyBrio and tick Receive plugin testing versions. Test builds are marked (test build) here."
 
 changelog:
+  - version: "1.0.66"
+    date: "December 22nd 2026"
+    tagline: "Rearrange the map, shoot for the feed"
+    items:
+      - "Big update! Everything from the test builds (1.0.56 to 1.0.65) is in, plus a few last fixes. The full details are under All updates."
+      - "Pick from the map (spawn menu): point at anything on the map (walls, lamps, a venue's tables, event decorations like the Starlight tree) and click to add it to your scene, Shift+click to hide it. Then hide, move, turn or resize it like anything you spawned. It all goes back when you leave GPose, and it's saved with your scenes. Ported from Ktisis (thank you, Ktisis team!)."
+      - "Things overlapping? Hold Alt and scroll to step through everything under your mouse, or use the Under your mouse list in the picker panel. Can't pick something? Point at it and type /brio whatsthis."
+      - "Post frame (crop button next to the screenshot button): shows the shape your post will be (square, Aethergram's 3:4 portrait, landscape, story, full portrait, profile picture, plus more in a dropdown) and dims the rest. Screenshots come out already cropped to it. Each camera has its own frame, saved with your scenes."
+      - "BillyBrio's own portrait previewer: no ReShade Vertical Previewer needed. In Portrait Mode you see the tall shot upright (zoom it to fill the screen if you like), the game's windows stay upright on top, and screenshots always come out upright and full size: about a third more pixels for a 3:4 post, and the full screen width as the height for stories."
+      - "The camera lock is in the camera window too, and light undo now covers every setting (color, brightness, angles...)."
+      - "Fixes: loading a scene no longer leaves your own character standing in it, and scenes save each light's Flat X/Y angles, falloff mode and shadow toggles."
+      - "New: test builds. New features can go out to testers first; everyone else stays on the last normal version until they're ready."
+
   - version: "1.0.65"
     date: "December 22nd 2026"
     tagline: "Make it stick"
