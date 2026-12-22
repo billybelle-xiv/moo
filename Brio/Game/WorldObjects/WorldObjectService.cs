@@ -112,6 +112,11 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                     }
                     break;
 
+                case MapObject map:
+                    if(map.IsValid && map.IsDirty && map.BgObject->ModelResourceHandle != null)
+                        map.BgObject->UpdateCulling();
+                    break;
+
                 case FurnitureObject furniture:
                     if(furniture.IsValid && furniture.IsDirty)
                     {
@@ -215,6 +220,58 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
         return handle;
     }
 
+    // ---------- BillyBrio: pieces of the map itself ----------
+
+    /// <summary>Is this map piece already in your scene?</summary>
+    public bool HasMapObject(nint address)
+    {
+        foreach(var obj in _spawnedObjects)
+            if(obj is MapObject map && map.Address == address)
+                return true;
+        return false;
+    }
+
+    /// <summary>Is this one of Brio's own spawned objects (not a piece of the map)?</summary>
+    public bool IsSpawnedByBrio(nint address)
+    {
+        foreach(var obj in _spawnedObjects)
+            if(obj is not MapObject && obj.Address == address)
+                return true;
+        return false;
+    }
+
+    public IEnumerable<MapObject> MapObjects
+    {
+        get
+        {
+            foreach(var obj in _spawnedObjects)
+                if(obj is MapObject map)
+                    yield return map;
+        }
+    }
+
+    /// <summary>Adds a piece of the map to your scene (and selects it), so you can hide, move or resize it.</summary>
+    public MapObject? AddMapObject(nint address, string path, bool hide = false, bool select = true)
+    {
+        if(address == 0 || HasMapObject(address))
+            return null;
+
+        var handle = new MapObject(address, path);
+        handle.SetIndex(_spawnedObjects.Add(handle));
+        CreateAndAttachEntity(handle);
+
+        if(hide)
+            handle.IsVisible = false;
+
+        if(select)
+        {
+            var entity = _worldObjectEntities.Components[handle.EntityIndex];
+            if(entity is not null)
+                _entityManager.SetSelectedEntity(entity.Id);
+        }
+        return handle;
+    }
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void CreateAndAttachEntity(IWorldObject obj)
     {
@@ -231,6 +288,24 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
 
         switch(dto.ObjectType)
         {
+            case WorldObjectType.MapObject:
+                // A piece of the map: find the same piece again (same model, same spot on the map).
+                // Only works on the same map, so elsewhere it's quietly skipped.
+                _framework.RunOnFrameworkThread(() =>
+                {
+                    if(dto.MapPosition is not { } mapPos)
+                        return;
+                    var found = global::Brio.Game.WorldObjects.MapObjectPicker.Instance?.FindOnMap(dto.Path, mapPos);
+                    if(found is not { } address)
+                    {
+                        Brio.Log.Debug($"[Map objects] A saved map piece ({dto.Path}) isn't on this map, so it was skipped.");
+                        return;
+                    }
+                    var worldObj = HasMapObject(address) ? null : AddMapObject(address, dto.Path, hide: dto.Hidden, select: false);
+                    worldObj?.SetTransform(dto.Transform); // map pieces always go back to their exact spot
+                    MoveToFolder(worldObj, folder, dto.IsTransformFrozen);
+                });
+                break;
             case WorldObjectType.BgObject:
                 _framework.RunOnFrameworkThread(() =>
                 {
@@ -307,6 +382,7 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
         switch(obj.ObjectType)
         {
             case WorldObjectType.BgObject:
+            case WorldObjectType.MapObject: // a copy of a map piece is a regular spawned object
                 _framework.RunOnFrameworkThread(() =>
                 {
                     var worldObj = SpawnBgObjectInternal(obj.Path);

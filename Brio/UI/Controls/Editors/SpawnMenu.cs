@@ -180,6 +180,22 @@ public class SpawnMenu
                 {
                     _worldObjectService.SpawnStaticVfx("bgcommon/world/common/vfx_for_bg/eff/val_obj001_o.avfx");
                 }
+
+                // BillyBrio: pick pieces of the map itself (Ktisis style)
+                if(global::Brio.Game.WorldObjects.MapObjectPicker.Instance is { } picker)
+                {
+                    bool picking = picker.Picking;
+                    using(ImRaii.PushColor(ImGuiCol.Button, ImGui.GetColorU32(ImGuiCol.ButtonActive), picking))
+                    {
+                        if(ImBrio.IconButtonWithText(FontAwesomeIcon.Mountain, picking ? "Picking from the map..." : "Pick from the map", buttonSize))
+                        {
+                            picker.Picking = !picking;
+                            ImGui.CloseCurrentPopup();
+                        }
+                    }
+                    if(ImGui.IsItemHovered())
+                        ImGui.SetTooltip("Puts a dot on every piece of the map near your camera (walls, lamps, a venue's tables...).\nClick one to add it to your scene, then hide, move or resize it like anything you spawned.\nShift+click hides it right away. It all goes back to normal when you leave GPose.");
+                }
             }
 
             if(_lightingService != null)

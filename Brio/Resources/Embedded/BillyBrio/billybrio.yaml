@@ -45,6 +45,7 @@ guide:
       - "Stick to floor (on by default): grabbed things follow steps, slopes and table tops. Snap to ground drops the selection straight onto the floor under it."
       - "Reset Pose and Reset Position are separate: reset the bones without moving your character, or move them back without losing the pose."
       - "Bone locks are saved with your scenes."
+      - "Pick from the map (spawn menu): every piece of the map near your camera gets a small dot. Hover one to outline it, click to add it to your scene, Shift+click to hide it right away. Once it's in your scene you can hide it (eye button), move, turn or resize it with the gizmo, copy it, and undo. Holding the trash button puts it back how the map had it, and everything goes back when you leave GPose. Hidden and moved map pieces are saved with your scenes (on the same map)."
 
   - title: "Animation"
     icon: "Running"
@@ -131,8 +132,21 @@ guide:
       - "Hide the game's windows in GPose: only BillyBrio's windows stay on screen (the game's questions, like End group pose?, always stay)."
       - "Save power when nothing moves (on by default): GPose draws fewer frames while the camera is still and you're not touching anything, so your PC runs cooler. Full speed the moment you move."
       - "This guide is always here in the Guide tab of the What's New window."
+      - "Test builds: to try new things before everyone else, turn on Get plugin testing builds in Dalamud's settings (Experimental tab), then in the plugin installer, open BillyBrio and tick Receive plugin testing versions. Test builds are marked (test build) here."
 
 changelog:
+  - version: "1.0.56"
+    date: "December 21st 2026"
+    tagline: "Rearrange the map"
+    testing: true
+    items:
+      - "New: Pick from the map (spawn menu). Every piece of the map near your camera gets a small dot: walls, lamp posts, a venue's tables and so on. Hover a dot to outline that piece, click to add it to your scene, or Shift+click to hide it right away."
+      - "Once a map piece is in your scene it works like anything you spawned: hide it with the eye button, move, turn or resize it with the gizmo, copy it (the copy is a normal spawned object), rename it, undo. Holding the trash button puts it back exactly how the map had it."
+      - "Everything you changed on the map goes back to normal when you leave GPose. Hidden and moved map pieces are saved with your scenes and come back when you load the scene on the same map."
+      - "Finding the map's pieces is ported from Ktisis (thank you, Ktisis team!)."
+      - "New: test builds. New features can now go out as a test build first, which only people who opted into BillyBrio's testing versions get. Everyone else stays on the last normal version until it's ready."
+      - "Test these: open Pick from the map at a venue and in a city. Hide a few things, move one, then leave GPose and check it's all back. Save a scene with hidden pieces, reload it, and check they're hidden again. Try a busy venue too."
+
   - version: "1.0.55"
     date: "December 15th 2026"
     tagline: "Head to toe, for real"

@@ -36,6 +36,7 @@ public class BillyBrioWindow : Window
         public string Version { get; set; } = "";
         public string Date { get; set; } = "";
         public string Tagline { get; set; } = "";
+        public bool Testing { get; set; } // BillyBrio: a test build (only people who opted into testing get it)
         public List<string> Items { get; set; } = [];
     }
 
@@ -204,6 +205,11 @@ public class BillyBrioWindow : Window
         ImGui.TextColored(isLatest ? Mint : Yellow, $"v{release.Version}");
         ImGui.SameLine();
         ImGui.TextColored(Soft, $"  {release.Date}");
+        if(release.Testing)
+        {
+            ImGui.SameLine();
+            ImGui.TextColored(Yellow, "  (test build)");
+        }
         if(!string.IsNullOrEmpty(release.Tagline))
             ImGui.TextColored(Pink, release.Tagline);
         ImGui.Spacing();

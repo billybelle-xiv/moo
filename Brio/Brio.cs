@@ -254,6 +254,7 @@ public class Brio(IDalamudPluginInterface pluginInterface) : IAsyncDalamudPlugin
         serviceCollection.AddSingleton<global::Brio.Game.GPose.GameWindowHider>();
         serviceCollection.AddSingleton<global::Brio.Game.GPose.GPoseSettingsLock>();
         serviceCollection.AddSingleton<global::Brio.Game.Actor.HoverNamesService>();
+        serviceCollection.AddSingleton<global::Brio.Game.WorldObjects.MapObjectPicker>();
         serviceCollection.AddSingleton<global::Brio.Game.World.TexturePaintService>();
         serviceCollection.AddSingleton<global::Brio.Game.World.LightFxService>();
         serviceCollection.AddSingleton<global::Brio.Game.World.CameraFilterRenderer>();

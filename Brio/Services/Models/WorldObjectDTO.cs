@@ -34,6 +34,13 @@ public class WorldObjectDTO
             dto.Color = vfx.VFX->Color;
         }
 
+        if(gameObject is MapObject map)
+        {
+            dto.MapPosition = map.MapPosition;
+            dto.Hidden = !map.IsVisible;
+            dto.Transform = map.GetTransform();
+        }
+
         if(gameObject is FurnitureObject fur)
         {
             if(fur.IsCustomColor)
@@ -59,6 +66,10 @@ public class WorldObjectDTO
 
     public uint StainID { get; set; }
     public Vector4? Color { get; set; }
+
+    // BillyBrio: map pieces (where the map put it, so we can find it again) and hidden ones
+    public Vector3? MapPosition { get; set; }
+    public bool Hidden { get; set; }
 }
 
 [Serializable]

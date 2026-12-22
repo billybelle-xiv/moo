@@ -1,0 +1,325 @@
+using Brio.Game.Camera;
+using Brio.Game.GPose;
+using Brio.Game.WorldObjects.Objects;
+using Brio.Resources;
+using Brio.Services;
+using Brio.Services.MediatorMessages;
+using Dalamud.Bindings.ImGui;
+using Dalamud.Plugin;
+using Dalamud.Plugin.Services;
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+
+using GameObjectType = FFXIVClientStructs.FFXIV.Client.Graphics.Scene.ObjectType;
+using SceneObject = FFXIVClientStructs.FFXIV.Client.Graphics.Scene.Object;
+using SceneBgObject = FFXIVClientStructs.FFXIV.Client.Graphics.Scene.BgObject;
+using SceneWorld = FFXIVClientStructs.FFXIV.Client.Graphics.Scene.World;
+using BrioBgObjectEx = Brio.Game.WorldObjects.Interop.BgObjectEx;
+
+namespace Brio.Game.WorldObjects;
+
+/// <summary>
+/// BillyBrio: pick pieces of the map in GPose (Ktisis style). Turn it on from the spawn menu
+/// ("Pick from the map"), and every piece of the map near your camera gets a small dot.
+/// Hover a dot to outline that piece, click to add it to your scene (then hide, move or
+/// resize it like anything you spawned), Shift+click to hide it right away.
+/// How the map is read is ported from Ktisis (GPL-3.0, github.com/ktisis-tools/Ktisis).
+/// </summary>
+public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
+{
+    public static MapObjectPicker? Instance { get; private set; }
+
+    private readonly IDalamudPluginInterface _pluginInterface;
+    private readonly IFramework _framework;
+    private readonly IGameGui _gameGui;
+    private readonly GPoseService _gPoseService;
+    private readonly VirtualCameraManager _cameraManager;
+    private readonly WorldObjectService _worldObjects;
+
+    private record struct Piece(nint Address, string Path, Vector3 Position);
+
+    private readonly List<Piece> _pieces = [];
+    private readonly HashSet<nint> _onMap = [];
+    private DateTime _lastScan = DateTime.MinValue;
+    private nint _outlined;
+    private bool _picking;
+
+    public float Range { get; set; } = 25f;
+
+    public bool Picking
+    {
+        get => _picking;
+        set
+        {
+            if(_picking == value)
+                return;
+            _picking = value;
+            if(value)
+                _lastScan = DateTime.MinValue; // fresh look at the map
+            else
+                ClearOutline();
+        }
+    }
+
+    public MapObjectPicker(IDalamudPluginInterface pluginInterface, IFramework framework, IGameGui gameGui, GPoseService gPoseService, VirtualCameraManager cameraManager, WorldObjectService worldObjects, Mediator mediator) : base(mediator)
+    {
+        _pluginInterface = pluginInterface;
+        _framework = framework;
+        _gameGui = gameGui;
+        _gPoseService = gPoseService;
+        _cameraManager = cameraManager;
+        _worldObjects = worldObjects;
+
+        mediator.Subscribe<GposeStateChangedMessage>(this, (m) => { if(!m.NewState) { Picking = false; _pieces.Clear(); _onMap.Clear(); } });
+        _framework.Update += OnUpdate;
+        _pluginInterface.UiBuilder.Draw += OnDraw;
+        Instance = this;
+    }
+
+    // ---------- Reading the map (from Ktisis' WorldService / WorldObject) ----------
+
+    private void Scan()
+    {
+        _pieces.Clear();
+        _onMap.Clear();
+        _lastScan = DateTime.Now;
+
+        var world = SceneWorld.Instance();
+        if(world == null)
+            return;
+
+        var root = (SceneObject*)world;
+        int guard = 0;
+        var stack = new Stack<nint>();
+
+        // The world's own siblings, and everything under the world (Ktisis walks both)
+        var sib = root->NextSiblingObject;
+        while(sib != null && sib != root && guard++ < 200000)
+        {
+            stack.Push((nint)sib);
+            sib = sib->NextSiblingObject;
+        }
+        PushChildren(root, stack);
+
+        while(stack.Count > 0 && guard++ < 200000)
+        {
+            var obj = (SceneObject*)stack.Pop();
+            if(obj == null)
+                continue;
+
+            if(obj->GetObjectType() == GameObjectType.BgObject)
+            {
+                var bg = (BrioBgObjectEx*)obj;
+                var handle = bg->ModelResourceHandle;
+                if(handle != null)
+                {
+                    _onMap.Add((nint)obj);
+                    var path = handle->FileName.ToString();
+                    if(!string.IsNullOrEmpty(path))
+                        _pieces.Add(new Piece((nint)obj, path, ((SceneBgObject*)obj)->Position));
+                }
+            }
+
+            PushChildren(obj, stack);
+        }
+
+        // Anything in your scene the map dropped: stop touching it.
+        foreach(var map in _worldObjects.MapObjects)
+            map.StillOnMap = _onMap.Contains((nint)map.BgObject);
+    }
+
+    private static void PushChildren(SceneObject* obj, Stack<nint> stack)
+    {
+        var first = obj->ChildObject;
+        if(first == null || first == obj)
+            return;
+        var cur = first;
+        int guard = 0;
+        do
+        {
+            stack.Push((nint)cur);
+            cur = cur->NextSiblingObject;
+        }
+        while(cur != null && cur != first && cur != obj && guard++ < 100000);
+    }
+
+    /// <summary>For loading a saved scene: the same piece of this map (same model, same spot).</summary>
+    public nint? FindOnMap(string path, Vector3 mapPosition)
+    {
+        Scan();
+        foreach(var p in _pieces)
+            if(p.Path == path && Vector3.DistanceSquared(p.Position, mapPosition) < 0.0025f)
+                return p.Address;
+        return null;
+    }
+
+    private void OnUpdate(IFramework _)
+    {
+        try
+        {
+            if(!_gPoseService.IsGPosing)
+                return;
+            bool anyInScene = false;
+            foreach(var _m in _worldObjects.MapObjects) { anyInScene = true; break; }
+            if((_picking || anyInScene) && (DateTime.Now - _lastScan).TotalSeconds > 2)
+                Scan();
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Warning(ex, "[Map objects] Reading the map failed, so picking was turned off.");
+            Picking = false;
+        }
+    }
+
+    // ---------- The dots ----------
+
+    private void OnDraw()
+    {
+        if(!_picking)
+            return;
+        try
+        {
+            if(!_gPoseService.IsGPosing)
+            {
+                Picking = false;
+                return;
+            }
+
+            DrawPanel();
+
+            var cam = _cameraManager.CurrentCamera?.ViewPosition;
+            if(cam is not { } camPos)
+                return;
+
+            var draw = ImGui.GetBackgroundDrawList();
+            var mouse = ImGui.GetMousePos();
+            bool overWindow = ImGui.IsWindowHovered(ImGuiHoveredFlags.AnyWindow) || ImGui.IsAnyItemActive();
+
+            Piece? hovered = null;
+            float hoveredDist = float.MaxValue;
+
+            foreach(var p in _pieces)
+            {
+                float dist = Vector3.Distance(camPos, p.Position);
+                if(dist > Range)
+                    continue;
+                if(_worldObjects.HasMapObject(p.Address) || _worldObjects.IsSpawnedByBrio(p.Address))
+                    continue;
+                if(!_gameGui.WorldToScreen(p.Position, out var screen, out bool inView) || !inView)
+                    continue;
+
+                float r = float.Lerp(6f, 3f, Math.Clamp(dist / Range, 0f, 1f));
+                bool hover = !overWindow && Vector2.Distance(mouse, screen) <= r + 5f;
+                if(hover && dist < hoveredDist)
+                {
+                    hovered = p;
+                    hoveredDist = dist;
+                }
+
+                var col = ImGui.GetColorU32(new Vector4(0.45f, 0.95f, 0.6f, 0.9f));
+                draw.AddNgonFilled(screen, r, col, 4);
+                draw.AddNgon(screen, r + 1f, 0xFF000000, 4, 1.5f);
+            }
+
+            if(hovered is { } h)
+            {
+                SetOutline(h.Address);
+                ImGui.SetNextFrameWantCaptureMouse(true); // the click is ours, not the game's
+                using(Dalamud.Interface.Utility.Raii.ImRaii.Tooltip())
+                {
+                    ImGui.TextUnformatted(NiceName(h.Path));
+                    ImGui.TextDisabled($"{hoveredDist:0.0}y away");
+                    ImGui.TextDisabled("Click: add it to your scene\nShift+click: hide it");
+                }
+
+                if(ImGui.IsMouseClicked(ImGuiMouseButton.Left))
+                {
+                    bool hide = ImGui.GetIO().KeyShift;
+                    var piece = h;
+                    ClearOutline();
+                    _framework.RunOnFrameworkThread(() => _worldObjects.AddMapObject(piece.Address, piece.Path, hide));
+                }
+            }
+            else
+            {
+                ClearOutline();
+            }
+
+            if(ImGui.IsKeyPressed(ImGuiKey.Escape))
+                Picking = false;
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Warning(ex, "[Map objects] Picking map pieces failed, so it was turned off.");
+            _picking = false;
+            _outlined = 0;
+        }
+    }
+
+    private void DrawPanel()
+    {
+        var vp = ImGui.GetMainViewport();
+        ImGui.SetNextWindowPos(new Vector2(vp.WorkPos.X + vp.WorkSize.X / 2, vp.WorkPos.Y + 40), ImGuiCond.Appearing, new Vector2(0.5f, 0));
+        if(ImGui.Begin("Pick from the map###billybrio_map_pick", ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoFocusOnAppearing))
+        {
+            ImGui.TextUnformatted("Click a dot to add that piece of the map to your scene.");
+            ImGui.TextDisabled("Shift+click hides it right away. Everything goes back when you leave GPose.");
+            float range = Range;
+            ImGui.SetNextItemWidth(200);
+            if(ImGui.SliderFloat("How far###map_pick_range", ref range, 5f, 100f, "%.0f y"))
+                Range = range;
+            ImGui.SameLine();
+            if(ImGui.Button("Look again###map_pick_rescan"))
+                _lastScan = DateTime.MinValue;
+            if(ImGui.IsItemHovered())
+                ImGui.SetTooltip("Reads the map again (if something new loaded in).");
+            ImGui.SameLine();
+            if(ImGui.Button("Done###map_pick_done"))
+                Picking = false;
+            ImGui.TextDisabled($"{_pieces.Count} map pieces here");
+        }
+        ImGui.End();
+    }
+
+    private static string NiceName(string path)
+    {
+        try
+        {
+            var info = GameDataProvider.Instance.PathDatabase.GetPathDataByPath(path);
+            if(info != null && !string.IsNullOrEmpty(info.Name))
+                return info.Name;
+        }
+        catch { }
+        return System.IO.Path.GetFileNameWithoutExtension(path);
+    }
+
+    private void SetOutline(nint address)
+    {
+        if(_outlined == address)
+            return;
+        ClearOutline();
+        if(!_onMap.Contains(address))
+            return;
+        ((BrioBgObjectEx*)address)->HighlightFlags = 0x43; // yellow
+        _outlined = address;
+    }
+
+    private void ClearOutline()
+    {
+        if(_outlined != 0 && _onMap.Contains(_outlined))
+            ((BrioBgObjectEx*)_outlined)->HighlightFlags = 0x03;
+        _outlined = 0;
+    }
+
+    public override void Dispose()
+    {
+        ClearOutline();
+        _framework.Update -= OnUpdate;
+        _pluginInterface.UiBuilder.Draw -= OnDraw;
+        if(Instance == this)
+            Instance = null;
+        base.Dispose();
+        GC.SuppressFinalize(this);
+    }
+}

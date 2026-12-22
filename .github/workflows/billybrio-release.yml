@@ -2,6 +2,12 @@
 # When the top version in Brio/Resources/Embedded/BillyBrio/billybrio.yaml is new,
 # it also publishes a GitHub release and updates billybrio/repo.json,
 # so Dalamud updates everyone automatically.
+#
+# Test builds: put   testing: true   on the top changelog entry. That version is published
+# as a pre-release and goes ONLY into the testing slot of repo.json, so only people who
+# opted into BillyBrio's testing builds in Dalamud get it. Everyone else keeps the last
+# normal version. To make a tested version official, remove "testing: true" and push again:
+# the exact zip you tested becomes everyone's update (nothing is rebuilt for it).
 name: BillyBrio Build & Release
 
 permissions:
@@ -52,6 +58,19 @@ jobs:
         while ($parts.Count -lt 4) { $parts += "0" }
         $full = ($parts -join '.')
         $exists = git rev-parse -q --verify "refs/tags/v$v"
+
+        # testing: true inside the top entry (before the next "- version:")
+        $top = [regex]::Match($yaml, '(?ms)^\s*-\s*version:\s*"' + [regex]::Escape($v) + '".*?(?=^\s*-\s*version:|\z)').Value
+        $testing = [regex]::IsMatch($top, '(?m)^\s*testing:\s*true\s*$')
+
+        # An already-published test version without the testing flag now: make it official.
+        $stable = ""
+        try { $stable = (Get-Content -Raw "billybrio/repo.json" | ConvertFrom-Json)[0].AssemblyVersion } catch { }
+        $promote = ($exists -and -not $testing -and $stable -ne $full)
+
+        "testing=$(if ($testing) { 'true' } else { 'false' })" >> $env:GITHUB_OUTPUT
+        "promote=$(if ($promote) { 'true' } else { 'false' })" >> $env:GITHUB_OUTPUT
+        Write-Host "Test build: $testing, make official: $promote"
         "version=$v"     >> $env:GITHUB_OUTPUT
         "full=$full"     >> $env:GITHUB_OUTPUT
         "new=$(if ($exists) { 'false' } else { 'true' })" >> $env:GITHUB_OUTPUT
@@ -81,8 +100,8 @@ jobs:
         Get-ChildItem $out -Exclude "BillyBrio", "*.pdb" | Compress-Archive -DestinationPath BillyBrio.zip -Force
         Get-Item BillyBrio.zip
 
-    - name: Publish the release
-      if: steps.ver.outputs.new == 'true'
+    - name: Write the release notes
+      if: steps.ver.outputs.new == 'true' || steps.ver.outputs.promote == 'true'
       shell: pwsh
       run: |
         $v = "${{ steps.ver.outputs.version }}"
@@ -93,10 +112,28 @@ jobs:
         $notes = ($items -join "`n")
         if (-not $notes) { $notes = "BillyBrio v$v" }
         Set-Content notes.md $notes
-        gh release create "v$v" BillyBrio.zip --title "BillyBrio v$v" --notes-file notes.md --target $env:GITHUB_SHA
+
+    - name: Publish the release
+      if: steps.ver.outputs.new == 'true'
+      shell: pwsh
+      run: |
+        $v = "${{ steps.ver.outputs.version }}"
+        if ("${{ steps.ver.outputs.testing }}" -eq "true") {
+          gh release create "v$v" BillyBrio.zip --title "BillyBrio v$v (test build)" --notes-file notes.md --target $env:GITHUB_SHA --prerelease
+        } else {
+          gh release create "v$v" BillyBrio.zip --title "BillyBrio v$v" --notes-file notes.md --target $env:GITHUB_SHA
+        }
+
+    - name: Make the tested version official
+      if: steps.ver.outputs.promote == 'true'
+      shell: pwsh
+      run: |
+        $v = "${{ steps.ver.outputs.version }}"
+        # Same zip you tested: it just stops being a pre-release.
+        gh release edit "v$v" --title "BillyBrio v$v" --prerelease=false --latest
 
     - name: Update repo.json
-      if: steps.ver.outputs.new == 'true'
+      if: steps.ver.outputs.new == 'true' || steps.ver.outputs.promote == 'true'
       shell: pwsh
       run: |
         $v    = "${{ steps.ver.outputs.version }}"
@@ -132,13 +169,28 @@ jobs:
           Changelog              = (Get-Content -Raw notes.md)
           Tags                   = $manifest.Tags
         }
+        # A test build only fills the testing slot: everyone else stays on the last normal version.
+        if ("${{ steps.ver.outputs.testing }}" -eq "true") {
+          try {
+            $old = (Get-Content -Raw "billybrio/repo.json" | ConvertFrom-Json)[0]
+            $entry.AssemblyVersion    = $old.AssemblyVersion
+            $entry.DalamudApiLevel    = $old.DalamudApiLevel
+            $entry.DownloadLinkInstall = $old.DownloadLinkInstall
+            $entry.DownloadLinkUpdate  = $old.DownloadLinkUpdate
+            $entry.Changelog           = $old.Changelog
+          } catch {
+            throw "There's no normal version in repo.json yet, so a test build has nothing to sit next to."
+          }
+        }
+
         New-Item -ItemType Directory -Force billybrio | Out-Null
         ConvertTo-Json -InputObject @($entry) -Depth 10 | Set-Content billybrio/repo.json
 
         git config user.name  "BillyBrio Bot"
         git config user.email "actions@github.com"
         git add billybrio/repo.json
-        git commit -m "[BillyBrio CI] repo.json for v$v"
+        $kind = if ("${{ steps.ver.outputs.testing }}" -eq "true") { " (test build)" } elseif ("${{ steps.ver.outputs.promote }}" -eq "true") { " (now official)" } else { "" }
+        git commit -m "[BillyBrio CI] repo.json for v$v$kind"
         git pull --rebase origin main
         git push origin HEAD:main
 

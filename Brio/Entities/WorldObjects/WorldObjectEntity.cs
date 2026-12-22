@@ -34,6 +34,7 @@ public class WorldObjectEntity(IWorldObject worldObject, IServiceProvider provid
         WorldObjectType.StaticVfx => FontAwesomeIcon.Burst,
         WorldObjectType.Prop => FontAwesomeIcon.Cube,
         WorldObjectType.Furniture => FontAwesomeIcon.Chair,
+        WorldObjectType.MapObject => FontAwesomeIcon.Mountain,
         _ => FontAwesomeIcon.Question
     };
 

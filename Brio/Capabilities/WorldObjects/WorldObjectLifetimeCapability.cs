@@ -9,7 +9,8 @@ public class WorldObjectLifetimeCapability : WorldObjectCapability
     private readonly WorldObjectService _bgObjectService;
 
     public bool CanDestroy => true;
-    public bool CanClone => GameBgObject.ObjectType is WorldObjectType.BgObject or WorldObjectType.Furniture or WorldObjectType.StaticVfx or WorldObjectType.Prop;
+    public bool CanClone => GameBgObject.ObjectType is WorldObjectType.BgObject or WorldObjectType.Furniture or WorldObjectType.StaticVfx or WorldObjectType.Prop or WorldObjectType.MapObject;
+    public bool IsMapObject => GameBgObject.ObjectType is WorldObjectType.MapObject;
 
     public WorldObjectLifetimeCapability(Entity parent, WorldObjectService bgObjectService) : base(parent)
     {

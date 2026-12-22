@@ -27,7 +27,7 @@ public class WorldObjectLifetimeWidget(WorldObjectLifetimeCapability capability)
 
         ImBrio.VerticalSeparator(24, 1);
 
-        if(ImBrio.HoldButton("bglifetime_destroy", "", FontAwesomeIcon.Trash, 1f, new(40, 0), centerTest: true, tooltip: "[HOLD TO DESTROY]", onlyIcon: true))
+        if(ImBrio.HoldButton("bglifetime_destroy", "", FontAwesomeIcon.Trash, 1f, new(40, 0), centerTest: true, tooltip: Capability.IsMapObject ? "[HOLD TO PUT IT BACK]\nTakes it out of your scene and puts it back how the map had it." : "[HOLD TO DESTROY]", onlyIcon: true))
         {
             Capability.Destroy();
         }
@@ -59,9 +59,9 @@ public class WorldObjectLifetimeWidget(WorldObjectLifetimeCapability capability)
         {
             ImGui.Separator();
 
-            if(ImGui.BeginMenu("Destroy###bglifetime_popup_destroy"))
+            if(ImGui.BeginMenu(Capability.IsMapObject ? "Put back###bglifetime_popup_destroy" : "Destroy###bglifetime_popup_destroy"))
             {
-                if(ImGui.MenuItem("Confirm Destruction###bglifetime_popup_destroy_confirm"))
+                if(ImGui.MenuItem(Capability.IsMapObject ? "Put it back how the map had it###bglifetime_popup_destroy_confirm" : "Confirm Destruction###bglifetime_popup_destroy_confirm"))
                     Capability.Destroy();
 
                 ImGui.EndMenu();
