@@ -69,6 +69,7 @@ public class InterfaceConfiguration
     public bool HideObjects { get; set; } = true;      // aetherytes, gathering points, other clickable objects
     public System.Collections.Generic.HashSet<string> ClosedFaceSections { get; set; } = []; // BillyBrio: folded-away expression slider sections
     public System.Collections.Generic.Dictionary<string, string> PaintPicks { get; set; } = []; // BillyBrio Paint: character name -> texture file name you picked
+    public BackgroundBloomSettings BackgroundBloom { get; set; } = new(); // BillyBrio: bloom on the background only
     public bool HideAllOtherEffects { get; set; } = false; // every effect not clearly your actors' is hidden (world effects too)
     public bool MuteHiddenPeople { get; set; } = true;  // Other PCs sound off while people are hidden in GPose
     public int MutedOtherSoundSaved { get; set; } = -1; // the Other PCs volume to put back (-1 = nothing muted)
@@ -102,6 +103,28 @@ public class SavedFaceSlider
     public bool FromLibrary { get; set; }  // made by "Build expression library" from the game's own expressions
     // bone name -> 10 numbers: move X,Y,Z, turn X,Y,Z,W, scale X,Y,Z (all relative to the neutral face)
     public System.Collections.Generic.Dictionary<string, float[]> Bones { get; set; } = [];
+}
+
+/// <summary>BillyBrio: bloom on the background only (characters are left out).</summary>
+public class BackgroundBloomSettings
+{
+    public bool Enabled { get; set; }
+    public int Style { get; set; }                       // 0 = HQ Bloom (prod80), 1 = Hyperblur
+    public float Spill { get; set; } = 0.1f;             // how much of it lands on characters
+    public float SoftEdge { get; set; } = 2f;            // pixels
+
+    // HQ Bloom (the original shader's defaults)
+    public float Amount { get; set; } = 0.5f;
+    public float Threshold { get; set; } = 0.333f;
+    public float GreyValue { get; set; } = 0.333f;
+    public float Exposure { get; set; }
+    public float Width { get; set; } = 30f;
+    public float Saturation { get; set; }
+
+    // Hyperblur
+    public float HyperBlend { get; set; } = 0.256f;
+    public float HyperWhitepoint { get; set; } = 2f;
+    public float HyperSize { get; set; } = 1f;
 }
 
 /// <summary>BillyBrio: a saved look for a set of pictures (BillyDrop setup, plus camera zoom and tilt).</summary>

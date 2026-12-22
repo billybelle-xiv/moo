@@ -118,6 +118,7 @@ guide:
       - "Color: a light's Color section has a Kelvin slider, a green/magenta Tint, real gels with a strength slider, and a Role (key, fill, rim, background, practical)."
       - "Color schemes (select Lights in the list) recolor every light by its role in one click, or build a scheme from any color with the color wheel (complementary, triad...)."
       - "Camera filter (select Lights in the list): warm/cool, tint, exposure, contrast, saturation, split toning, glow, vignette and film looks like Bleach bypass or Moody teal. Live in GPose and in normal screenshots."
+      - "Background bloom (select Lights in the list): makes the bright parts of the background glow without touching your characters. Works together with ReShade: turn the same bloom off there so you don't get it twice."
       - "Film looks (select Lights in the list): Haze for depth (not with BillyDrop on, both use the game's fog) and Day-for-night for a moonlit look from a daytime scene."
       - "Effects, follow and aim are saved with your scenes, and so are each light's Flat X/Y angles, falloff mode and shadow / reflection toggles."
       - "Undo and redo on a light cover everything: moving it, and its settings (color, brightness, range, angles, shapes, gels...). Each finished change is one step."
@@ -164,6 +165,19 @@ guide:
       - "Test builds: to try new things before everyone else, turn on Get plugin testing builds in Dalamud's settings (Experimental tab), then in the plugin installer, open BillyBrio and tick Receive plugin testing versions. Test builds are marked (test build) here."
 
 changelog:
+  - version: "1.0.68"
+    date: "December 22nd 2026"
+    tagline: "Glow behind you"
+    testing: true
+    items:
+      - "New: Background bloom (select Lights in the list, under the camera filter). Bright parts of the background glow while your characters stay clean. It's added before ReShade, so your ReShade preset still works on everything, characters included."
+      - "Two styles: HQ Bloom (prod80's bloom, with the same settings as in ReShade) and Hyperblur (a very wide, soft glow like ReShade's hyperblur)."
+      - "Spill onto characters: 0 keeps them completely clean, a little lets the background's light wrap onto them so they sit in the scene. Soft edge sets how gently the glow fades at their outlines."
+      - "It shows in normal BillyBrio screenshots, ReShade's own screenshots and the portrait preview. It pauses while BillyDrop is on."
+      - "Fix: cloning a light now copies everything: the Character / Object / Dynamic / Reflection toggles, Flat X/Y angles, falloff mode, and its effects, gels, role, follow and aim too."
+      - "Fix: a crash when the game removed a character while BillyBrio was still redrawing it, for example when you got disconnected or logged out during GPose."
+      - "Test these: 1) try both styles with bright lights behind you, and turn the same bloom off in ReShade. 2) Hide the game's windows: the glow should stay the same. 3) Take a normal screenshot and check the glow is in it. 4) Look closely at hair edges. 5) Change a light's toggles and X/Y angles, clone it, and check the clone matches."
+
   - version: "1.0.67"
     date: "December 22nd 2026"
     tagline: "Blend in"

@@ -50,6 +50,6 @@ Only one of Brio or BillyBrio can be turned on at a time.
 
 BillyBrio is built on **Brio** by Minmoose, Asgard and the Brio contributors. All the core posing tools are theirs.
 Please support them: [Ko-fi](https://ko-fi.com/minmoosexiv) · [Brio Discord](https://discord.gg/GCb4srgEaH).
-Expression slider data comes from **Ktisis**. BillyBrio is licensed under GPL-3.0, like Brio.
+Expression slider data comes from **Ktisis**. The HQ Bloom style of the background bloom is ported from **prod80**'s ReShade shaders (MIT). BillyBrio is licensed under GPL-3.0, like Brio.
 
 Problems with BillyBrio's extras? Open an issue here, **not** on Brio's repo.

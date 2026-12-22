@@ -145,9 +145,16 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
     // The game's windows are drawn blended into the screen picture, after the scene is put there.
     private void CheckBeforeWindows(nint ctx)
     {
-        if(t_busy || !WantBeforeWindows || BeforeWindowsDone || InImGui)
+        bool bloom = WantBloom && !BloomDone;
+        bool preview = WantBeforeWindows && !BeforeWindowsDone;
+        if(t_busy || (!bloom && !preview) || InImGui || _presenting)
             return;
         if(!IsScreenPicture(_boundTarget) || !IsBlending(_currentBlend))
+            return;
+        // The bloom first, so the previewer's picture has it too.
+        if(bloom)
+            ApplyBloom(ctx, _boundTarget);
+        if(!preview)
             return;
         t_busy = true;
         try
@@ -163,6 +170,56 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
         finally
         {
             t_busy = false;
+        }
+    }
+
+    // ---------- BillyBrio background bloom ----------
+    public volatile bool WantBloom;     // on this frame
+    public volatile bool BloomDone;     // already drawn this frame
+    public bool SeesFrameEnd => _present != null;
+    private bool _presenting;           // the game is showing the frame (ReShade and Dalamud draw in here)
+
+    private delegate void PresentDelegate(FFXIVClientStructs.FFXIV.Client.Graphics.Kernel.SwapChain* swapChain);
+    private Hook<PresentDelegate>? _present;
+
+    private void ApplyBloom(nint ctx, nint screenPicture)
+    {
+        BloomDone = true; // once per frame, whatever happens
+        t_busy = true;
+        try
+        {
+            BackgroundBloom.Instance?.Apply((ID3D11DeviceContext*)ctx, screenPicture);
+        }
+        catch(Exception ex)
+        {
+            WantBloom = false;
+            BackgroundBloom.Instance?.Stop(ex);
+        }
+        finally
+        {
+            t_busy = false;
+        }
+    }
+
+    // The game is about to show the frame, with ReShade and Dalamud drawing inside this call. With no game
+    // windows on screen (hidden, or during a screenshot) the bloom hasn't been drawn yet: last chance.
+    private void PresentDetour(FFXIVClientStructs.FFXIV.Client.Graphics.Kernel.SwapChain* swapChain)
+    {
+        if(WantBloom && !BloomDone && swapChain != null)
+        {
+            var kernel = FFXIVClientStructs.FFXIV.Client.Graphics.Kernel.Device.Instance();
+            if(kernel != null && kernel->SwapChain == swapChain && kernel->D3D11DeviceContext != null && swapChain->BackBuffer != null)
+                ApplyBloom((nint)kernel->D3D11DeviceContext, (nint)swapChain->BackBuffer->D3D11Texture2D);
+        }
+        _presenting = true;
+        try
+        {
+            _present!.Original(swapChain);
+        }
+        finally
+        {
+            _presenting = false;
+            BloomDone = false; // next frame
         }
     }
 
@@ -213,6 +270,18 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 
             _drawIndexed.Enable(); _draw.Enable(); _drawIndexedInstanced.Enable(); _drawInstanced.Enable();
             _omSetBlendState.Enable(); _omSetRenderTargets.Enable();
+
+            try
+            {
+                _present = _interop.HookFromAddress<PresentDelegate>((nint)FFXIVClientStructs.FFXIV.Client.Graphics.Kernel.SwapChain.Addresses.Present.Value, PresentDetour);
+                _present.Enable();
+            }
+            catch(Exception ex)
+            {
+                // Only the background bloom needs it (when the game's windows are hidden); BillyDrop doesn't.
+                _present = null;
+                Brio.Log.Warning(ex, "[Bloom] Couldn't watch for the end of the frame: background bloom only shows while a game window is on screen.");
+            }
 
             Status = "Ready.";
             Brio.Log.Info("[FlatBG] In-game background painting is ready.");
@@ -380,7 +449,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
         // Only needed until the background is painted for this frame (or not at all when off),
         // and while the portrait previewer is waiting for the game's windows.
         bool forBillyDrop = Enabled && !InjectedThisFrame && MainPicture != 0;
-        bool forPreview = WantBeforeWindows && !BeforeWindowsDone && !InImGui;
+        bool forPreview = ((WantBeforeWindows && !BeforeWindowsDone) || (WantBloom && !BloomDone)) && !InImGui && !_presenting;
         if(!forBillyDrop && !forPreview)
         {
             _boundTarget = 0;
@@ -615,6 +684,8 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
     {
         _drawIndexed?.Dispose(); _draw?.Dispose(); _drawIndexedInstanced?.Dispose(); _drawInstanced?.Dispose();
         _omSetBlendState?.Dispose(); _omSetRenderTargets?.Dispose(); _omSetDepthStencilState?.Dispose();
+        _present?.Dispose();
+        _present = null;
         _omSetDepthStencilState = null;
         _drawIndexed = null; _draw = null; _drawIndexedInstanced = null; _drawInstanced = null;
         _omSetBlendState = null; _omSetRenderTargets = null;

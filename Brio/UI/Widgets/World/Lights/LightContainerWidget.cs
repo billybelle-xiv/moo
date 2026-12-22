@@ -22,6 +22,7 @@ public class LightContainerWidget(LightContainerCapability capability) : Widget<
         DrawColorSchemes();
         ImGui.Spacing();
         DrawCameraFilter();
+        DrawBackgroundBloom();
         ImGui.Spacing();
         ImGui.TextUnformatted("Film looks");
 
@@ -110,6 +111,91 @@ public class LightContainerWidget(LightContainerCapability capability) : Widget<
                     _ => "Key, rim and background in neighbouring colors: calm and harmonious.",
                 });
         }
+    }
+
+    // BillyBrio: bloom on the background only
+    private static void DrawBackgroundBloom()
+    {
+        if(!ImGui.CollapsingHeader("Background bloom (not on characters)###background_bloom"))
+            return;
+        var config = global::Brio.Config.ConfigurationService.Instance;
+        var s = config.Configuration.Interface.BackgroundBloom;
+        bool changed = false;
+
+        ImGui.TextDisabled("Bright parts of the background glow, your characters stay clean.\nIt's added before ReShade, so ReShade still works on everything.");
+        bool on = s.Enabled;
+        if(ImGui.Checkbox("On###bb_on", ref on))
+        {
+            s.Enabled = on;
+            changed = true;
+        }
+        ImGui.SameLine();
+        if(ImGui.SmallButton("Reset###bb_reset"))
+        {
+            config.Configuration.Interface.BackgroundBloom = new() { Enabled = s.Enabled, Style = s.Style };
+            s = config.Configuration.Interface.BackgroundBloom;
+            changed = true;
+        }
+        if(s.Enabled)
+        {
+            if(global::Brio.Game.World.BackgroundBloom.BlockedByBillyDrop)
+                ImGui.TextColored(new System.Numerics.Vector4(1f, 0.8f, 0.4f, 1f), "Paused while BillyDrop is on (there's no background to glow).");
+            else if(global::Brio.Game.World.BackgroundBloom.Instance is { Status: { Length: > 0 } st })
+                ImGui.TextColored(new System.Numerics.Vector4(1f, 0.6f, 0.6f, 1f), st);
+
+            var names = global::Brio.Game.World.BackgroundBloom.StyleNames;
+            int style = Math.Clamp(s.Style, 0, names.Length - 1);
+            ImGui.SetNextItemWidth(-1);
+            if(ImGui.BeginCombo("###bb_style", $"Style: {names[style]}"))
+            {
+                for(int i = 0; i < names.Length; i++)
+                {
+                    if(ImGui.Selectable($"{names[i]}###bb_style_{i}", i == style))
+                    {
+                        s.Style = i;
+                        changed = true;
+                    }
+                    if(ImGui.IsItemHovered())
+                        ImGui.SetTooltip(i == 0
+                            ? "PD80's bloom: only things brighter than the threshold glow."
+                            : "A very wide, soft glow over the whole background, like ReShade's hyperblur.");
+                }
+                ImGui.EndCombo();
+            }
+
+            bool Slider(string id, float value, float min, float max, string format, string tip, Action<float> set)
+            {
+                ImGui.SetNextItemWidth(-1);
+                if(ImGui.SliderFloat($"###bb_{id}", ref value, min, max, format))
+                    set(value);
+                bool done = ImGui.IsItemDeactivatedAfterEdit();
+                if(ImGui.IsItemHovered())
+                    ImGui.SetTooltip(tip);
+                return done;
+            }
+
+            if(s.Style == 1)
+            {
+                changed |= Slider("blend", s.HyperBlend, 0f, 1f, "Strength %.3f", "ReShade calls this Blend. Low values work best (around 0.1 to 0.3).", x => s.HyperBlend = x);
+                changed |= Slider("white", s.HyperWhitepoint, 1f, 3f, "Bright lights %.2f", "ReShade calls this Log HDR Whitepoint.\nHigher makes the brightest spots glow much stronger.", x => s.HyperWhitepoint = x);
+                changed |= Slider("size", s.HyperSize, 1f, 4f, "Size %.2f", "ReShade calls this Offset. Higher spreads the glow wider.\nAbove about 2 it can start to look blocky.", x => s.HyperSize = x);
+            }
+            else
+            {
+                changed |= Slider("mix", s.Amount, 0f, 1f, "Strength %.2f", "ReShade calls this Bloom Mix.", x => s.Amount = x);
+                changed |= Slider("limit", s.Threshold, 0f, 1f, "Threshold %.3f", "How bright something has to be before it glows. Higher means only the brightest parts do.", x => s.Threshold = x);
+                changed |= Slider("width", s.Width, 10f, 300f, "Width %.0f", "How far the glow spreads.", x => s.Width = x);
+                changed |= Slider("exposure", s.Exposure, -1f, 5f, "Exposure %.2f", "Makes the glow itself brighter.", x => s.Exposure = x);
+                changed |= Slider("grey", s.GreyValue, 0f, 1f, "Grey value %.3f", "ReShade calls this Bloom Exposure 50%% Greyvalue. Another way to make the glow brighter or darker.", x => s.GreyValue = x);
+                changed |= Slider("sat", s.Saturation, 0f, 2f, "Extra color %.2f", "ReShade calls this Bloom Add Saturation.", x => s.Saturation = x);
+            }
+            ImGui.Separator();
+            changed |= Slider("spill", s.Spill, 0f, 1f, "Spill onto characters %.2f", "How much of the background's glow lands on your characters.\n0 keeps them completely clean, 1 is like normal bloom.\nA little helps them sit in the scene.", x => s.Spill = x);
+            changed |= Slider("edge", s.SoftEdge, 0.5f, 12f, "Soft edge %.1f px", "How gently the glow fades out at your characters' outlines.", x => s.SoftEdge = x);
+            ImGui.TextDisabled("Using the same bloom in ReShade? Turn it off there,\nor you get it twice (and on your characters).");
+        }
+        if(changed)
+            config.ApplyChange();
     }
 
     private static void DrawCameraFilter()

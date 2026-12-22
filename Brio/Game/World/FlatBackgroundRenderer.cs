@@ -1271,6 +1271,8 @@ float4 PSMain(VSOut i) : SV_Target
     {
         // Portrait previewer: the picture with the game's windows, before anything of ours is drawn.
         PortraitPreviewRenderer.Instance?.QueueFirst();
+        // Background bloom: gets ready for the game's next frame (it's drawn inside it).
+        BackgroundBloom.Instance?.Prepare();
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         try
         {

@@ -330,43 +330,15 @@ public unsafe class LightingService : MediatorSubscriberBase
 
         _framework.RunOnFrameworkThread(() =>
         {
-            // Spawn a new GameLight
-            var clonedGameLight = SpawnGameLight(sourceLight.GameLight->RenderLight->EmissionType);
-
-            // Copy properties from the source light to the cloned light
-            clonedGameLight->Transform.Position = sourceLight.GameLight->Transform.Position;
-            clonedGameLight->Transform.Rotation = sourceLight.GameLight->Transform.Rotation;
-
-            Light clonedLight = new(clonedGameLight, clonedGameLight->Transform.Position, clonedGameLight->Transform.Rotation, clonedGameLight->Transform.Scale);
-            clonedLight.SetIndex(_spawnedLights.Add(clonedLight));
-
-            if(clonedGameLight->RenderLight != null && sourceLight.GameLight->RenderLight != null)
+            // BillyBrio: the same copy scenes use, so a clone always gets everything a saved light does
+            // (character/object/dynamic/reflection toggles, flat X/Y angles, falloff mode, effects, follow and aim).
+            var dto = SaveLightDTO(sourceLight, Vector3.Zero);
+            if(dto is null)
             {
-                clonedGameLight->RenderLight->Color = sourceLight.GameLight->RenderLight->Color;
-                clonedGameLight->RenderLight->Intensity = sourceLight.GameLight->RenderLight->Intensity;
-                clonedGameLight->RenderLight->Range = sourceLight.GameLight->RenderLight->Range;
-                clonedGameLight->RenderLight->FalloffFactor = sourceLight.GameLight->RenderLight->FalloffFactor;
-                clonedGameLight->RenderLight->SpotLightAngleDegrees = sourceLight.GameLight->RenderLight->SpotLightAngleDegrees;
-                clonedGameLight->RenderLight->AngularFalloffDegrees = sourceLight.GameLight->RenderLight->AngularFalloffDegrees;
-                clonedGameLight->RenderLight->CharacterShadowRange = sourceLight.GameLight->RenderLight->CharacterShadowRange;
-                clonedGameLight->RenderLight->ShadowPlaneNear = sourceLight.GameLight->RenderLight->ShadowPlaneNear;
-                clonedGameLight->RenderLight->ShadowPlaneFar = sourceLight.GameLight->RenderLight->ShadowPlaneFar;
+                Brio.Log.Error("Couldn't read the light to clone it.");
+                return;
             }
-
-            clonedGameLight->Update();
-
-            var e = CreateEntity(clonedLight);
-            e.Transform = new Transform
-            {
-                Position = clonedGameLight->Transform.Position,
-                Rotation = clonedGameLight->Transform.Rotation,
-                Scale = clonedGameLight->Transform.Scale
-            };
-
-            foreach(var gameLight in _spawnedLights.AsEnumerable())
-            {
-                Brio.Log.Debug($"Cloned BrioLight address: {gameLight.Address}");
-            }
+            SpawnFromDTO(dto);
         });
     }
 
