@@ -391,11 +391,6 @@ float4 PSMain(VSOut i) : SV_Target
         {
             Instance?.Render();
         }
-        finally
-        {
-            if(BackgroundInjector.Instance is { } inj)
-                inj.InImGui = false; // our drawing is done: the game's next frame comes next
-        }
         catch(Exception ex)
         {
             if(Instance is { } r)
@@ -404,6 +399,11 @@ float4 PSMain(VSOut i) : SV_Target
                 r.Status = ex.Message;
             }
             Brio.Log.Error(ex, "[PortraitPreview] Drawing failed; turning it off.");
+        }
+        finally
+        {
+            if(BackgroundInjector.Instance is { } inj)
+                inj.InImGui = false; // our drawing is done: the game's next frame comes next
         }
     }
 
