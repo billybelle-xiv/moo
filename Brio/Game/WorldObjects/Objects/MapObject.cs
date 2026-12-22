@@ -1,30 +1,43 @@
 using Brio.Core;
 using Brio.Resources;
-using FFXIVClientStructs.FFXIV.Client.Graphics.Scene;
 using System;
 using System.Numerics;
 
 using BrioBgObjectEx = Brio.Game.WorldObjects.Interop.BgObjectEx;
+using SceneObject = FFXIVClientStructs.FFXIV.Client.Graphics.Scene.Object;
+using SceneDrawObject = FFXIVClientStructs.FFXIV.Client.Graphics.Scene.DrawObject;
+using GameObjectStruct = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
 
 namespace Brio.Game.WorldObjects.Objects;
 
 /// <summary>
-/// BillyBrio: a piece of the map itself (a wall, a lamp post, a venue's table...) that you
-/// picked in GPose so you can hide, move, turn or resize it. Brio doesn't own it: the game
-/// made it and keeps it, so "removing" it from your scene just puts it back how it was.
-/// Everything is put back when you leave GPose too.
+/// BillyBrio: a piece of the map itself (a wall, a lamp post, a venue's table...) or an
+/// event object (like a seasonal event's big tree) that you picked in GPose so you can hide,
+/// move, turn or resize it. Brio doesn't own it: the game made it and keeps it, so "removing"
+/// it from your scene just puts it back how it was. Everything is put back when you leave GPose.
 /// Finding the map's pieces is ported from Ktisis (GPL-3.0, github.com/ktisis-tools/Ktisis).
 /// </summary>
 public unsafe class MapObject : WorldObject
 {
-    public BrioBgObjectEx* BgObject;
+    private nint _draw;            // the model (a map piece, or an event object's model)
+    private nint _game;            // event objects: the game object it belongs to (0 for map pieces)
+    private readonly bool _isBg;   // map-piece style model (vs. a character-style model)
 
     private readonly Transform _mapTransform;
     private readonly byte _mapTransparency;
+    private readonly bool _mapVisible;
+    private readonly Vector3 _gamePosition;
+    private readonly float _gameRotation;
+    private readonly float _gameScale;
+    private bool _hidden;
+    private bool _moved;
     private bool _released;
+
+    public BrioBgObjectEx* BgObject => _isBg ? (BrioBgObjectEx*)_draw : null;
 
     /// <summary>Where the map put it: how a saved scene finds the same piece again.</summary>
     public Vector3 MapPosition => _mapTransform.Position;
+    public bool IsEventObject => _game != 0;
 
     public override WorldObjectType ObjectType => WorldObjectType.MapObject;
     public override string FriendlyName { get; protected set; } = "Map Object";
@@ -34,6 +47,8 @@ public unsafe class MapObject : WorldObject
         {
             if(string.IsNullOrEmpty(field))
             {
+                if(!Path.EndsWith(".mdl"))
+                    return field = FriendlyName;
                 var info = GameDataProvider.Instance.PathDatabase.GetPathDataByPath(Path);
                 if(info != null)
                     FriendlyName = info.Name;
@@ -44,7 +59,7 @@ public unsafe class MapObject : WorldObject
         set;
     }
 
-    public override nint Address => _released ? 0 : (nint)BgObject;
+    public override nint Address => _released ? 0 : _draw;
 
     /// <summary>
     /// The map can drop a piece while you're in GPose (rarely). MapObjectPicker checks the map
@@ -52,25 +67,47 @@ public unsafe class MapObject : WorldObject
     /// </summary>
     public bool StillOnMap { get; set; } = true;
 
-    public override bool IsValid => !_released && BgObject != null && StillOnMap;
+    public override bool IsValid => !_released && _draw != 0 && StillOnMap;
+
+    private SceneObject* Obj => (SceneObject*)_draw;
 
     public override bool IsVisible
     {
-        get => !IsValid || BgObject->Transparency != 255;
+        get => !IsValid || !_hidden;
         set
         {
-            if(IsValid)
+            _hidden = !value;
+            if(!IsValid)
+                return;
+            if(_isBg)
                 BgObject->Transparency = value ? _mapTransparency == 255 ? (byte)0 : _mapTransparency : (byte)255;
+            else
+                ((SceneDrawObject*)_draw)->IsVisible = value && _mapVisible;
         }
     }
 
-    public MapObject(nint address, string path)
+    public MapObject(nint drawAddress, string path, nint gameObject = 0, string? name = null)
     {
-        BgObject = (BrioBgObjectEx*)address;
+        _draw = drawAddress;
+        _game = gameObject;
+        _isBg = Obj->GetObjectType() == FFXIVClientStructs.FFXIV.Client.Graphics.Scene.ObjectType.BgObject;
         Path = path;
-        var bg = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.BgObject*)address;
-        _mapTransform = new Transform { Position = bg->Position, Rotation = bg->Rotation, Scale = bg->Scale };
-        _mapTransparency = BgObject->Transparency;
+        if(!string.IsNullOrEmpty(name))
+            FriendlyName = name;
+
+        _mapTransform = new Transform { Position = Obj->Position, Rotation = Obj->Rotation, Scale = Obj->Scale };
+        _mapTransparency = _isBg ? BgObject->Transparency : (byte)0;
+        _mapVisible = ((SceneDrawObject*)_draw)->IsVisible;
+        _hidden = _isBg && _mapTransparency == 255;
+
+        if(_game != 0)
+        {
+            var go = (GameObjectStruct*)_game;
+            _gamePosition = go->Position;
+            _gameRotation = go->Rotation;
+            _gameScale = go->Scale;
+        }
+
         Transform = _mapTransform;
         OriginalTransform = _mapTransform;
     }
@@ -78,40 +115,99 @@ public unsafe class MapObject : WorldObject
     public override Transform GetTransform()
     {
         if(!IsValid) return Transform;
-        var bg = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.BgObject*)BgObject;
-        return new Transform { Position = bg->Position, Rotation = bg->Rotation, Scale = bg->Scale };
+        return new Transform { Position = Obj->Position, Rotation = Obj->Rotation, Scale = Obj->Scale };
     }
 
     public override void SetTransform(Transform transform)
     {
         Transform = transform;
+        _moved = !transform.Equals(_mapTransform);
+        Apply(transform);
+    }
+
+    private void Apply(Transform transform)
+    {
         if(!IsValid) return;
-        var bg = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.BgObject*)BgObject;
-        bg->Position = transform.Position;
-        bg->Rotation = transform.Rotation;
-        bg->Scale = transform.Scale;
-        if(BgObject->ModelResourceHandle != null)
+        Obj->Position = transform.Position;
+        Obj->Rotation = transform.Rotation;
+        Obj->Scale = transform.Scale;
+
+        if(_isBg)
         {
-            BgObject->UpdateCulling();
-            BgObject->UpdateTransforms();
+            if(BgObject->ModelResourceHandle != null)
+            {
+                BgObject->UpdateCulling();
+                BgObject->UpdateTransforms();
+            }
         }
+        else if(_game != 0)
+        {
+            // Event objects: the game object leads, so move it too (it only knows its turn left/right).
+            var go = (GameObjectStruct*)_game;
+            go->Position = transform.Position;
+            var fwd = Vector3.Transform(Vector3.UnitZ, transform.Rotation);
+            go->Rotation = MathF.Atan2(fwd.X, fwd.Z);
+            go->Scale = transform.Scale.Y;
+        }
+    }
+
+    /// <summary>
+    /// Called every frame: event objects get put back by the game now and then, so we keep
+    /// them how you set them.
+    /// </summary>
+    public void Keep()
+    {
+        if(!IsValid || _isBg)
+            return;
+        if(_moved)
+        {
+            Obj->Position = Transform.Position;
+            Obj->Rotation = Transform.Rotation;
+            Obj->Scale = Transform.Scale;
+        }
+        if(_hidden && ((SceneDrawObject*)_draw)->IsVisible)
+            ((SceneDrawObject*)_draw)->IsVisible = false;
     }
 
     public void SetOutline(bool on)
     {
-        if(IsValid)
+        if(!IsValid) return;
+        if(_isBg)
             BgObject->HighlightFlags = on ? (byte)0x43 : (byte)0x03; // yellow outline / none
+        else if(_game != 0)
+            ((GameObjectStruct*)_game)->Highlight(on ? FFXIVClientStructs.FFXIV.Client.Game.Object.ObjectHighlightColor.Yellow : FFXIVClientStructs.FFXIV.Client.Game.Object.ObjectHighlightColor.None);
     }
 
-    /// <summary>Puts the piece back exactly how the map had it.</summary>
+    /// <summary>Puts it back exactly how the map had it.</summary>
     public void PutBack()
     {
         if(!IsValid) return;
         try
         {
-            BgObject->Transparency = _mapTransparency;
-            BgObject->HighlightFlags = 0x03;
-            SetTransform(_mapTransform);
+            _hidden = false;
+            _moved = false;
+            SetOutline(false);
+            if(_isBg)
+                BgObject->Transparency = _mapTransparency;
+            else
+                ((SceneDrawObject*)_draw)->IsVisible = _mapVisible;
+
+            Obj->Position = _mapTransform.Position;
+            Obj->Rotation = _mapTransform.Rotation;
+            Obj->Scale = _mapTransform.Scale;
+            if(_isBg && BgObject->ModelResourceHandle != null)
+            {
+                BgObject->UpdateCulling();
+                BgObject->UpdateTransforms();
+            }
+            if(_game != 0)
+            {
+                var go = (GameObjectStruct*)_game;
+                go->Position = _gamePosition;
+                go->Rotation = _gameRotation;
+                go->Scale = _gameScale;
+            }
+            Transform = _mapTransform;
         }
         catch(Exception ex)
         {
@@ -126,7 +222,8 @@ public unsafe class MapObject : WorldObject
     {
         PutBack();
         _released = true;
-        BgObject = null;
+        _draw = 0;
+        _game = 0;
         GC.SuppressFinalize(this);
     }
 }

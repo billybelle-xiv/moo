@@ -37,7 +37,39 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
     private readonly VirtualCameraManager _cameraManager;
     private readonly WorldObjectService _worldObjects;
 
-    private record struct Piece(nint Address, string Path, Vector3 Position);
+    private record struct Piece(nint Address, string Path, Vector3 Position, nint Game = 0, string? Name = null)
+    {
+        // Its box (read when the map is read), so big things count as soon as any part is in range.
+        public Vector3 BoxMin = Position;
+        public Vector3 BoxMax = Position;
+
+        public readonly float DistanceFrom(Vector3 at) => Vector3.Distance(at, Vector3.Clamp(at, BoxMin, BoxMax));
+    }
+
+    private static void ReadBox(ref Piece p)
+    {
+        try
+        {
+            var obj = (SceneObject*)p.Address;
+            if(obj->GetObjectType() == GameObjectType.BgObject)
+            {
+                var bg = (BrioBgObjectEx*)p.Address;
+                if(bg->ModelResourceHandle == null || bg->ModelResourceHandle->LoadState != 7)
+                    return; // not loaded yet: asking for its box would crash
+            }
+            FFXIVClientStructs.FFXIV.Common.Math.AxisAlignedBounds box;
+            ((FFXIVClientStructs.FFXIV.Client.Graphics.Scene.DrawObject*)p.Address)->ComputeAxisAlignedBounds(&box);
+            Vector3 min = box.Min, max = box.Max;
+            if(float.IsNaN(min.X) || float.IsNaN(max.X) || Vector3.Distance(min, max) > 2000f)
+                return;
+            p.BoxMin = Vector3.Min(min, max);
+            p.BoxMax = Vector3.Max(min, max);
+        }
+        catch { /* keep the plain spot */ }
+    }
+
+    /// <summary>A piece found again for a saved scene.</summary>
+    public record struct Found(nint Draw, nint Game, string? Name);
 
     private readonly List<Piece> _pieces = [];
     private readonly HashSet<nint> _onMap = [];
@@ -67,8 +99,11 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
         }
     }
 
-    public MapObjectPicker(IDalamudPluginInterface pluginInterface, IFramework framework, IGameGui gameGui, GPoseService gPoseService, VirtualCameraManager cameraManager, WorldObjectService worldObjects, Mediator mediator) : base(mediator)
+    private readonly IObjectTable _objectTable;
+
+    public MapObjectPicker(IDalamudPluginInterface pluginInterface, IFramework framework, IGameGui gameGui, GPoseService gPoseService, VirtualCameraManager cameraManager, WorldObjectService worldObjects, IObjectTable objectTable, Mediator mediator) : base(mediator)
     {
+        _objectTable = objectTable;
         _pluginInterface = pluginInterface;
         _framework = framework;
         _gameGui = gameGui;
@@ -122,16 +157,75 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
                     _onMap.Add((nint)obj);
                     var path = handle->FileName.ToString();
                     if(!string.IsNullOrEmpty(path))
-                        _pieces.Add(new Piece((nint)obj, path, ((SceneBgObject*)obj)->Position));
+                    {
+                        var piece = new Piece((nint)obj, path, ((SceneBgObject*)obj)->Position);
+                        ReadBox(ref piece);
+                        _pieces.Add(piece);
+                    }
                 }
             }
 
             PushChildren(obj, stack);
         }
 
+        ScanEventObjects();
+
         // Anything in your scene the map dropped: stop touching it.
         foreach(var map in _worldObjects.MapObjects)
-            map.StillOnMap = _onMap.Contains((nint)map.BgObject);
+            map.StillOnMap = _onMap.Contains(map.Address);
+    }
+
+    private bool _loggedEvents;
+
+    /// <summary>
+    /// Event objects (seasonal decorations like a big event tree, and other placed things):
+    /// they're listed with players and NPCs, not with the map, and can use either kind of model.
+    /// </summary>
+    private void ScanEventObjects()
+    {
+        int found = 0;
+        foreach(var o in _objectTable)
+        {
+            if(o is null || o.Address == 0)
+                continue;
+            var go = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)o.Address;
+            var kind = go->ObjectKind;
+            if(kind is not (FFXIVClientStructs.FFXIV.Client.Game.Object.ObjectKind.EventObj
+                or FFXIVClientStructs.FFXIV.Client.Game.Object.ObjectKind.AreaObject
+                or FFXIVClientStructs.FFXIV.Client.Game.Object.ObjectKind.HousingEventObject
+                or FFXIVClientStructs.FFXIV.Client.Game.Object.ObjectKind.ReactionEventObject
+                or FFXIVClientStructs.FFXIV.Client.Game.Object.ObjectKind.Aetheryte))
+                continue;
+
+            var draw = (SceneObject*)go->DrawObject;
+            if(draw == null)
+                continue;
+            nint addr = (nint)draw;
+            if(_onMap.Contains(addr))
+                continue; // already found as a map piece
+
+            string path;
+            if(draw->GetObjectType() == GameObjectType.BgObject && ((BrioBgObjectEx*)draw)->ModelResourceHandle != null)
+                path = ((BrioBgObjectEx*)draw)->ModelResourceHandle->FileName.ToString();
+            else if(draw->GetObjectType() == GameObjectType.CharacterBase)
+                path = $"eobj:{go->BaseId}";
+            else
+                continue;
+
+            string name = o.Name.TextValue;
+            if(string.IsNullOrWhiteSpace(name))
+                name = $"Event object {go->BaseId}";
+
+            _onMap.Add(addr);
+            var ev = new Piece(addr, path, (Vector3)draw->Position, (nint)go, name);
+            ReadBox(ref ev);
+            _pieces.Add(ev);
+            found++;
+            if(!_loggedEvents)
+                Brio.Log.Debug($"[Map objects] Event object: {name} ({kind}, {path})");
+        }
+        if(found > 0)
+            _loggedEvents = true;
     }
 
     private static void PushChildren(SceneObject* obj, Stack<nint> stack)
@@ -150,12 +244,12 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
     }
 
     /// <summary>For loading a saved scene: the same piece of this map (same model, same spot).</summary>
-    public nint? FindOnMap(string path, Vector3 mapPosition)
+    public Found? FindOnMap(string path, Vector3 mapPosition)
     {
         Scan();
         foreach(var p in _pieces)
             if(p.Path == path && Vector3.DistanceSquared(p.Position, mapPosition) < 0.0025f)
-                return p.Address;
+                return new Found(p.Address, p.Game, p.Name);
         return null;
     }
 
@@ -210,7 +304,7 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
 
             foreach(var p in _pieces)
             {
-                float dist = Vector3.Distance(camPos, p.Position);
+                float dist = p.DistanceFrom(camPos);
                 if(dist > Range)
                     continue;
                 if(_worldObjects.HasMapObject(p.Address) || _worldObjects.IsSpawnedByBrio(p.Address))
@@ -240,7 +334,7 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
                 if(under is { } u)
                 {
                     hovered = u;
-                    hoveredDist = Vector3.Distance(camPos, u.Position);
+                    hoveredDist = u.DistanceFrom(camPos);
                 }
             }
 
@@ -251,7 +345,9 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
                 // The game keeps the mouse (so dragging still turns the camera): we only act on a quick click.
                 using(Dalamud.Interface.Utility.Raii.ImRaii.Tooltip())
                 {
-                    ImGui.TextUnformatted(NiceName(h.Path));
+                    ImGui.TextUnformatted(h.Name ?? NiceName(h.Path));
+                    if(h.Game != 0)
+                        ImGui.TextDisabled("Event object");
                     ImGui.TextDisabled($"{hoveredDist:0.0}y away");
                     ImGui.TextDisabled(inScene ? "Already in your scene. Click: select it" : "Click: add it to your scene\nShift+click: hide it");
                 }
@@ -271,7 +367,7 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
                     if(inScene)
                         _framework.RunOnFrameworkThread(() => _worldObjects.SelectByAddress(piece.Address));
                     else
-                        _framework.RunOnFrameworkThread(() => _worldObjects.AddMapObject(piece.Address, piece.Path, hide));
+                        _framework.RunOnFrameworkThread(() => _worldObjects.AddMapObject(piece.Address, piece.Path, hide, gameObject: piece.Game, name: piece.Name));
                 }
             }
             else
@@ -341,13 +437,16 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
 
         foreach(var p in _pieces)
         {
-            if(Vector3.Distance(camPos, p.Position) > Range + 15f)
+            if(p.DistanceFrom(camPos) > Range)
                 continue;
-            var bg = (BrioBgObjectEx*)p.Address;
-            if(bg->ModelResourceHandle == null || bg->ModelResourceHandle->LoadState != 7)
-                continue; // not loaded yet: asking for its box would crash
-            if(bg->Transparency == 255 && !_worldObjects.HasMapObject(p.Address))
-                continue; // invisible
+            if(((SceneObject*)p.Address)->GetObjectType() == GameObjectType.BgObject)
+            {
+                var bg = (BrioBgObjectEx*)p.Address;
+                if(bg->ModelResourceHandle == null || bg->ModelResourceHandle->LoadState != 7)
+                    continue; // not loaded yet: asking for its box would crash
+                if(bg->Transparency == 255 && !_worldObjects.HasMapObject(p.Address))
+                    continue; // invisible
+            }
 
             var draw = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.DrawObject*)p.Address;
             if(!draw->IsVisible)
@@ -420,6 +519,8 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
         return System.IO.Path.GetFileNameWithoutExtension(path);
     }
 
+    private nint _outlinedGame;
+
     private void SetOutline(nint address)
     {
         if(_outlined == address)
@@ -427,15 +528,29 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
         ClearOutline();
         if(!_onMap.Contains(address))
             return;
-        ((BrioBgObjectEx*)address)->HighlightFlags = 0x43; // yellow
+        nint game = 0;
+        foreach(var p in _pieces)
+            if(p.Address == address) { game = p.Game; break; }
+
+        if(((SceneObject*)address)->GetObjectType() == GameObjectType.BgObject)
+            ((BrioBgObjectEx*)address)->HighlightFlags = 0x43; // yellow
+        else if(game != 0)
+            ((FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)game)->Highlight(FFXIVClientStructs.FFXIV.Client.Game.Object.ObjectHighlightColor.Yellow);
         _outlined = address;
+        _outlinedGame = game;
     }
 
     private void ClearOutline()
     {
         if(_outlined != 0 && _onMap.Contains(_outlined))
-            ((BrioBgObjectEx*)_outlined)->HighlightFlags = 0x03;
+        {
+            if(((SceneObject*)_outlined)->GetObjectType() == GameObjectType.BgObject)
+                ((BrioBgObjectEx*)_outlined)->HighlightFlags = 0x03;
+            else if(_outlinedGame != 0)
+                ((FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)_outlinedGame)->Highlight(FFXIVClientStructs.FFXIV.Client.Game.Object.ObjectHighlightColor.None);
+        }
         _outlined = 0;
+        _outlinedGame = 0;
     }
 
     public override void Dispose()

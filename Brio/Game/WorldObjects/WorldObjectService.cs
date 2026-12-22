@@ -113,8 +113,9 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                     break;
 
                 case MapObject map:
-                    if(map.IsValid && map.IsDirty && map.BgObject->ModelResourceHandle != null)
+                    if(map.IsValid && map.BgObject != null && map.IsDirty && map.BgObject->ModelResourceHandle != null)
                         map.BgObject->UpdateCulling();
+                    map.Keep(); // event objects: keep them how you set them
                     break;
 
                 case FurnitureObject furniture:
@@ -267,12 +268,12 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
     }
 
     /// <summary>Adds a piece of the map to your scene (and selects it), so you can hide, move or resize it.</summary>
-    public MapObject? AddMapObject(nint address, string path, bool hide = false, bool select = true)
+    public MapObject? AddMapObject(nint address, string path, bool hide = false, bool select = true, nint gameObject = 0, string? name = null)
     {
         if(address == 0 || HasMapObject(address))
             return null;
 
-        var handle = new MapObject(address, path);
+        var handle = new MapObject(address, path, gameObject, name);
         handle.SetIndex(_spawnedObjects.Add(handle));
         CreateAndAttachEntity(handle);
 
@@ -312,12 +313,12 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                     if(dto.MapPosition is not { } mapPos)
                         return;
                     var found = global::Brio.Game.WorldObjects.MapObjectPicker.Instance?.FindOnMap(dto.Path, mapPos);
-                    if(found is not { } address)
+                    if(found is not { } piece)
                     {
                         Brio.Log.Debug($"[Map objects] A saved map piece ({dto.Path}) isn't on this map, so it was skipped.");
                         return;
                     }
-                    var worldObj = HasMapObject(address) ? null : AddMapObject(address, dto.Path, hide: dto.Hidden, select: false);
+                    var worldObj = HasMapObject(piece.Draw) ? null : AddMapObject(piece.Draw, dto.Path, hide: dto.Hidden, select: false, gameObject: piece.Game, name: piece.Name);
                     worldObj?.SetTransform(dto.Transform); // map pieces always go back to their exact spot
                     MoveToFolder(worldObj, folder, dto.IsTransformFrozen);
                 });
@@ -399,6 +400,8 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
         {
             case WorldObjectType.BgObject:
             case WorldObjectType.MapObject: // a copy of a map piece is a regular spawned object
+                if(!obj.Path.EndsWith(".mdl"))
+                    break; // event objects with their own kind of model can't be copied
                 _framework.RunOnFrameworkThread(() =>
                 {
                     var worldObj = SpawnBgObjectInternal(obj.Path);
