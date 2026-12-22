@@ -161,6 +161,15 @@ guide:
       - "Test builds: to try new things before everyone else, turn on Get plugin testing builds in Dalamud's settings (Experimental tab), then in the plugin installer, open BillyBrio and tick Receive plugin testing versions. Test builds are marked (test build) here."
 
 changelog:
+  - version: "1.0.63"
+    date: "December 22nd 2026"
+    tagline: "Timber!"
+    testing: true
+    items:
+      - "Fix: some things (like the Starlight event's big tree) got outlined in Pick from the map but clicking didn't pick them. They're targetable, so the game reacted to the click too and the picker lost track of what you clicked. Now a quick click always picks what you pressed on."
+      - "Pick from the map now notes in the log what it added (or why it couldn't), to make problems easy to track down."
+      - "Test this: in the Starlight event zone, click the big tree with Pick from the map open and check it's added to your scene. Then hide it, move it, and leave GPose to check it comes back."
+
   - version: "1.0.62"
     date: "December 22nd 2026"
     tagline: "Preview, fixed"

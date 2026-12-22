@@ -80,6 +80,9 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
     // A click is "press and let go without moving": dragging turns the camera like normal.
     private Vector2 _pressAt;
     private nint _pressedOn;
+    private Piece? _pressedPiece;    // what you pressed on (the hover can change before you let go)
+    private bool _pressedInScene;
+    private bool _pressedShift;
 
     public float Range { get; set; } = 25f;
     public bool ShowDots { get; set; } = true;
@@ -361,18 +364,9 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
                 {
                     _pressAt = mouse;
                     _pressedOn = h.Address;
-                }
-
-                if(ImGui.IsMouseReleased(ImGuiMouseButton.Left) && _pressedOn == h.Address && Vector2.Distance(mouse, _pressAt) <= 5f)
-                {
-                    _pressedOn = 0;
-                    bool hide = ImGui.GetIO().KeyShift;
-                    var piece = h;
-                    ClearOutline();
-                    if(inScene)
-                        _framework.RunOnFrameworkThread(() => _worldObjects.SelectByAddress(piece.Address));
-                    else
-                        _framework.RunOnFrameworkThread(() => _worldObjects.AddMapObject(piece.Address, piece.Path, hide, gameObject: piece.Game, name: piece.Name));
+                    _pressedPiece = h;
+                    _pressedInScene = inScene;
+                    _pressedShift = ImGui.GetIO().KeyShift;
                 }
             }
             else
@@ -382,10 +376,18 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
                 {
                     _pressAt = mouse;
                     _pressedOn = 0;
+                    _pressedPiece = null;
                 }
             }
+            // A quick click (press and let go without dragging) picks what you pressed on, even if
+            // the game moved things in between (clicking something targetable targets it too).
             if(ImGui.IsMouseReleased(ImGuiMouseButton.Left))
+            {
+                if(_pressedOn != 0 && _pressedPiece is { } piece && Vector2.Distance(mouse, _pressAt) <= 5f)
+                    Pick(piece, _pressedInScene, _pressedShift);
                 _pressedOn = 0;
+                _pressedPiece = null;
+            }
 
             if(ImGui.IsKeyPressed(ImGuiKey.Escape))
                 Picking = false;
@@ -396,6 +398,32 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
             _picking = false;
             _outlined = 0;
         }
+    }
+
+    private void Pick(Piece piece, bool inScene, bool hide)
+    {
+        ClearOutline();
+        var what = piece.Name ?? NiceName(piece.Path);
+        _framework.RunOnFrameworkThread(() =>
+        {
+            try
+            {
+                if(inScene)
+                {
+                    _worldObjects.SelectByAddress(piece.Address);
+                    return;
+                }
+                var added = _worldObjects.AddMapObject(piece.Address, piece.Path, hide, gameObject: piece.Game, name: piece.Name);
+                if(added is null)
+                    Brio.Log.Warning($"[Map objects] Couldn't add {what} ({piece.Path}) to the scene (already in it?).");
+                else
+                    Brio.Log.Information($"[Map objects] Added {what} ({piece.Path}){(piece.Game != 0 ? " (event object)" : "")}.");
+            }
+            catch(Exception ex)
+            {
+                Brio.Log.Error(ex, $"[Map objects] Adding {what} ({piece.Path}) to the scene failed.");
+            }
+        });
     }
 
     /// <summary>Where the game's active camera is looking from right now.</summary>
