@@ -463,21 +463,26 @@ public class VirtualCameraManager : IDisposable
             return;
         }
 
+        // BillyBrio: while you're typing in a text box (renaming, searching...), the keys are for
+        // the text, not the camera (so Shift, W, A, S, D don't fly the camera off).
+        bool typing = Dalamud.Bindings.ImGui.ImGui.GetIO().WantTextInput;
+        bool CamKey(InputAction action) => !typing && InputManagerService.ActionKeysPressed(action);
+
         // Initialize forward and lateral movement variables
         var forwardBackward = 0;
         var leftRight = 0;
         var upDown = 0;
 
         // Check for forward and backward movement
-        if(InputManagerService.ActionKeysPressed(InputAction.FreeCamera_Forward))
+        if(CamKey(InputAction.FreeCamera_Forward))
             forwardBackward -= 1;
-        if(InputManagerService.ActionKeysPressed(InputAction.FreeCamera_Backward))
+        if(CamKey(InputAction.FreeCamera_Backward))
             forwardBackward += 1;
 
         // Check for lateral movement
         // Invert logic around the 90 degree pivot points
         // (Similar to XIV's Default Camera)
-        if(InputManagerService.ActionKeysPressed(InputAction.FreeCamera_Left))
+        if(CamKey(InputAction.FreeCamera_Left))
             if(CurrentCamera.IsFreeCamera)
                 if(ConfigurationService.Instance.Configuration.InputManager.FlipKeyBindsPastNinety && (CurrentCamera.PivotRotation < BrioUtilities.DegreesToRadians(-90) || CurrentCamera.PivotRotation > BrioUtilities.DegreesToRadians(90)))
                     leftRight += 1;
@@ -486,7 +491,7 @@ public class VirtualCameraManager : IDisposable
             else
                 leftRight += 1;
 
-        if(InputManagerService.ActionKeysPressed(InputAction.FreeCamera_Right))
+        if(CamKey(InputAction.FreeCamera_Right))
             if(CurrentCamera.IsFreeCamera)
                 if(ConfigurationService.Instance.Configuration.InputManager.FlipKeyBindsPastNinety && (CurrentCamera.PivotRotation < BrioUtilities.DegreesToRadians(-90) || CurrentCamera.PivotRotation > BrioUtilities.DegreesToRadians(90)))
                     leftRight -= 1;
@@ -497,7 +502,7 @@ public class VirtualCameraManager : IDisposable
 
         // Handle vertical movement (up and down)
         // Invert logic around the 90 degree pivot points (like lateral movement)
-        if(InputManagerService.ActionKeysPressed(InputAction.FreeCamera_Up) || InputManagerService.ActionKeysPressed(InputAction.FreeCamera_UpAlt))
+        if(CamKey(InputAction.FreeCamera_Up) || CamKey(InputAction.FreeCamera_UpAlt))
             if(CurrentCamera.IsFreeCamera)
                 if(ConfigurationService.Instance.Configuration.InputManager.FlipKeyBindsPastNinety && (CurrentCamera.PivotRotation < BrioUtilities.DegreesToRadians(-90) || CurrentCamera.PivotRotation > BrioUtilities.DegreesToRadians(90)))
                     upDown -= 1;
@@ -505,7 +510,7 @@ public class VirtualCameraManager : IDisposable
                     upDown += 1;
             else
                 upDown -= 1;
-        else if(InputManagerService.ActionKeysPressed(InputAction.FreeCamera_Down) || InputManagerService.ActionKeysPressed(InputAction.FreeCamera_DownAlt))
+        else if(CamKey(InputAction.FreeCamera_Down) || CamKey(InputAction.FreeCamera_DownAlt))
             if(CurrentCamera.IsFreeCamera)
                 if(ConfigurationService.Instance.Configuration.InputManager.FlipKeyBindsPastNinety && (CurrentCamera.PivotRotation < BrioUtilities.DegreesToRadians(-90) || CurrentCamera.PivotRotation > BrioUtilities.DegreesToRadians(90)))
                     upDown += 1;
@@ -515,9 +520,9 @@ public class VirtualCameraManager : IDisposable
                 upDown += 1;
 
         // Handle movement speed
-        if(InputManagerService.ActionKeysPressed(InputAction.FreeCamera_IncreaseCamMovement))
+        if(CamKey(InputAction.FreeCamera_IncreaseCamMovement))
             _moveSpeed = CurrentCamera.FreeCamValues.MovementSpeed * 3;
-        else if(InputManagerService.ActionKeysPressed(InputAction.FreeCamera_DecreaseCamMovement))
+        else if(CamKey(InputAction.FreeCamera_DecreaseCamMovement))
             _moveSpeed = CurrentCamera.FreeCamValues.MovementSpeed * 0.3f;
 
         // Brio's portrait handling assumes you're looking at the sideways image.

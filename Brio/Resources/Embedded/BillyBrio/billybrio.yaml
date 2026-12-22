@@ -164,6 +164,14 @@ guide:
       - "Test builds: to try new things before everyone else, turn on Get plugin testing builds in Dalamud's settings (Experimental tab), then in the plugin installer, open BillyBrio and tick Receive plugin testing versions. Test builds are marked (test build) here."
 
 changelog:
+  - version: "1.0.67"
+    date: "December 22nd 2026"
+    tagline: "Blend in"
+    items:
+      - "The patch inside the portrait preview (where the GPose settings window sits) now matches the contrast of the picture around it too, not just its color and brightness, so it blends in better with ReShade on."
+      - "Note on scenes: a scene saved while your own character was showing up in loaded scenes (before 1.0.66) has an extra copy of you saved in it. Load it, delete the extra you from the scene list and save again."
+      - "Fix: typing in a text box (renaming something, searching a list...) could fly the free camera around, since Shift and W/A/S/D also move it. The free camera now ignores its movement keys while you're typing."
+
   - version: "1.0.66"
     date: "December 22nd 2026"
     tagline: "Rearrange the map, shoot for the feed"

@@ -69,25 +69,31 @@ bool GameWindowAt(float2 px) { return WindowIndexAt(px) >= 0; }
 // Compare the two just outside the window's edges and color-match the patch to its surroundings.
 float3 MatchedClean(float2 guv, int k)
 {
+    // Match the average and the contrast (spread) of the clean copy to the finished picture,
+    // measured on 24 spots just outside the window's edges.
     float4 r = R[k];
-    float3 sumSrc = 0;
-    float3 sumClean = 0;
+    float3 sumS = 0, sumC = 0, sqS = 0, sqC = 0;
     [loop]
-    for (int i = 0; i < 16; i++)
+    for (int i = 0; i < 24; i++)
     {
-        float t = (i + 0.5) / 16.0;
+        float t = (i / 4 + 0.5) / 6.0;
         float2 p;
         int side = i % 4;
-        if (side == 0) p = float2(lerp(r.x, r.z, t), r.y - 4);
-        else if (side == 1) p = float2(lerp(r.x, r.z, t), r.w + 4);
-        else if (side == 2) p = float2(r.x - 4, lerp(r.y, r.w, t));
-        else p = float2(r.z + 4, lerp(r.y, r.w, t));
+        if (side == 0) p = float2(lerp(r.x, r.z, t), r.y - 5);
+        else if (side == 1) p = float2(lerp(r.x, r.z, t), r.w + 5);
+        else if (side == 2) p = float2(r.x - 5, lerp(r.y, r.w, t));
+        else p = float2(r.z + 5, lerp(r.y, r.w, t));
         float2 uv = saturate(p / B.xy);
-        sumSrc += Src.SampleLevel(Smp, uv, 0).rgb;
-        sumClean += Clean.SampleLevel(Smp, uv, 0).rgb;
+        float3 a = Src.SampleLevel(Smp, uv, 0).rgb;
+        float3 c = Clean.SampleLevel(Smp, uv, 0).rgb;
+        sumS += a; sumC += c; sqS += a * a; sqC += c * c;
     }
-    float3 ratio = clamp((sumSrc + 0.02) / (sumClean + 0.02), 0.4, 2.5);
-    return saturate(Clean.SampleLevel(Smp, guv, 0).rgb * ratio);
+    float3 meanS = sumS / 24.0, meanC = sumC / 24.0;
+    float3 sdS = sqrt(max(sqS / 24.0 - meanS * meanS, 0.0001));
+    float3 sdC = sqrt(max(sqC / 24.0 - meanC * meanC, 0.0001));
+    float3 gain = clamp(sdS / sdC, 0.5, 2.0);
+    float3 c0 = Clean.SampleLevel(Smp, guv, 0).rgb;
+    return saturate((c0 - meanC) * gain + meanS);
 }
 
 float4 PSMain(VSOut i) : SV_Target
