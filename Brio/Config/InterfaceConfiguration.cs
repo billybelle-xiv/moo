@@ -17,6 +17,7 @@ public class InterfaceConfiguration
     public float FrameOffsetY { get; set; } = 0f;
     public float FrameDim { get; set; } = 0.55f;
     public bool FrameGrid { get; set; } = true;
+    public bool FrameZoom { get; set; } = false;
     public bool FrameCropShots { get; set; } = true;
     public bool FramePreviewerOnAtShot { get; set; } = false;
     public bool HoverNames { get; set; } = false; // BillyBrio: in GPose, hovering a player shows their name

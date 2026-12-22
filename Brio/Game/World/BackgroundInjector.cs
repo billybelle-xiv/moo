@@ -109,6 +109,63 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
     public string Status { get; private set; } = "Not started.";
     public static BackgroundInjector? Instance { get; private set; }
 
+    // ---------- BillyBrio portrait previewer: the scene right before the game draws its windows ----------
+    public volatile bool WantBeforeWindows;  // the previewer wants it this frame
+    public volatile bool BeforeWindowsDone;  // taken this frame
+    public volatile bool InImGui;            // our/Dalamud's drawing is going on: not the game's windows
+    public nint ScreenPicture;               // the picture Dalamud draws into (seen from our side)
+
+    private bool IsScreenPicture(nint target)
+    {
+        if(target == 0)
+            return false;
+        if(target == ScreenPicture)
+            return true;
+        var kernel = FFXIVClientStructs.FFXIV.Client.Graphics.Kernel.Device.Instance();
+        if(kernel == null || kernel->SwapChain == null || kernel->SwapChain->BackBuffer == null)
+            return false;
+        return target == (nint)kernel->SwapChain->BackBuffer->D3D11Texture2D;
+    }
+
+    private readonly System.Collections.Generic.Dictionary<nint, bool> _blendOn = [];
+
+    private bool IsBlending(nint blend)
+    {
+        if(blend == 0)
+            return false;
+        if(_blendOn.TryGetValue(blend, out var b))
+            return b;
+        D3D11_BLEND_DESC d;
+        ((ID3D11BlendState*)blend)->GetDesc(&d);
+        b = d.RenderTarget[0].BlendEnable;
+        _blendOn[blend] = b;
+        return b;
+    }
+
+    // The game's windows are drawn blended into the screen picture, after the scene is put there.
+    private void CheckBeforeWindows(nint ctx)
+    {
+        if(t_busy || !WantBeforeWindows || BeforeWindowsDone || InImGui)
+            return;
+        if(!IsScreenPicture(_boundTarget) || !IsBlending(_currentBlend))
+            return;
+        t_busy = true;
+        try
+        {
+            PortraitPreviewRenderer.Instance?.GrabBeforeWindows((ID3D11DeviceContext*)ctx, _boundTarget);
+            BeforeWindowsDone = true;
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Warning(ex, "[PortraitPreview] Taking the picture before the game's windows failed.");
+            WantBeforeWindows = false;
+        }
+        finally
+        {
+            t_busy = false;
+        }
+    }
+
     public BackgroundInjector(IDalamudPluginInterface pluginInterface, IGameInteropProvider interop)
     {
         Instance = this;
@@ -320,8 +377,11 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
         _omSetRenderTargets!.Original(ctx, num, ppRtv, dsv);
         if(t_busy)
             return;
-        // Only needed until the background is painted for this frame (or not at all when off).
-        if(!Enabled || InjectedThisFrame || MainPicture == 0)
+        // Only needed until the background is painted for this frame (or not at all when off),
+        // and while the portrait previewer is waiting for the game's windows.
+        bool forBillyDrop = Enabled && !InjectedThisFrame && MainPicture != 0;
+        bool forPreview = WantBeforeWindows && !BeforeWindowsDone && !InImGui;
+        if(!forBillyDrop && !forPreview)
         {
             _boundTarget = 0;
             return;
@@ -429,6 +489,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
     private void TimedBeforeDraw(nint ctx)
     {
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        CheckBeforeWindows(ctx);
         BeforeDraw(ctx);
         FlatBackgroundRenderer.Perf.HookCalls++;
         FlatBackgroundRenderer.Perf.AddPart(FlatBackgroundRenderer.Perf.PartHooks, System.Diagnostics.Stopwatch.GetTimestamp() - t0);

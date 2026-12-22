@@ -1269,6 +1269,8 @@ float4 PSMain(VSOut i) : SV_Target
 
     private void OnDraw()
     {
+        // Portrait previewer: the picture with the game's windows, before anything of ours is drawn.
+        PortraitPreviewRenderer.Instance?.QueueFirst();
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         try
         {
@@ -1279,9 +1281,10 @@ float4 PSMain(VSOut i) : SV_Target
             Perf.AddCpu(System.Diagnostics.Stopwatch.GetTimestamp() - t0);
         }
         // BillyBrio camera filter: drawn after BillyDrop (and after the screenshot reads the picture).
-        CameraFilterRenderer.Instance?.Queue();
-        // BillyBrio's own portrait previewer (no ReShade needed), then the post frame on top.
+        // BillyBrio's own portrait previewer (no ReShade needed), then the camera filter over it,
+        // then the post frame on top.
         PortraitPreviewRenderer.Instance?.Queue();
+        CameraFilterRenderer.Instance?.Queue();
         AethergramFrame.Instance?.DrawOverlay();
     }
 

@@ -115,6 +115,17 @@ public static unsafe class VerticalPreviewMapping
         _ => MathF.PI / 2f,
     };
 
+    /// <summary>
+    /// How big the preview is (scale squared) and where its center sits on screen. BillyBrio's own
+    /// previewer can zoom in on the post frame; everything that maps through here follows it.
+    /// </summary>
+    public static (float K, Vector2 Center) Placement(Vector2 screenSize, PosingConfiguration config)
+    {
+        if(global::Brio.Game.World.AethergramFrame.ZoomPlacement(screenSize) is { } zoom)
+            return zoom;
+        return (ScaleSquared(config), new Vector2(config.VerticalPreviewPosX * screenSize.X, config.VerticalPreviewPosY * screenSize.Y));
+    }
+
     private static float ScaleSquared(PosingConfiguration config)
     {
         // The shader applies its Scale slider twice (ScaleSize * Scale), so the
@@ -129,9 +140,7 @@ public static unsafe class VerticalPreviewMapping
         var theta = AngleRadians(config.VerticalPreviewAngle);
         var c = MathF.Cos(theta);
         var s = MathF.Sin(theta);
-        var k = ScaleSquared(config);
-
-        var previewCenter = new Vector2(config.VerticalPreviewPosX * screenSize.X, config.VerticalPreviewPosY * screenSize.Y);
+        var (k, previewCenter) = Placement(screenSize, config);
         var d = display - previewCenter;
 
         // Row vector times the shader's rotate matrix: (x c + y s, -x s + y c)
@@ -146,14 +155,13 @@ public static unsafe class VerticalPreviewMapping
         var theta = AngleRadians(config.VerticalPreviewAngle);
         var c = MathF.Cos(theta);
         var s = MathF.Sin(theta);
-        var k = ScaleSquared(config);
+        var (k, previewCenter) = Placement(screenSize, config);
 
         var r = (game - screenSize / 2f) * k;
 
         // Inverse rotation (transpose)
         var d = new Vector2(r.X * c - r.Y * s, r.X * s + r.Y * c);
 
-        var previewCenter = new Vector2(config.VerticalPreviewPosX * screenSize.X, config.VerticalPreviewPosY * screenSize.Y);
         return previewCenter + d;
     }
 

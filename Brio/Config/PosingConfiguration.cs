@@ -70,7 +70,8 @@ public class PosingConfiguration
     // Only takes effect while the camera is in Portrait Mode.
     // Angle/Scale/PosX/PosY must match the shader's own settings.
     public bool VerticalPreviewCompat { get; set; } = false;
-    public bool BuiltInVerticalPreview { get; set; } = false; // BillyBrio: our own previewer instead of the ReShade shader
+    public bool BuiltInVerticalPreview { get; set; } = false;
+    public bool BuiltInPreviewShowBehind { get; set; } = false; // BillyBrio: show the sideways picture behind the preview (like ReShade) instead of black // BillyBrio: our own previewer instead of the ReShade shader
     public int VerticalPreviewAngle { get; set; } = 2; // 0 = -90°, 1 = 0°, 2 = 90°, 3 = 180°
     public float VerticalPreviewScale { get; set; } = 0.75f;
     public float VerticalPreviewPosX { get; set; } = 0.5f;

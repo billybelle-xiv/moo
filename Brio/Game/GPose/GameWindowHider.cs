@@ -34,6 +34,9 @@ public unsafe class GameWindowHider : IDisposable
     /// is hidden; they all come back when it's set back to false.
     /// </summary>
     public static volatile bool CaptureHideAll;
+
+    /// <summary>BillyBrio's portrait previewer couldn't keep the game's windows upright: hide them (End Group Pose stays).</summary>
+    public static volatile bool PreviewHide;
     private readonly HashSet<nint> _captureHidden = [];
 
     public GameWindowHider(IFramework framework, GPoseService gPoseService, ConfigurationService configService)
@@ -201,7 +204,7 @@ public unsafe class GameWindowHider : IDisposable
         }
 
         var config = _configService.Configuration.Interface;
-        if(!config.HideGameWindowsInGPose)
+        if(!config.HideGameWindowsInGPose && !PreviewHide)
         {
             RestoreAll(onlyNormalGameWindows: false);
             return;

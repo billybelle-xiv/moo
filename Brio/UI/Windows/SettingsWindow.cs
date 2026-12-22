@@ -648,6 +648,11 @@ public class SettingsWindow : Window
             }
             if(ImGui.IsItemHovered())
                 ImGui.SetTooltip("In Portrait Mode, BillyBrio shows the sideways picture upright itself, the same way the\nReShade shader does (turn the shader off). The settings below set its angle, size and position.\nIt's never in your screenshots, so they always come out full size, no toggling needed.");
+            if(builtInPreview)
+            {
+                using(ImRaii.PushIndent())
+                    global::Brio.Game.World.AethergramFrame.DrawBehindChoice(posingConfig);
+            }
 
             if(verticalPreviewCompat)
             {

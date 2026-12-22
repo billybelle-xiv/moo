@@ -1,6 +1,7 @@
 using Brio.Config;
 using Brio.Game.GPose;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Utility.Raii;
 using Dalamud.Plugin;
 using System;
 using System.Numerics;
@@ -17,7 +18,13 @@ public class AethergramFrame : IDisposable
 {
     public static AethergramFrame? Instance { get; private set; }
 
-    public enum Shape { Off = 0, Square = 1, Portrait = 2, Landscape = 3, Story = 4, ProfilePicture = 5, FullPortrait = 6 }
+    public enum Shape
+    {
+        Off = 0, Square = 1, Portrait = 2, Landscape = 3, Story = 4, ProfilePicture = 5, FullPortrait = 6,
+        // More shapes (in the dropdown)
+        Portrait45 = 7, Widescreen = 8, Portrait23 = 9, Landscape32 = 10, PhoneWallpaper = 11,
+        Cinematic = 12, BannerX = 13, BannerDiscord = 14, Landscape43 = 15,
+    }
 
     public static readonly (Shape Shape, string Name, string Hint, float Ratio)[] Shapes =
     [
@@ -27,6 +34,20 @@ public class AethergramFrame : IDisposable
         (Shape.Story, "Story / Reel (9:16)", "Full-screen phone shape. The shaded strips at the top and bottom are where\nthe app's name, buttons and caption usually sit, so keep faces out of them.", 9f / 16f),
         (Shape.FullPortrait, "Full portrait (your screen, upright)", "Your screen's own shape turned on its side (1440 x 2560 on a 2560 x 1440 screen),\nwith nothing drawn over it. Best with Portrait Mode, which fills it completely.", 0f),
         (Shape.ProfilePicture, "Profile picture (circle)", "Shows the round crop a profile picture gets.\nThe saved picture is the square around the circle.", 1f),
+    ];
+
+    /// <summary>Less common shapes, kept in a dropdown so the main list stays short.</summary>
+    public static readonly (Shape Shape, string Name, string Hint, float Ratio)[] MoreShapes =
+    [
+        (Shape.Portrait45, "Portrait (4:5)", "The classic tall Instagram post. Also a good tall shape for X, Bluesky and Discord.", 4f / 5f),
+        (Shape.Widescreen, "Widescreen (16:9)", "YouTube thumbnails, desktop wallpapers and wide posts.", 16f / 9f),
+        (Shape.Portrait23, "Photo portrait (2:3)", "The classic photo and print shape (4x6 prints). Pinterest's favorite.", 2f / 3f),
+        (Shape.Landscape32, "Photo landscape (3:2)", "The classic photo and print shape, wide.", 3f / 2f),
+        (Shape.PhoneWallpaper, "Phone wallpaper (9:19.5)", "Modern phones are taller than 9:16, so a wallpaper needs this shape to not get cut off.", 9f / 19.5f),
+        (Shape.Cinematic, "Cinematic (21:9)", "The movie still letterbox look.", 21f / 9f),
+        (Shape.BannerX, "X / Twitter header (3:1)", "A profile header banner.", 3f),
+        (Shape.BannerDiscord, "Discord profile banner (5:2)", "A Discord profile banner.", 5f / 2f),
+        (Shape.Landscape43, "Landscape (4:3)", "The older camera, vintage look.", 4f / 3f),
     ];
 
     private readonly IDalamudPluginInterface _pluginInterface;
@@ -44,21 +65,45 @@ public class AethergramFrame : IDisposable
 
     private InterfaceConfiguration Cfg => _config.Configuration.Interface;
 
+    private global::Brio.Game.Camera.CameraFrameSettings? _noCameraFrame;
+
+    /// <summary>
+    /// The frame settings in use: the current camera's own (each camera remembers its frame,
+    /// and it's saved with it). A camera without one yet starts from the frame you used last.
+    /// </summary>
+    private global::Brio.Game.Camera.CameraFrameSettings F
+    {
+        get
+        {
+            var cam = global::Brio.Game.Camera.VirtualCameraManager.Instance?.CurrentCamera;
+            if(cam is not null)
+                return cam.Frame ??= global::Brio.Game.Camera.CameraFrameSettings.From(Cfg);
+            return _noCameraFrame ??= global::Brio.Game.Camera.CameraFrameSettings.From(Cfg);
+        }
+    }
+
+    /// <summary>A frame setting changed: also remember it as "the frame you used last".</summary>
+    private void Changed()
+    {
+        F.CopyTo(Cfg);
+        _config.ApplyChange();
+    }
+
     public Shape Current
     {
-        get => (Shape)Cfg.FrameShape;
+        get => (Shape)F.Shape;
         set
         {
             if(value != Shape.Off)
-                Cfg.FrameLastShape = (int)value;
-            Cfg.FrameShape = (int)value;
-            _config.ApplyChange();
+                F.LastShape = (int)value;
+            F.Shape = (int)value;
+            Changed();
         }
     }
 
     public bool IsOn => Current != Shape.Off;
 
-    public void Toggle() => Current = IsOn ? Shape.Off : (Shape)Math.Clamp(Cfg.FrameLastShape, 1, 6);
+    public void Toggle() => Current = IsOn ? Shape.Off : (Shape)Math.Clamp(F.LastShape, 1, 15);
 
     private static float RatioOf(Shape s)
     {
@@ -68,6 +113,9 @@ public class AethergramFrame : IDisposable
             return screen.X > 0 && screen.Y > 0 ? Math.Min(screen.X, screen.Y) / Math.Max(screen.X, screen.Y) : 9f / 16f;
         }
         foreach(var x in Shapes)
+            if(x.Shape == s)
+                return x.Ratio;
+        foreach(var x in MoreShapes)
             if(x.Shape == s)
                 return x.Ratio;
         return 1f;
@@ -124,6 +172,29 @@ public class AethergramFrame : IDisposable
         return MathF.Abs(a) < 0.01f ? null : a;
     }
 
+    /// <summary>
+    /// Zoom to fill: with BillyBrio's own previewer in Portrait Mode, the preview grows and moves
+    /// so the frame's edges reach the edges of your screen. Null when it's not zooming.
+    /// </summary>
+    public static (float K, Vector2 Center)? ZoomPlacement(Vector2 screen)
+    {
+        var inst = Instance;
+        if(inst is null || !inst.IsOn || !inst.F.Zoom || !BuiltInPreviewer)
+            return null;
+        if(PortraitAngle() is not { } angle || screen.X < 1 || screen.Y < 1)
+            return null;
+        var upright = UprightSize(screen, angle);
+        var (fmin, fmax) = inst.Rect(upright);
+        var f = fmax - fmin;
+        if(f.X < 1 || f.Y < 1)
+            return null;
+        // Turned upright, the frame keeps its width and height: fit it to the screen.
+        float k = MathF.Min(screen.X / f.X, screen.Y / f.Y);
+        var frameCenter = (fmin + fmax) / 2f;
+        var center = screen / 2f - k * (frameCenter - upright / 2f);
+        return (k, center);
+    }
+
     /// <summary>BillyBrio's own previewer: never in the shot.</summary>
     private static bool BuiltInPreviewer => ConfigurationService.Instance.Configuration.Posing.BuiltInVerticalPreview;
 
@@ -156,7 +227,7 @@ public class AethergramFrame : IDisposable
     private (Vector2 Min, Vector2 Max) Rect(Vector2 px)
     {
         float ratio = RatioOf(Current);
-        float size = Math.Clamp(Cfg.FrameSize, 0.3f, 1f);
+        float size = Math.Clamp(F.Size, 0.3f, 1f);
         float w, h;
         if(px.X / px.Y > ratio)
         {
@@ -169,7 +240,7 @@ public class AethergramFrame : IDisposable
             h = w / ratio;
         }
         var room = new Vector2(px.X - w, px.Y - h) / 2f;
-        var center = px / 2f + new Vector2(Cfg.FrameOffsetX, Cfg.FrameOffsetY) * room;
+        var center = px / 2f + new Vector2(F.OffsetX, F.OffsetY) * room;
         var min = center - new Vector2(w, h) / 2f;
         var max = center + new Vector2(w, h) / 2f;
         return (min, max);
@@ -277,7 +348,7 @@ public class AethergramFrame : IDisposable
                 }
             }
 
-            if(Cfg.FrameGrid)
+            if(F.Grid)
             {
                 for(int i = 1; i <= 2; i++)
                 {
@@ -298,8 +369,28 @@ public class AethergramFrame : IDisposable
         catch(Exception ex)
         {
             Brio.Log.Warning(ex, "[Frame] Drawing the frame failed, so it was turned off.");
-            Cfg.FrameShape = 0;
+            F.Shape = 0;
         }
+    }
+
+    /// <summary>What's around BillyBrio's preview: black, or the sideways picture like ReShade's previewer.</summary>
+    public static void DrawBehindChoice(PosingConfiguration posing)
+    {
+        ImGui.TextDisabled("Around the preview:");
+        ImGui.SameLine();
+        if(ImGui.RadioButton("Black###prev_behind_black", !posing.BuiltInPreviewShowBehind))
+        {
+            posing.BuiltInPreviewShowBehind = false;
+            ConfigurationService.Instance.ApplyChange();
+        }
+        ImGui.SameLine();
+        if(ImGui.RadioButton("The sideways picture###prev_behind_pic", posing.BuiltInPreviewShowBehind))
+        {
+            posing.BuiltInPreviewShowBehind = true;
+            ConfigurationService.Instance.ApplyChange();
+        }
+        if(ImGui.IsItemHovered())
+            ImGui.SetTooltip("Shows the game's real picture (your pose lying on its side) behind the upright preview,\nthe way ReShade's Vertical Previewer does.");
     }
 
     private static void FilledBox(ImDrawListPtr draw, Func<Vector2, Vector2> map, Vector2 a, Vector2 b, uint col)
@@ -326,32 +417,54 @@ public class AethergramFrame : IDisposable
                 ImGui.SetTooltip(hint);
         }
 
+        // The rest, tucked into a dropdown
+        string moreLabel = "More shapes...";
+        bool usingMore = false;
+        foreach(var x in MoreShapes)
+            if(x.Shape == Current) { moreLabel = x.Name; usingMore = true; }
+        ImGui.RadioButton("###frame_more_radio", usingMore);
+        ImGui.SameLine();
+        ImGui.SetNextItemWidth(220);
+        using(var combo = ImRaii.Combo("###frame_more", moreLabel))
+        {
+            if(combo.Success)
+            {
+                foreach(var (shape, name, hint, _) in MoreShapes)
+                {
+                    if(ImGui.Selectable($"{name}###frame_more_{shape}", Current == shape))
+                        Current = shape;
+                    if(ImGui.IsItemHovered())
+                        ImGui.SetTooltip(hint);
+                }
+            }
+        }
+
         ImGui.Separator();
-        float sz = Cfg.FrameSize * 100f;
+        float sz = F.Size * 100f;
         ImGui.SetNextItemWidth(180);
         if(ImGui.SliderFloat("Size###frame_size", ref sz, 30f, 100f, "%.0f%%"))
         {
-            Cfg.FrameSize = sz / 100f;
-            _config.ApplyChange();
+            F.Size = sz / 100f;
+            Changed();
         }
-        float ox = Cfg.FrameOffsetX, oy = Cfg.FrameOffsetY;
+        float ox = F.OffsetX, oy = F.OffsetY;
         ImGui.SetNextItemWidth(180);
         if(ImGui.SliderFloat("Left / right###frame_ox", ref ox, -1f, 1f, "%.2f"))
         {
-            Cfg.FrameOffsetX = ox;
-            _config.ApplyChange();
+            F.OffsetX = ox;
+            Changed();
         }
         ImGui.SetNextItemWidth(180);
         if(ImGui.SliderFloat("Up / down###frame_oy", ref oy, -1f, 1f, "%.2f"))
         {
-            Cfg.FrameOffsetY = oy;
-            _config.ApplyChange();
+            F.OffsetY = oy;
+            Changed();
         }
         if(ImGui.SmallButton("Center it###frame_center"))
         {
-            Cfg.FrameOffsetX = 0;
-            Cfg.FrameOffsetY = 0;
-            _config.ApplyChange();
+            F.OffsetX = 0;
+            F.OffsetY = 0;
+            Changed();
         }
 
         float dimAmt = Cfg.FrameDim * 100f;
@@ -359,20 +472,34 @@ public class AethergramFrame : IDisposable
         if(ImGui.SliderFloat("Dim outside###frame_dim", ref dimAmt, 0f, 100f, "%.0f%%"))
         {
             Cfg.FrameDim = dimAmt / 100f;
-            _config.ApplyChange();
+            Changed();
         }
 
-        bool grid = Cfg.FrameGrid;
+        bool zoom = F.Zoom;
+        using(ImRaii.Disabled(!BuiltInPreviewer))
+        {
+            if(ImGui.Checkbox("Zoom to fill the screen###frame_zoom", ref zoom))
+            {
+                F.Zoom = zoom;
+                Changed();
+            }
+        }
+        if(ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip(BuiltInPreviewer
+                ? "In Portrait Mode, the preview zooms in so the frame's edges reach the edges of your screen,\nfor the biggest view of what you're shooting. Posing tools follow it. Your screenshot isn't affected."
+                : "Needs BillyBrio's own previewer (below), since BillyBrio can't resize ReShade's.\nWithout Portrait Mode, set Size to 100% for the biggest frame.");
+
+        bool grid = F.Grid;
         if(ImGui.Checkbox("Thirds grid###frame_grid", ref grid))
         {
-            Cfg.FrameGrid = grid;
-            _config.ApplyChange();
+            F.Grid = grid;
+            Changed();
         }
         bool crop = Cfg.FrameCropShots;
         if(ImGui.Checkbox("Crop BillyBrio screenshots to the frame###frame_crop", ref crop))
         {
             Cfg.FrameCropShots = crop;
-            _config.ApplyChange();
+            Changed();
         }
         if(ImGui.IsItemHovered())
             ImGui.SetTooltip("Screenshots taken with BillyBrio's screenshot button come out already cut to the frame,\nready to post. (The game's own screenshot key isn't cropped.)");
@@ -392,10 +519,15 @@ public class AethergramFrame : IDisposable
             posing.BuiltInVerticalPreview = builtIn;
             if(builtIn)
                 posing.VerticalPreviewCompat = true; // the posing tools line up with it the same way
-            _config.ApplyChange();
+            Changed();
         }
         if(ImGui.IsItemHovered())
             ImGui.SetTooltip("In Portrait Mode, BillyBrio shows the sideways picture upright itself, no ReShade shader needed\n(turn ReShade's Vertical Previewer off). It's never in the shot, so screenshots always come out\nfull size. Angle, scale and position are in Settings > Overlay > ReShade Vertical Previewer.");
+        if(builtIn)
+        {
+            using(ImRaii.PushIndent())
+                DrawBehindChoice(posing);
+        }
         if(PortraitAngle() is null)
         {
             ImGui.TextDisabled("Turn on the camera's Portrait Mode (with Fix Gizmo for Vertical Previewer\non in Settings), and the frame moves into the previewer. Tall shots\nthen use your screen's full width as their height.");
@@ -411,7 +543,7 @@ public class AethergramFrame : IDisposable
             if(ImGui.Checkbox("I leave the Vertical Previewer on for the shot###frame_prev_on", ref previewerOn))
             {
                 Cfg.FramePreviewerOnAtShot = previewerOn;
-                _config.ApplyChange();
+                Changed();
             }
             if(ImGui.IsItemHovered())
                 ImGui.SetTooltip("Normal screenshots include ReShade. For the crisp, full-size shot, turn the Vertical Previewer\noff (its ReShade key) right after you click the screenshot button, and back on after.\nTick this if you leave it on instead: the shot is then cut from the smaller upright preview.\n(Transparent shots don't include ReShade, so they're always full size.)");

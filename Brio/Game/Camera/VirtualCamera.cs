@@ -37,6 +37,9 @@ public unsafe partial class VirtualCamera
     public bool IsCutsceneCamera { get; set; } = false;
     public bool IsPortraitMode { get; set; } = false; // public set so it's saved/loaded with scenes
 
+    // BillyBrio: this camera's post frame (shape, size, position...), saved with the camera in scenes.
+    public CameraFrameSettings? Frame { get; set; }
+
     [IgnoreMember] public int CameraID { get; private set; } = -1;
 
     public Vector3 SpawnPosition = Vector3.Zero;
@@ -246,4 +249,40 @@ public class CutsceneCamValues
     public bool Loop = false;
     public bool EnableFOV = true;
 
+}
+
+/// <summary>BillyBrio: a camera's own post frame. Saved with the camera (and so with scenes and camera presets).</summary>
+[MessagePackObject(keyAsPropertyName: true)]
+public class CameraFrameSettings
+{
+    public int Shape { get; set; }
+    public int LastShape { get; set; } = 2;
+    public float Size { get; set; } = 0.92f;
+    public float OffsetX { get; set; }
+    public float OffsetY { get; set; }
+    public bool Grid { get; set; } = true;
+    public bool Zoom { get; set; }
+
+    public static CameraFrameSettings From(InterfaceConfiguration c) => new()
+    {
+        Shape = c.FrameShape,
+        LastShape = c.FrameLastShape,
+        Size = c.FrameSize,
+        OffsetX = c.FrameOffsetX,
+        OffsetY = c.FrameOffsetY,
+        Grid = c.FrameGrid,
+        Zoom = c.FrameZoom,
+    };
+
+    /// <summary>Remembered as "the frame you used last", for new cameras.</summary>
+    public void CopyTo(InterfaceConfiguration c)
+    {
+        c.FrameShape = Shape;
+        c.FrameLastShape = LastShape;
+        c.FrameSize = Size;
+        c.FrameOffsetX = OffsetX;
+        c.FrameOffsetY = OffsetY;
+        c.FrameGrid = Grid;
+        c.FrameZoom = Zoom;
+    }
 }

@@ -26,10 +26,13 @@ cbuffer Preview : register(b0)
 {
     float4 A; // cos, sin, scale squared, border width
     float4 B; // screen width, screen height, preview center x, preview center y
-    float4 C; // background color rgb, unused
+    float4 C; // background color rgb, 1 = show the sideways picture behind instead
+    float4 D; // 1 = we have the before-windows pictures, difference that counts as a game window
 };
 
-Texture2D Src : register(t0);
+Texture2D Src : register(t0);     // the picture now (scene, game windows, BillyDrop)
+Texture2D Clean : register(t1);   // the scene right before the game drew its windows
+Texture2D WithUi : register(t2);  // the same, right after the game drew its windows
 SamplerState Smp : register(s0);
 
 struct VSOut
@@ -47,8 +50,22 @@ VSOut VSMain(uint id : SV_VertexID)
     return o;
 }
 
+bool GameWindowAt(float2 uv)
+{
+    float3 a = Clean.SampleLevel(Smp, uv, 0).rgb;
+    float3 b = WithUi.SampleLevel(Smp, uv, 0).rgb;
+    float3 d = abs(a - b);
+    return max(d.r, max(d.g, d.b)) > D.y;
+}
+
 float4 PSMain(VSOut i) : SV_Target
 {
+    float2 here = i.pos.xy / B.xy;
+
+    // The game's own windows (GPose settings...) stay upright, right where the game put them.
+    if (D.x > 0.5 && GameWindowAt(here))
+        return float4(Src.SampleLevel(Smp, here, 0).rgb, 1);
+
     // Where this spot of the screen comes from in the game's (sideways) picture:
     // game = center + R(display - previewCenter) / scale^2
     float2 d = i.pos.xy - B.zw;
@@ -59,16 +76,237 @@ float4 PSMain(VSOut i) : SV_Target
     float2 outside = max(-g, g - B.xy) * A.z;
     float edge = max(outside.x, outside.y);
     if (edge > 0)
-        return float4(edge < A.w ? float3(0.35, 0.35, 0.38) : C.rgb, 1);
+    {
+        if (edge < A.w)
+            return float4(0.35, 0.35, 0.38, 1);
+        // Behind the preview: plain dark, or the game's own sideways picture (like ReShade's previewer)
+        if (C.w > 0.5)
+            return float4(Src.SampleLevel(Smp, here, 0).rgb, 1);
+        return float4(C.rgb, 1);
+    }
 
-    return float4(Src.SampleLevel(Smp, g / B.xy, 0).rgb, 1);
+    // Inside the preview: where a game window covers the sideways picture, use the clean scene.
+    float2 guv = g / B.xy;
+    if (D.x > 0.5 && GameWindowAt(guv))
+        return float4(Clean.SampleLevel(Smp, guv, 0).rgb, 1);
+    return float4(Src.SampleLevel(Smp, guv, 0).rgb, 1);
 }
 ";
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Values
     {
-        public Vector4 A, B, C;
+        public Vector4 A, B, C, D;
+    }
+
+    // ---------- Keeping the game's windows upright ----------
+    // The game draws the scene, then its own windows on top, then Dalamud draws ours. We take
+    // the scene right before the game's windows (BackgroundInjector spots the moment) and right
+    // after (first thing in our own drawing): where those two differ is a game window.
+
+    private ID3D11Texture2D* _clean;
+    private ID3D11ShaderResourceView* _cleanSrv;
+    private ID3D11Texture2D* _withUi;
+    private ID3D11ShaderResourceView* _withUiSrv;
+    private uint _snapW, _snapH;
+    private int _snapFormat;
+    private bool _haveClean;        // the before-windows picture was taken this frame
+    private int _framesWithoutClean;
+    private bool _loggedClean;
+
+    /// <summary>Couldn't find when the game draws its windows: they're hidden while the preview is on instead.</summary>
+    public bool WindowsFallback { get; private set; }
+
+    /// <summary>The picture Dalamud draws into (seen from our own drawing), for spotting the game's windows.</summary>
+    public nint LastScreenPicture;
+
+    private bool EnsureSnap(D3D11_TEXTURE2D_DESC rt)
+    {
+        if(_clean != null && _snapW == rt.Width && _snapH == rt.Height && _snapFormat == (int)rt.Format)
+            return true;
+        ReleaseSnaps();
+        if(!MakeTex(rt, out _clean, out _cleanSrv) || !MakeTex(rt, out _withUi, out _withUiSrv))
+        {
+            ReleaseSnaps();
+            return false;
+        }
+        _snapW = rt.Width;
+        _snapH = rt.Height;
+        _snapFormat = (int)rt.Format;
+        return true;
+    }
+
+    private bool MakeTex(D3D11_TEXTURE2D_DESC rt, out ID3D11Texture2D* tex, out ID3D11ShaderResourceView* srv)
+    {
+        tex = null;
+        srv = null;
+        var desc = new D3D11_TEXTURE2D_DESC
+        {
+            Width = rt.Width, Height = rt.Height, MipLevels = 1, ArraySize = 1, Format = rt.Format,
+            SampleDesc = new DXGI_SAMPLE_DESC { Count = 1, Quality = 0 },
+            Usage = D3D11_USAGE.D3D11_USAGE_DEFAULT,
+            BindFlags = (uint)D3D11_BIND_FLAG.D3D11_BIND_SHADER_RESOURCE,
+        };
+        ID3D11Texture2D* t;
+        if(_device->CreateTexture2D(&desc, null, &t).FAILED)
+            return false;
+        var srvDesc = new D3D11_SHADER_RESOURCE_VIEW_DESC
+        {
+            Format = TypedFormat(rt.Format),
+            ViewDimension = D3D_SRV_DIMENSION.D3D11_SRV_DIMENSION_TEXTURE2D,
+        };
+        srvDesc.Texture2D.MipLevels = 1;
+        ID3D11ShaderResourceView* v;
+        if(_device->CreateShaderResourceView((ID3D11Resource*)t, &srvDesc, &v).FAILED)
+        {
+            t->Release();
+            return false;
+        }
+        tex = t;
+        srv = v;
+        return true;
+    }
+
+    private void ReleaseSnaps()
+    {
+        if(_cleanSrv != null) { _cleanSrv->Release(); _cleanSrv = null; }
+        if(_clean != null) { _clean->Release(); _clean = null; }
+        if(_withUiSrv != null) { _withUiSrv->Release(); _withUiSrv = null; }
+        if(_withUi != null) { _withUi->Release(); _withUi = null; }
+    }
+
+    /// <summary>Called by BackgroundInjector inside the game's drawing, right before its first window.</summary>
+    public void GrabBeforeWindows(ID3D11DeviceContext* ctx, nint screenPicture)
+    {
+        if(_device == null || screenPicture == 0)
+            return;
+        var res = (ID3D11Resource*)screenPicture;
+        D3D11_TEXTURE2D_DESC desc;
+        ((ID3D11Texture2D*)res)->GetDesc(&desc);
+        if(desc.SampleDesc.Count != 1 || !EnsureSnap(desc))
+            return;
+        ctx->CopyResource((ID3D11Resource*)_clean, res);
+        if(!_loggedClean)
+        {
+            _loggedClean = true;
+            Brio.Log.Info($"[PortraitPreview] Found when the game draws its windows ({desc.Width}x{desc.Height}): they stay upright.");
+        }
+    }
+
+    [UnmanagedCallersOnly]
+    private static void GrabWithWindowsCallback(nint drawList, nint cmd)
+    {
+        try { Instance?.GrabWithWindows(); }
+        catch(Exception ex) { Brio.Log.Warning(ex, "[PortraitPreview] Couldn't take the picture with the game's windows."); }
+    }
+
+    // First thing in our own drawing: the scene plus the game's windows, before anything of ours.
+    private void GrabWithWindows()
+    {
+        if(_context == null)
+            return;
+        if(BackgroundInjector.Instance is { } inj)
+            inj.InImGui = true; // from here on, draws are ours/Dalamud's, not the game's windows
+        ID3D11RenderTargetView* rtv = null;
+        ID3D11DepthStencilView* dsv = null;
+        _context->OMGetRenderTargets(1, &rtv, &dsv);
+        if(dsv != null) dsv->Release();
+        if(rtv == null)
+            return;
+        ID3D11Resource* res = null;
+        rtv->GetResource(&res);
+        try
+        {
+            LastScreenPicture = (nint)res;
+            if(!_haveClean || res == null)
+                return;
+            D3D11_TEXTURE2D_DESC desc;
+            ((ID3D11Texture2D*)res)->GetDesc(&desc);
+            if(!EnsureSnap(desc) || _snapW != desc.Width || _snapH != desc.Height)
+            {
+                _haveClean = false;
+                return;
+            }
+            _context->OMSetRenderTargets(0, null, null);
+            _context->CopyResource((ID3D11Resource*)_withUi, res);
+            _context->OMSetRenderTargets(1, &rtv, null);
+        }
+        finally
+        {
+            if(res != null) res->Release();
+            rtv->Release();
+        }
+    }
+
+    /// <summary>Called first thing each frame (before anything else is drawn), when the preview is on.</summary>
+    public void QueueFirst()
+    {
+        try
+        {
+            var inj = BackgroundInjector.Instance;
+            if(_failed || !ShouldShow || inj is null)
+            {
+                if(inj is not null)
+                    inj.WantBeforeWindows = false;
+                SetFallback(false);
+                return;
+            }
+            if(_device == null && !Initialize())
+                return;
+
+            // Did the game's drawing this frame hand us the before-windows picture?
+            _haveClean = inj.BeforeWindowsDone;
+            inj.BeforeWindowsDone = false;
+            inj.ScreenPicture = LastScreenPicture;
+            inj.WantBeforeWindows = !WindowsFallback;
+            if(!WindowsFallback)
+                inj.EnsureReady();
+
+            // Not found for a while, with game windows on screen: hide them instead.
+            if(_haveClean)
+                _framesWithoutClean = 0;
+            else if(!WindowsFallback && AnyGameWindowShown() && ++_framesWithoutClean > 120)
+            {
+                Brio.Log.Warning("[PortraitPreview] Couldn't find when the game draws its windows, so they're hidden while the preview is on.");
+                SetFallback(true);
+            }
+
+            var dlist = ImGui.GetBackgroundDrawList();
+            delegate* unmanaged<nint, nint, void> cbk = &GrabWithWindowsCallback;
+            ImGui.AddCallback(dlist, (delegate*<ImDrawListPtr, ImDrawCmdPtr, void>)(nint)cbk, null);
+            ImGui.AddCallback(dlist, ImDrawCallbackEnum.ResetRenderState);
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Warning(ex, "[PortraitPreview] Keeping the game's windows upright failed: hiding them instead.");
+            SetFallback(true);
+        }
+    }
+
+    private void SetFallback(bool on)
+    {
+        if(WindowsFallback == on)
+            return;
+        WindowsFallback = on;
+        global::Brio.Game.GPose.GameWindowHider.PreviewHide = on;
+        if(!on)
+            _framesWithoutClean = 0;
+    }
+
+    private static bool AnyGameWindowShown()
+    {
+        var manager = FFXIVClientStructs.FFXIV.Client.UI.RaptureAtkUnitManager.Instance();
+        if(manager == null)
+            return false;
+        var list = manager->AtkUnitManager.AllLoadedUnitsList;
+        int count = Math.Min((int)list.Count, 256);
+        for(int i = 0; i < count; i++)
+        {
+            var addon = list.Entries[i].Value;
+            if(addon != null && addon->IsVisible)
+                return true;
+        }
+        return false;
     }
 
     /// <summary>On when Portrait Mode is on, the Vertical Previewer fix is on, and "use BillyBrio's own previewer" is ticked.</summary>
@@ -89,12 +327,13 @@ float4 PSMain(VSOut i) : SV_Target
     {
         var posing = ConfigurationService.Instance.Configuration.Posing;
         float theta = global::Brio.UI.VerticalPreviewMapping.AngleRadiansFor(posing);
-        float s = Math.Clamp(posing.VerticalPreviewScale, 0.5f, 1f);
+        var (k, center) = global::Brio.UI.VerticalPreviewMapping.Placement(new Vector2(width, height), posing);
         return new Values
         {
-            A = new Vector4(MathF.Cos(theta), MathF.Sin(theta), s * s, 2f),
-            B = new Vector4(width, height, posing.VerticalPreviewPosX * width, posing.VerticalPreviewPosY * height),
-            C = new Vector4(0.035f, 0.035f, 0.04f, 0f),
+            A = new Vector4(MathF.Cos(theta), MathF.Sin(theta), k, 2f),
+            B = new Vector4(width, height, center.X, center.Y),
+            C = new Vector4(0.035f, 0.035f, 0.04f, posing.BuiltInPreviewShowBehind ? 1f : 0f),
+            D = new Vector4(0f, 0.03f, 0f, 0f),
         };
     }
 
@@ -151,6 +390,11 @@ float4 PSMain(VSOut i) : SV_Target
         try
         {
             Instance?.Render();
+        }
+        finally
+        {
+            if(BackgroundInjector.Instance is { } inj)
+                inj.InImGui = false; // our drawing is done: the game's next frame comes next
         }
         catch(Exception ex)
         {
@@ -333,6 +577,8 @@ float4 PSMain(VSOut i) : SV_Target
             _context->OMSetRenderTargets(1, &rtv, null);
 
             var values = MakeValues(desc.Width, desc.Height);
+            bool windows = _haveClean && _clean != null && _snapW == desc.Width && _snapH == desc.Height;
+            values.D.X = windows ? 1f : 0f;
             D3D11_MAPPED_SUBRESOURCE mapped;
             if(_context->Map((ID3D11Resource*)_cb, 0, D3D11_MAP.D3D11_MAP_WRITE_DISCARD, 0, &mapped).SUCCEEDED)
             {
@@ -352,13 +598,17 @@ float4 PSMain(VSOut i) : SV_Target
             _context->PSSetShader(_ps, null, 0);
             var cb = _cb;
             _context->PSSetConstantBuffers(0, 1, &cb);
-            var srv = _copySrv;
-            _context->PSSetShaderResources(0, 1, &srv);
+            var srvs = stackalloc ID3D11ShaderResourceView*[3];
+            srvs[0] = _copySrv;
+            srvs[1] = windows ? _cleanSrv : _copySrv;
+            srvs[2] = windows ? _withUiSrv : _copySrv;
+            _context->PSSetShaderResources(0, 3, srvs);
             var smp = _sampler;
             _context->PSSetSamplers(0, 1, &smp);
             _context->Draw(3, 0);
-            ID3D11ShaderResourceView* none = null;
-            _context->PSSetShaderResources(0, 1, &none);
+            var none = stackalloc ID3D11ShaderResourceView*[3];
+            none[0] = null; none[1] = null; none[2] = null;
+            _context->PSSetShaderResources(0, 3, none);
         }
         finally
         {
@@ -369,6 +619,10 @@ float4 PSMain(VSOut i) : SV_Target
 
     public void Dispose()
     {
+        ReleaseSnaps();
+        global::Brio.Game.GPose.GameWindowHider.PreviewHide = false;
+        if(BackgroundInjector.Instance is { } injector)
+            injector.WantBeforeWindows = false;
         ReleaseCopy();
         if(_blend != null) _blend->Release();
         if(_raster != null) _raster->Release();

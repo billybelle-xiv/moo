@@ -50,11 +50,15 @@ guide:
     icon: "CropAlt"
     items:
       - "Post frame: the crop button next to the screenshot button. It shows the shape your post will be and dims everything outside it, so you can pose, light and frame for the crop. Click to show or hide it, right-click for the options."
-      - "Shapes: Square (1:1), Portrait (3:4, the shape of Aethergram's grid and Explore tiles), Landscape (1.91:1), Story / Reel (9:16, with shaded strips where the app's name, buttons and caption usually sit), Full portrait (your screen turned upright, nothing drawn over it) and Profile picture (the round crop)."
+      - "Shapes: Square (1:1), Portrait (3:4, the shape of Aethergram's grid and Explore tiles), Landscape (1.91:1), Story / Reel (9:16, with shaded strips where the app's name, buttons and caption usually sit), Full portrait (your screen turned upright, nothing drawn over it) and Profile picture (the round crop). More shapes (4:5, 16:9, 2:3, 3:2, phone wallpaper, 21:9, X and Discord banners, 4:3) are in the dropdown under them."
+      - "Each camera has its own frame (and its own Portrait Mode): switching cameras switches the frame, and both are saved with the camera in your scenes."
       - "In the menu: size, moving it left/right and up/down, how dark the outside is, a thirds grid, and Crop BillyBrio screenshots to the frame (on by default), so shots come out already cut and ready to post. It shows the size the shot will be saved at."
       - "Portrait Mode turns the camera on its side, so the game draws your tall shot using the screen's full width as its height: much crisper. On a 2560x1440 screen, a story or full portrait shot is 1440x2560 instead of 810x1440, and a 3:4 post is 1440x1920 instead of 1080x1440 (bigger again with Custom Resolution)."
       - "BillyBrio's own previewer (no ReShade needed): tick Use BillyBrio's own previewer (in the frame's menu, or Settings > Overlay) and turn ReShade's Vertical Previewer off. In Portrait Mode the picture is shown upright in the middle of the screen, the post frame and posing tools line up with it, and it's never in your screenshots, so they always come out upright and full size."
       - "Angle, size and position of the preview are in Settings > Overlay > ReShade Vertical Previewer (they work for both previewers)."
+      - "The game's own windows (like GPose settings) stay upright on top of BillyBrio's preview, in their normal spots."
+      - "Around the preview: Black, or The sideways picture (your pose lying on its side behind it, like ReShade's previewer)."
+      - "Zoom to fill the screen (frame menu, BillyBrio's previewer only): the preview zooms in until the frame fills your screen. Thirds grid in the same menu turns the grid on and off."
       - "Still using ReShade's Vertical Previewer? Normal screenshots include ReShade, so turn the shader off right after you click the screenshot button for the full size shot (or tick I leave the Vertical Previewer on for the shot in the frame's menu). Transparent shots are always full size."
 
   - title: "Picking from the map"
@@ -157,6 +161,24 @@ guide:
       - "Test builds: to try new things before everyone else, turn on Get plugin testing builds in Dalamud's settings (Experimental tab), then in the plugin installer, open BillyBrio and tick Receive plugin testing versions. Test builds are marked (test build) here."
 
 changelog:
+  - version: "1.0.61"
+    date: "December 22nd 2026"
+    tagline: "Fill the screen"
+    testing: true
+    items:
+      - "New: Zoom to fill the screen (post frame menu, with BillyBrio's own previewer in Portrait Mode): the preview zooms in so the frame's edges reach the edges of your screen, for the biggest view of what you're shooting. The posing tools follow the zoom, and screenshots aren't affected."
+      - "New: choose what's around BillyBrio's portrait preview: Black, or The sideways picture (the game's real picture, your pose lying on its side, behind the upright preview, the way ReShade's Vertical Previewer shows it). It's under Use BillyBrio's own previewer, in the frame menu and in Settings."
+      - "Test this: switch Around the preview between Black and The sideways picture and check both look right (with and without the post frame)."
+      - "New post frame shapes, in a More shapes dropdown under the main ones: Portrait 4:5, Widescreen 16:9, Photo portrait 2:3, Photo landscape 3:2, Phone wallpaper 9:19.5, Cinematic 21:9, X / Twitter header 3:1, Discord profile banner 5:2 and Landscape 4:3."
+      - "Test this: pick a few shapes from More shapes and check the frame and the cropped screenshot match the shape."
+      - "Fix: the game's own windows (GPose settings and so on) were turned sideways inside BillyBrio's portrait preview. BillyBrio now takes the scene right before the game draws its windows, so the preview is made without them, and the windows stay upright in their normal spots on top, like with ReShade's previewer."
+      - "If BillyBrio can't find that moment on your setup, it hides the game's windows while the preview is on instead (End Group Pose always stays) and says so in the log."
+      - "The camera filter is now drawn over the preview, so the preview shows it too."
+      - "Test these: turn on BillyBrio's previewer in Portrait Mode and check the GPose settings window is upright, sharp and clickable, and the preview behind it has no sideways window in it. Move the GPose settings window around. Try it with ReShade effects and the camera filter on too, and tell me if anything flickers."
+      - "New: every camera has its own post frame (shape, size, position, zoom, grid, on/off), the same way each camera has its own Portrait Mode. Switch cameras and the frame switches with it. It's saved with the camera, so scenes (and camera presets) bring back exactly the frame you posed in. A camera without one yet starts with the frame you used last. How dark the outside is and the cropping settings stay the same for every camera."
+      - "Test these: give two cameras different frames (say 3:4 in Portrait Mode and 16:9 normal), switch between them, save the scene, leave GPose, come back, load it, and check each camera has its own frame back."
+      - "Test this: in Portrait Mode with BillyBrio's own previewer and the post frame on, tick Zoom to fill the screen (frame's right-click menu). Check the frame reaches the screen edges, the bones and gizmo still line up, and screenshots come out the same as without zoom."
+
   - version: "1.0.60"
     date: "December 22nd 2026"
     tagline: "Ready for the feed (no ReShade needed)"
