@@ -165,6 +165,15 @@ guide:
       - "Test builds: to try new things before everyone else, turn on Get plugin testing builds in Dalamud's settings (Experimental tab), then in the plugin installer, open BillyBrio and tick Receive plugin testing versions. Test builds are marked (test build) here."
 
 changelog:
+  - version: "1.0.71"
+    date: "December 22nd 2026"
+    tagline: "Right here"
+    testing: true
+    items:
+      - "New objects, VFX, props and furniture now appear at the actor you have selected. With no actor selected they appear where your real character stands, or in front of the camera if your scene is somewhere else. Before, they could spawn far away and look like they never showed up."
+      - "Fix: a VFX saved in a scene while it was stuck on hidden now loads visible."
+      - "Test this: load a scene that's away from your real character, select one of your actors and spawn a VFX. It should appear right at them. Then select nothing and spawn another: it should appear in front of the camera."
+
   - version: "1.0.70"
     date: "December 22nd 2026"
     tagline: "Now you see it"

@@ -172,13 +172,45 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
     public Task<StaticVfxObject?> SpawnStaticVfxAsync(string path) =>
         _framework.RunOnFrameworkThread(() => SpawnStaticVfxInternal(path));
 
+    /// <summary>
+    /// BillyBrio: where a new object, VFX or furniture appears: at the actor you have selected. Otherwise where
+    /// your real character stands, unless the camera is somewhere else (a scene built further away): then right
+    /// in front of the camera, so it's never spawned out of sight.
+    /// </summary>
+    private Vector3 SpawnSpot()
+    {
+        if(_entityManager.SelectedEntity is global::Brio.Entities.Actor.ActorEntity { GameObject: { } go } && go.IsValid())
+        {
+            var native = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)go.Address;
+            if(native != null)
+            {
+                // Where the model really is (posing can move it away from the character's own spot).
+                Vector3 at = native->DrawObject != null ? native->DrawObject->Object.Position : native->Position;
+                if(!float.IsNaN(at.X))
+                    return at;
+            }
+        }
+
+        Vector3 player = _gameObjects.LocalPlayer?.Position ?? Vector3.Zero;
+        var cameras = FFXIVClientStructs.FFXIV.Client.Game.Control.CameraManager.Instance();
+        var camera = cameras == null ? null : cameras->GetActiveCamera();
+        if(camera == null)
+            return player;
+        var viewport = Dalamud.Bindings.ImGui.ImGui.GetMainViewport();
+        var ray = camera->CameraBase.SceneCamera.ScreenPointToRay(viewport.Pos + (viewport.Size / 2));
+        Vector3 eye = ray.Origin, dir = ray.Direction;
+        if(float.IsNaN(eye.X) || float.IsNaN(dir.X) || dir.LengthSquared() < 0.0001f || Vector3.Distance(eye, player) < 15f)
+            return player;
+        return eye + (Vector3.Normalize(dir) * 3f);
+    }
+
     private BGOObject? SpawnBgObjectInternal(string path)
     {
         if(string.IsNullOrWhiteSpace(path)) return null;
 
         var handle = new BGOObject(path, new Transform
         {
-            Position = _gameObjects.LocalPlayer!.Position,
+            Position = SpawnSpot(),
             Rotation = Quaternion.Identity,
             Scale = new Vector3(1, 1, 1)
         });
@@ -193,7 +225,7 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
 
         var handle = new StaticVfxObject(path, _vfxService, new Transform
         {
-            Position = _gameObjects.LocalPlayer!.Position,
+            Position = SpawnSpot(),
             Rotation = Quaternion.Identity,
             Scale = new Vector3(1, 1, 1)
         });
@@ -208,7 +240,7 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
 
         var handle = new BrioPropObject(wci.Value, new Transform
         {
-            Position = _gameObjects.LocalPlayer!.Position,
+            Position = SpawnSpot(),
             Rotation = Quaternion.Identity,
             Scale = new Vector3(1, 1, 1)
         });
@@ -221,7 +253,7 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
     {
         var handle = new FurnitureObject(path, _sglService, new Transform
         {
-            Position = _gameObjects.LocalPlayer!.Position,
+            Position = SpawnSpot(),
             Rotation = Quaternion.Identity,
             Scale = new Vector3(1, 1, 1)
         });
@@ -347,8 +379,9 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                     var worldObj = SpawnStaticVfxInternal(dto.Path);
                     worldObj?.SetTransform(transform);
 
-                    if(dto.Color.HasValue)
-                        worldObj?.VFX->Color = dto.Color.Value;
+                    // All zeros: saved while it was wrongly blacked out (before 1.0.70). Keep its normal color.
+                    if(dto.Color.HasValue && dto.Color.Value != Vector4.Zero && worldObj is { IsValid: true })
+                        worldObj.VFX->Color = dto.Color.Value;
 
                     MoveToFolder(worldObj, folder, dto.IsTransformFrozen);
                 });
