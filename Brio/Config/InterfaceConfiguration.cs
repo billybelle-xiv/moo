@@ -28,7 +28,7 @@ public class InterfaceConfiguration
     public string TransparentPngFolder { get; set; } = string.Empty;
     public bool ShrinkBigTransparentPngs { get; set; } = true; // > 4K wide: save at half size (supersampled)
     public bool ConfirmScreenshots { get; set; } = true;          // click (or press the hotkey) twice to take a screenshot
-    public int ScreenshotMode { get; set; } = 0;                 // 0 = transparent background, 1 = normal screenshot
+    public int ScreenshotMode { get; set; } = 1;                 // 0 = transparent background, 1 = normal screenshot
     public bool SupersampleTransparentPngs { get; set; } = true;
     public bool StartGPoseIdle { get; set; } = true; // GPose starts with your character in its idle stance, not mid-emote
     public bool TransparentAutoCrop { get; set; } = true; // trim the empty space around the character in transparent PNGs
@@ -37,9 +37,10 @@ public class InterfaceConfiguration
     public int TransparentPngResolution { get; set; } = 3;     // 0 = screen size, 1 = 1080p, 2 = 1440p, 3 = 4K (needs Custom Resolution) // empty = Pictures\BillyBrio
     public bool KeepChatWhenHidingGameWindows { get; set; } = false;
     public bool PosingQualityEnabled { get; set; } = false;  // lower 3D resolution while posing (off = full quality always)
+    public bool FullResolutionInGPose { get; set; } = false; // 100% 3D resolution and no dynamic resolution while in GPose (keeps ReShade's depth lined up)
     public int PosingRenderScale { get; set; } = 70;         // 3D resolution while posing in GPose (percent)
     public int PosingQualitySavedScale { get; set; } = 0;    // your own 3D resolution while BillyBrio has it lowered (0 = not changed)
-    public int PosingQualitySavedDynamic { get; set; } = -1; // your own dynamic resolution while a screenshot runs (-1 = not changed)
+    public int PosingQualitySavedDynamic { get; set; } = -1; // your own dynamic resolution while BillyBrio has it off (-1 = not changed)
     public bool CleanUpAfterGPose { get; set; } = true; // tidy leftovers and free memory after GPose / destroying actors
     public bool SpawnInFrontOfCamera { get; set; } = true; // new actors and copies appear in front of the camera, facing it
     public bool SaveNearbyPlayerMcdfs { get; set; } = true; // Nearby Player copies: keep an MCDF so scenes can bring them back

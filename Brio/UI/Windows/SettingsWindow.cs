@@ -1144,6 +1144,18 @@ public class SettingsWindow : Window
         if(ImGui.IsItemHovered())
             ImGui.SetTooltip("When you enter GPose, your character starts in its normal idle stance instead of carrying over\nwhatever emote or animation you were doing in the game. (Mounts and instruments are left alone.)");
 
+        bool fullRes = _configurationService.Configuration.Interface.FullResolutionInGPose;
+        if(ImGui.Checkbox("Full resolution while in GPose (lines up ReShade's depth)", ref fullRes))
+        {
+            _configurationService.Configuration.Interface.FullResolutionInGPose = fullRes;
+            if(fullRes)
+                _configurationService.Configuration.Interface.PosingQualityEnabled = false; // the opposite setting
+            _configurationService.ApplyChange();
+            global::Brio.Game.Core.PosingQualityService.Instance?.SettingChanged();
+        }
+        if(ImGui.IsItemHovered())
+            ImGui.SetTooltip("Sets the game's 3D Resolution Scaling to 100 and turns off its dynamic resolution while you're in GPose.\nTurn this on if ReShade's ambient occlusion, haze or depth of field doesn't line up with your character:\nthat happens when the game draws the scene smaller than your screen.\nYour own settings come back when you leave GPose. It can cost some fps.");
+
         bool hideWindows = _configurationService.Configuration.Interface.HideGameWindowsInGPose;
         if(ImGui.Checkbox("Hide the game's windows in GPose", ref hideWindows))
         {

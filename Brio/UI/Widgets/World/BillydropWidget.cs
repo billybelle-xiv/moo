@@ -593,6 +593,8 @@ public class BillydropWidget(BillydropCapability capability) : Widget<BillydropC
         if(ImGui.Checkbox("Smoother posing (lower resolution while posing)###flatbg_posingquality_on", ref posingOn))
         {
             cfg.PosingQualityEnabled = posingOn;
+            if(posingOn)
+                cfg.FullResolutionInGPose = false; // the opposite setting
             global::Brio.Config.ConfigurationService.Instance.Save();
             global::Brio.Game.Core.PosingQualityService.Instance?.SettingChanged();
         }

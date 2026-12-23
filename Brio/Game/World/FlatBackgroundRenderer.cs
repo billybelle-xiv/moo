@@ -1557,14 +1557,6 @@ float4 PSMain(VSOut i) : SV_Target
         if(modeCfg is not null)
         {
             int mode = Math.Clamp(modeCfg.Configuration.Interface.ScreenshotMode, 0, 1);
-            if(ImGui.RadioButton("Transparent background###billydrop_mode0", mode == 0))
-            {
-                modeCfg.Configuration.Interface.ScreenshotMode = 0;
-                modeCfg.ApplyChange();
-            }
-            if(ImGui.IsItemHovered())
-                ImGui.SetTooltip("Your characters and props with no background at all, ready for Photoshop.");
-            ImGui.SameLine();
             if(ImGui.RadioButton("Normal screenshot###billydrop_mode1", mode == 1))
             {
                 modeCfg.Configuration.Interface.ScreenshotMode = 1;
@@ -1572,6 +1564,14 @@ float4 PSMain(VSOut i) : SV_Target
             }
             if(ImGui.IsItemHovered())
                 ImGui.SetTooltip("Exactly what's on screen (BillyDrop or the world, ReShade included), with the same\nsize, double size, freezing and waiting for ReShade. Many frames averaged, so it's extra clean.");
+            ImGui.SameLine();
+            if(ImGui.RadioButton("Transparent background###billydrop_mode0", mode == 0))
+            {
+                modeCfg.Configuration.Interface.ScreenshotMode = 0;
+                modeCfg.ApplyChange();
+            }
+            if(ImGui.IsItemHovered())
+                ImGui.SetTooltip("Your characters and props with no background at all, ready for Photoshop.");
             bool confirm = modeCfg.Configuration.Interface.ConfirmScreenshots;
             if(ImGui.Checkbox("Click twice to take a screenshot###billydrop_confirm", ref confirm))
             {
@@ -1714,7 +1714,7 @@ float4 PSMain(VSOut i) : SV_Target
         s_lastStep.Restart();
         s_wholeCapture.Restart();
 
-        s_normalShot = (global::Brio.Config.ConfigurationService.Instance?.Configuration.Interface.ScreenshotMode ?? 0) == 1;
+        s_normalShot = (global::Brio.Config.ConfigurationService.Instance?.Configuration.Interface.ScreenshotMode ?? 1) == 1;
 
         // The shot's size is worked out from the screen size, which BillyDrop only sees while
         // it's on. If it was off (or never on yet), ask the game instead: otherwise the chosen
@@ -1934,7 +1934,7 @@ float4 PSMain(VSOut i) : SV_Target
     private static bool s_normalShot;     // true: a normal screenshot (no transparency)
 
     /// <summary>True when the screenshot button takes normal screenshots.</summary>
-    public static bool NormalScreenshotMode => (global::Brio.Config.ConfigurationService.Instance?.Configuration.Interface.ScreenshotMode ?? 0) == 1;
+    public static bool NormalScreenshotMode => (global::Brio.Config.ConfigurationService.Instance?.Configuration.Interface.ScreenshotMode ?? 1) == 1;
 
     public static readonly string[] PngResolutionNames = ["Screen size", "1080p (1920x1080)", "1440p (2560x1440)", "4K (3840x2160)"];
 

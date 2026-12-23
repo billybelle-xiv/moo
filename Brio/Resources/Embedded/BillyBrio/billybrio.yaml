@@ -165,6 +165,16 @@ guide:
       - "Test builds: to try new things before everyone else, turn on Get plugin testing builds in Dalamud's settings (Experimental tab), then in the plugin installer, open BillyBrio and tick Receive plugin testing versions. Test builds are marked (test build) here."
 
 changelog:
+  - version: "1.0.69"
+    date: "December 22nd 2026"
+    tagline: "All lined up"
+    testing: true
+    items:
+      - "New setting: Full resolution while in GPose (Settings > GPose & Camera, above Hide the game's windows in GPose). Turn it on if ReShade's ambient occlusion, haze or depth of field doesn't line up with your character. That happens when the game draws the scene smaller than your screen, usually because of dynamic resolution. Your own graphics settings come back when you leave GPose."
+      - "It's the opposite of Smoother posing in BillyDrop (which lowers the resolution for more fps), so turning one on turns the other off."
+      - "The screenshot button now starts on Normal screenshot instead of Transparent background for new installs, and Normal is listed first. If you already use BillyBrio, it stays on whatever you have picked (right-click the button to change it)."
+      - "Test this: turn dynamic resolution on in the game's settings, tick the new setting, enter GPose and check ReShade's DisplayDepth reaches all four edges. Leave GPose and check your graphics settings are back."
+
   - version: "1.0.68"
     date: "December 22nd 2026"
     tagline: "Glow behind you"
