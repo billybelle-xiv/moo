@@ -57,8 +57,20 @@ public unsafe class StaticVfxObject : WorldObject
         get => IsValid && ((VFXObject*)VFX)->Alpha > 0f;
         set
         {
-            if(IsValid)
-                ((VFXObject*)VFX)->Alpha = value ? 1f : 0f;
+            if(!IsValid)
+                return;
+            if(value)
+            {
+                // Something else may have switched it off or blacked it out: Show always brings it back.
+                VFX->IsVisible = true;
+                var color = VFX->Color;
+                if(color.X == 0f && color.Y == 0f && color.Z == 0f)
+                {
+                    color.X = 1f; color.Y = 1f; color.Z = 1f; color.W = 1f;
+                    VFX->Color = color;
+                }
+            }
+            ((VFXObject*)VFX)->Alpha = value ? 1f : 0f;
         }
     }
 

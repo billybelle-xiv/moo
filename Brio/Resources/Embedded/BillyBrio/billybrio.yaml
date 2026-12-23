@@ -165,6 +165,15 @@ guide:
       - "Test builds: to try new things before everyone else, turn on Get plugin testing builds in Dalamud's settings (Experimental tab), then in the plugin installer, open BillyBrio and tick Receive plugin testing versions. Test builds are marked (test build) here."
 
 changelog:
+  - version: "1.0.70"
+    date: "December 22nd 2026"
+    tagline: "Now you see it"
+    testing: true
+    items:
+      - "Fix: VFX you spawned could be stuck on hidden, with the eye button doing nothing. New objects appear where your real character stands, and when that character was hidden (like after loading a scene), BillyBrio mistook your VFX for theirs and kept hiding it. Anything you spawn yourself is now left alone, including the glow on furniture like lamps."
+      - "The eye button now always brings a VFX back, even if something else had turned it off."
+      - "Test this: load a scene, spawn a VFX and check it shows up. Hide and show it with the eye button. Check that other people's effects are still hidden."
+
   - version: "1.0.69"
     date: "December 22nd 2026"
     tagline: "All lined up"

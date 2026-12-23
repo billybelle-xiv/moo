@@ -301,6 +301,7 @@ public class OverworldHideService : IDisposable
         var stack = _walkStack; stack.Clear();
         var seen = _walkSeen; seen.Clear();
         var under = _clearedUnder; under.Clear();
+        FillSpawned(null);
         stack.Push((nint)world);
         int guard = 0;
         while(stack.Count > 0 && guard++ < 200000)
@@ -319,7 +320,7 @@ public class OverworldHideService : IDisposable
                     theirs = IsAttachedToKept((FFXIVClientStructs.FFXIV.Client.Graphics.Scene.CharacterBase*)obj, models, skeletons);
                 else if(!theirs && type == FFXIVClientStructs.FFXIV.Client.Graphics.Scene.ObjectType.VfxObject)
                 {
-                    int owner = EffectOwner(obj);
+                    int owner = IsSpawnedEffect(obj, (nint)parent) ? -1 : EffectOwner(obj);
                     theirs = owner == 1 || (owner == 0 && IsNearHiddenPerson(obj->Position, yoursAt, clearedAt));
                 }
 
@@ -924,14 +925,7 @@ public class OverworldHideService : IDisposable
         bool allEffects = _configService.Configuration.Interface.HideAllOtherEffects;
         var propSpots = _propSpots; propSpots.Clear();
         _propAddresses.Clear();
-        if((backdrop || allEffects) && global::Brio.Brio.TryGetService<global::Brio.Game.WorldObjects.WorldObjectService>(out var worldObjects))
-        {
-            foreach(var (address, position) in worldObjects.GetSpawnedObjectSpots())
-            {
-                propSpots.Add(position);
-                _propAddresses.Add(address);
-            }
-        }
+        FillSpawned(propSpots);
 
         var world = FFXIVClientStructs.FFXIV.Client.Graphics.Scene.World.Instance();
         if(world == null)
@@ -961,15 +955,16 @@ public class OverworldHideService : IDisposable
                     // it's sitting on.
                     // Its caster decides first (effects stuck to someone often have no real
                     // position of their own, so they sat at 0,0,0 and were never matched).
-                    int owner = EffectOwner(obj);
+                    bool spawned = IsSpawnedEffect(obj, (nint)parent);
+                    int owner = spawned ? -1 : EffectOwner(obj);
                     // "Hide all effects except my actors'": anything not clearly yours goes, unless
                     // it sits on a BillyBrio prop or right on one of your actors.
                     bool forceAll = allEffects && owner != -1 && !_propAddresses.Contains((nint)obj)
                         && !IsNearKeptActor(obj->Position, keptAt) && !NearAny(obj->Position, propSpots, 1f);
-                    bool hideIt = forceAll || owner == 1 || (owner == 0 && (parentIsStray
+                    bool hideIt = !spawned && (forceAll || owner == 1 || (owner == 0 && (parentIsStray
                         || (backdrop
                             ? !_propAddresses.Contains((nint)obj) && !BelongsToYours(obj->Position, keptAt, hiddenAt, propSpots)
-                            : IsNearHiddenPerson(obj->Position, keptAt, hiddenAt))));
+                            : IsNearHiddenPerson(obj->Position, keptAt, hiddenAt)))));
                     if(hideIt)
                     {
                         var vfx = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.DrawObject*)obj;
@@ -1084,6 +1079,33 @@ public class OverworldHideService : IDisposable
 
     private readonly List<Vector3> _propSpots = [];
     private readonly HashSet<nint> _propAddresses = [];
+    private readonly List<Vector3> _furnitureSpots = [];
+
+    /// <summary>What you spawned yourself with BillyBrio (objects, effects, furniture): never hidden here.</summary>
+    private void FillSpawned(List<Vector3>? spots)
+    {
+        _propAddresses.Clear();
+        _furnitureSpots.Clear();
+        if(!global::Brio.Brio.TryGetService<global::Brio.Game.WorldObjects.WorldObjectService>(out var worldObjects))
+            return;
+        foreach(var (address, position) in worldObjects.GetSpawnedObjectSpots())
+        {
+            spots?.Add(position);
+            _propAddresses.Add(address);
+        }
+        _furnitureSpots.AddRange(worldObjects.GetSpawnedFurnitureSpots());
+    }
+
+    /// <summary>
+    /// An effect you spawned, or one that belongs to something you spawned. They start where your real
+    /// character stands, and that one is often hidden, so they used to be taken for a hidden person's.
+    /// </summary>
+    private unsafe bool IsSpawnedEffect(FFXIVClientStructs.FFXIV.Client.Graphics.Scene.Object* obj, nint parent)
+    {
+        if(_propAddresses.Contains((nint)obj) || _propAddresses.Contains(parent))
+            return true;
+        return _furnitureSpots.Count > 0 && EffectOwner(obj) == 0 && NearAny(obj->Position, _furnitureSpots, 1f);
+    }
 
     /// <summary>
     /// BillyDrop on: an effect that's yours. Within 8 m of one of your actors (big wings and

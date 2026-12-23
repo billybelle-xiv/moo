@@ -148,6 +148,16 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
         return spots;
     }
 
+    /// <summary>Where furniture you spawned is (its own effects, like a lamp's glow, sit right on it).</summary>
+    public List<Vector3> GetSpawnedFurnitureSpots()
+    {
+        var spots = new List<Vector3>();
+        for(int i = 0; i < _spawnedObjects.ActiveCount; i++)
+            if(_spawnedObjects.Components[i] is FurnitureObject { IsValid: true } furniture)
+                spots.Add(furniture.GetTransform().Position);
+        return spots;
+    }
+
     public void SpawnBgObject(string path) =>
         _framework.RunOnFrameworkThread(() => SpawnBgObjectInternal(path));
     public void SpawnProp(WeaponCreateInfo path) =>
