@@ -168,6 +168,10 @@ bool Find(uint id, out Spot o)
         }
         bool front = a.x < Place.w;
         float d = front ? Place.x * lerp(0.92, 0.1, pow(a.y, 1.3)) : Place.x + 0.25 + Place.z * pow(a.y, 0.8);
+        // Flying around: its box reaches from right behind the camera to twice as far away, so you can go all the way up to it and past it.
+        bool free = Still.y < 0.5;
+        if (free)
+            d *= front ? 0.55 : 0.62;
 
         // Its place in the world, wrapped into its box around that spot.
         float box = d * Drift.w;
@@ -192,19 +196,22 @@ bool Find(uint id, out Spot o)
             // Round and fuller in the middle, never the same size twice.
             float3 to = own * 2.0 - 1.0;
             float room = 3.0 * Look.x * Screen.z * Still.x * 2.0 / (abs(CamUp.w) * Screen.y); // big ones need their own space
-            rel += to * (0.35 + 0.65 * dot(to, to) / 3.0) * max(box * lerp(0.17, 0.022, sqrt(near)), room * 2.6) * (0.7 + 0.6 * a.z);
+            rel += to * (0.35 + 0.65 * dot(to, to) / 3.0) * max((free ? d * 1.35 : box) * lerp(0.17, 0.022, sqrt(near)), room * 2.6) * (0.7 + 0.6 * a.z);
         }
         if (shape == 20) // lightning keeps flickering here too
         {
             o.age = frac(t * 5.0 * (0.7 + 0.6 * o.a.x) + o.a.y * 7.0);
             alpha *= step(o.age, 0.62) * (0.55 + 0.45 * step(0.35, frac(o.age * 5.0 + own.x)));
         }
-        // Nothing meant for behind drifts in front, and the other way round.
+        // New ones come in far away, where they're smallest.
+        if (free)
+            alpha *= 1.0 - smoothstep(1.7, 2.1, dot(local + ahead0 * d, ahead0) / d);
+        // All of them behind, or all in front: then none may be on the other side.
         float side = dot(rel, CamFwd.xyz) / Place.y;
-        if (Still.y < 0.5 || Place.w <= 0.0)
+        if (Place.w <= 0.0 || Place.w >= 1.0)
             alpha *= front ? 1.0 - smoothstep(0.94, 1.0, side) : smoothstep(0.97, 1.03, side);
         else
-            alpha *= smoothstep(0.05, 0.14, side); // the camera flies through them
+            alpha *= smoothstep(0.05, 0.12, side); // the camera flies through them
     }
     else if (way == 1) // bursting out of a spot, then flying on their own
     {
@@ -328,6 +335,11 @@ bool Find(uint id, out Spot o)
     if (z < Place.y ? Extra.y < 0.5 : Extra.z < 0.5)
         return false;
     float r = 3.0 * Look.x * vary * Screen.z * pow(closer, 0.85);
+    if (way == 0) // big ones melt away before they'd fill the picture as you pass them
+    {
+        float most = max(0.13 * min(Screen.x, Screen.y), 5.0 * Look.x * vary * Screen.z);
+        alpha *= 1.0 - smoothstep(most, most * 1.8, r);
+    }
     if (shape == 21) // smoke spreads out as it goes
         r *= way == 1 ? 0.22 + 2.4 * pow(o.age, 0.8) : 1.0;
     if (shape == 22 && id % 3u == 0u) // specks floating in the water
@@ -1526,7 +1538,8 @@ float4 PSMirror(FullOut i) : SV_Target
         [("VSParticle", "vs_5_0"), ("PSParticle", "ps_5_0"), ("VSSheet", "vs_5_0"), ("PSSheet", "ps_5_0"), ("VSFull", "vs_5_0"), ("PSLight", "ps_5_0"), ("PSMirror", "ps_5_0")];
 
     private const int MaxFaces = 8;
-    private const int MaxDrawn = 40000;
+    private const int MaxDrawn = 160000;     // most of them are outside the picture and cost next to nothing
+    private const int MaxPlaced = 24000;     // solid ones get sorted out here first, only what's in the picture is drawn
     private const int MaxSheets = 6000;      // real 3D pieces have 128 triangles each
     private const uint SheetVertices = 8 * 8 * 6;
     private const int PathStops = 16;
@@ -1992,8 +2005,12 @@ float4 PSMirror(FullOut i) : SV_Target
                     v.Drift -= new Vector4(_velocity * back, 0f);
                     v.Purse.Z = 2f;
                 }
-                if(!Upload(c, v) || !(v.Still.Y > 0f && IsSheet(Settings.Shape) ? SortForClip(c, count, v) : SortFarFirst(c, count)))
+                uint drawn = count;
+                bool placed = Settings.Source == 0 && IsSheet(Settings.Shape);
+                if(!Upload(c, v) || !(placed ? PlaceSolid(c, ref drawn, v) : SortFarFirst(c, count)))
                     return;
+                if(drawn == 0)
+                    continue;
 
                 var viewport = new D3D11_VIEWPORT(0, 0, desc.Width, desc.Height, 0, 1);
                 c->RSSetViewports(1, &viewport);
@@ -2018,7 +2035,7 @@ float4 PSMirror(FullOut i) : SV_Target
                 var coins = _coins.Srv;
                 c->VSSetShaderResources(6, 1, &coins);
                 c->PSSetShaderResources(0, 7, srvs);
-                c->DrawInstanced(sheets ? SheetVertices : 6, count, 0, 0);
+                c->DrawInstanced(sheets ? SheetVertices : 6, drawn, 0, 0);
                 }
                 Status = "";
             }
@@ -2247,8 +2264,15 @@ float4 PSMirror(FullOut i) : SV_Target
                     v.Path[(i * 8) + 5] = ahead.Y;
                     v.Path[(i * 8) + 6] = ahead.Z;
                 }
-                count = (uint)Math.Clamp(count * MoreForPath(path, s, cover, tanX / tanY), 1f, IsSheet(s.Shape) ? MaxSheets : MaxDrawn);
+                count = (uint)Math.Clamp(count * MoreForPath(path, s, cover, tanX / tanY), 1f, IsSheet(s.Shape) ? MaxPlaced : MaxDrawn);
             }
+        }
+        if(source == 0 && stops == 0)
+        {
+            // Deep boxes (see the shader): wide enough for the picture at their far end.
+            cover = MathF.Max(2.2f, 5f * _layoutView);
+            inView = 4f * tanX * tanY * 2.05f / (cover * cover * cover);
+            count = (uint)Math.Clamp(s.Amount / MathF.Max(inView, 0.001f), 1f, IsSheet(s.Shape) ? MaxPlaced : MaxDrawn);
         }
         if(clip && !Clips.ClipClock.Rehearsing)
         {
@@ -2377,44 +2401,80 @@ float4 PSMirror(FullOut i) : SV_Target
         }
     }
 
-    // On a clip's camera move the far ones change all the time: solid ones are sorted for every picture.
-    private bool SortForClip(ID3D11DeviceContext* c, uint count, in Values v)
+    // Solid ones have a lot of triangles: only the ones in the picture are drawn, the far ones first.
+    private (Vector3 Spot, float Speed, float Deep, int Stop)[] _solid = [];
+    private uint[] _solidIds = [];
+    private float[] _solidKeys = [];
+    private (uint, uint, float, float, float, int, bool) _solidFor;
+
+    private bool PlaceSolid(ID3D11DeviceContext* c, ref uint count, in Values v)
     {
         var s = Settings;
         uint seed = (uint)(s.Seed & 0xffff);
         int size = GroupSize(s);
+        bool path = v.Still.Y > 0f;
+        var made = (count, seed, v.Place.X, v.Place.Z, v.Place.W, size, path);
+        if(_solidFor != made)
+        {
+            if(_solid.Length < count)
+            {
+                _solid = new (Vector3, float, float, int)[count];
+                _solidIds = new uint[count];
+                _solidKeys = new float[count];
+            }
+            for(uint i = 0; i < count; i++)
+            {
+                uint of = size > 0 ? (i / (uint)size) + 70000 : i;
+                var a = RandomOf(of, 1, seed);
+                bool front = a.X < v.Place.W;
+                float deep = front ? v.Place.X * (0.92f + ((0.1f - 0.92f) * MathF.Pow(a.Y, 1.3f))) : v.Place.X + 0.25f + (v.Place.Z * MathF.Pow(a.Y, 0.8f));
+                if(!path)
+                    deep *= front ? 0.55f : 0.62f;
+                _solid[i] = (RandomOf(of, 2, seed), 0.65f + (0.7f * a.Z), deep, path ? Math.Min((int)(RandomOf(of, 31, seed).X * PathStops), PathStops - 1) * 8 : 0);
+            }
+            _solidFor = made;
+        }
+
         var camera = new Vector3(v.Cam.X, v.Cam.Y, v.Cam.Z);
         var forward = new Vector3(v.CamFwd.X, v.CamFwd.Y, v.CamFwd.Z);
+        var right = new Vector3(v.CamRight.X, v.CamRight.Y, v.CamRight.Z);
+        var up = new Vector3(v.CamUp.X, v.CamUp.Y, v.CamUp.Z);
         var drift = new Vector3(v.Drift.X, v.Drift.Y, v.Drift.Z);
-        var ids = new uint[count];
-        var keys = new float[count];
+        float zoomX = MathF.Abs(v.CamRight.W), zoomY = MathF.Abs(v.CamUp.W);
+        float big = 3f * v.Look.X * v.Screen.Z * 2.3f * 1.7f * 2f / MathF.Min(v.Screen.X, v.Screen.Y); // the biggest one, in halves of the picture
+        uint seen = 0;
         for(uint i = 0; i < count; i++)
         {
-            ids[i] = i;
-            uint of = size > 0 ? (i / (uint)size) + 70000 : i;
-            var a = RandomOf(of, 1, seed);
-            var b = RandomOf(of, 2, seed);
-            int stop = Math.Min((int)(RandomOf(of, 31, seed).X * PathStops), PathStops - 1) * 8;
-            float d = a.X < v.Place.W ? v.Place.X * (0.92f + ((0.1f - 0.92f) * MathF.Pow(a.Y, 1.3f))) : v.Place.X + 0.25f + (v.Place.Z * MathF.Pow(a.Y, 0.8f));
-            float box = d * v.Drift.W;
-            var center = new Vector3(v.Path[stop], v.Path[stop + 1], v.Path[stop + 2]) + (new Vector3(v.Path[stop + 4], v.Path[stop + 5], v.Path[stop + 6]) * d);
-            var local = (b * box) + (drift * (0.65f + (0.7f * a.Z))) - center;
-            local = new Vector3(Wrap(local.X, box), Wrap(local.Y, box), Wrap(local.Z, box));
-            keys[i] = -Vector3.Dot(local + center - camera, forward);
+            var (spot, speed, deep, stop) = _solid[i];
+            float box = deep * v.Drift.W;
+            var center = path
+                ? new Vector3(v.Path[stop], v.Path[stop + 1], v.Path[stop + 2]) + (new Vector3(v.Path[stop + 4], v.Path[stop + 5], v.Path[stop + 6]) * deep)
+                : camera + (forward * deep);
+            var at = (((spot * box) + (drift * speed) - center) / box) + new Vector3(0.5f);
+            at = (at - new Vector3(MathF.Floor(at.X), MathF.Floor(at.Y), MathF.Floor(at.Z)) - new Vector3(0.5f)) * box;
+            var to = at + center - camera;
+            float z = Vector3.Dot(to, forward);
+            float loose = (MathF.Abs(v.Mode.X) * 1.6f) + (size > 0 ? deep * 0.7f : 0f); // swaying, and its place in a group
+            if(z < -loose)
+                continue;
+            float near = MathF.Max(z, 0.05f), edge = 1.15f + MathF.Min(0.7f, big * MathF.Max(1f, v.Still.X / near));
+            if(MathF.Abs(Vector3.Dot(to, right)) * zoomX > (near * edge) + (loose * zoomX) || MathF.Abs(Vector3.Dot(to, up)) * zoomY > (near * edge) + (loose * zoomY))
+                continue;
+            _solidIds[seen] = i;
+            _solidKeys[seen++] = -z;
         }
-        Array.Sort(keys, ids);
+        Array.Sort(_solidKeys, _solidIds, 0, (int)seen);
         _orderFor = default;
-        return SendOrder(c, ids, count);
-
-        static float Wrap(float x, float box) => (((x / box) + 0.5f) - MathF.Floor((x / box) + 0.5f) - 0.5f) * box;
+        count = Math.Min(seen, MaxSheets);
+        return SendOrder(c, _solidIds.AsSpan((int)(seen - count)), count); // too many: the farthest go
     }
 
-    private bool SendOrder(ID3D11DeviceContext* c, uint[] ids, uint count)
+    private bool SendOrder(ID3D11DeviceContext* c, ReadOnlySpan<uint> ids, uint count)
     {
         D3D11_MAPPED_SUBRESOURCE mapped;
         if(c->Map((ID3D11Resource*)_order, 0, D3D11_MAP.D3D11_MAP_WRITE_DISCARD, 0, &mapped).FAILED)
             return false;
-        ids.AsSpan().CopyTo(new Span<uint>(mapped.pData, (int)count));
+        ids[..(int)count].CopyTo(new Span<uint>(mapped.pData, (int)count));
         c->Unmap((ID3D11Resource*)_order, 0);
         return true;
     }
