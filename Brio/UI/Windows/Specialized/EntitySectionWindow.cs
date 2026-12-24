@@ -14,7 +14,7 @@ public class EntitySectionWindow : Window, IDisposable
     private readonly EntityManager _entityManager;
     private readonly GPoseService _gPoseService;
 
-    public EntitySectionWindow(EntityManager entityManager, GPoseService gPoseService) : base($"{Brio.Name} - ENTITY###brio_entity_section_window")
+    public EntitySectionWindow(EntityManager entityManager, GPoseService gPoseService) : base($"{Brio.Name} - Entity###brio_entity_section_window")
     {
         Namespace = "brio_entity_section_namespace";
 

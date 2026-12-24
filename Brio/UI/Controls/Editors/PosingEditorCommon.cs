@@ -54,7 +54,7 @@ public static class PosingEditorCommon
             ImGui.Separator();
 
             var selected = options.TransformComponents.HasFlag(TransformComponents.Position);
-            if(ImGui.Checkbox("Position", ref selected))
+            if(ImBrio.Checkbox("Position", ref selected))
             {
                 if(selected)
                     options.TransformComponents |= TransformComponents.Position;
@@ -63,7 +63,7 @@ public static class PosingEditorCommon
             }
 
             selected = options.TransformComponents.HasFlag(TransformComponents.Rotation);
-            if(ImGui.Checkbox("Rotation", ref selected))
+            if(ImBrio.Checkbox("Rotation", ref selected))
             {
                 if(selected)
                     options.TransformComponents |= TransformComponents.Rotation;
@@ -72,7 +72,7 @@ public static class PosingEditorCommon
             }
 
             selected = options.TransformComponents.HasFlag(TransformComponents.Scale);
-            if(ImGui.Checkbox("Scale", ref selected))
+            if(ImBrio.Checkbox("Scale", ref selected))
             {
                 if(selected)
                     options.TransformComponents |= TransformComponents.Scale;
@@ -83,7 +83,7 @@ public static class PosingEditorCommon
             ImGui.Separator();
 
             selected = options.ApplyModelTransform;
-            if(ImGui.Checkbox("Model Transform", ref selected))
+            if(ImBrio.Checkbox("Model Transform", ref selected))
             {
                 options.ApplyModelTransform = selected;
             }
@@ -168,7 +168,7 @@ public static class PosingEditorCommon
 
                 var isEnabled = filter.IsCategoryEnabled(category);
 
-                if(ImGui.Checkbox(category.Name, ref isEnabled))
+                if(ImBrio.Checkbox(category.Name, ref isEnabled))
                 {
                     if(isEnabled)
                         filter.EnableCategory(category);

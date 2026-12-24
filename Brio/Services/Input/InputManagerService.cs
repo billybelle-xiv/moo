@@ -14,7 +14,8 @@ public class InputManagerService : MediatorSubscriberBase
     private readonly IKeyState _keyState;
     private readonly ConfigurationService _configurationService;
     private readonly GPoseService _gPoseService;
-    private readonly Dictionary<VirtualKey, bool> _lastFrameKeyStates = [];
+    private readonly VirtualKey[] _keys;
+    private readonly bool[] _wasDown;
     private readonly HashSet<VirtualKey> _keysUpLastFrame = [];
 
     public static InputManagerService Instance { get; private set; } = null!;
@@ -22,6 +23,8 @@ public class InputManagerService : MediatorSubscriberBase
     public InputManagerService(IKeyState keyState, Mediator mediator, ConfigurationService configurationService, GPoseService gPoseService) : base(mediator)
     {
         _keyState = keyState;
+        _keys = [.. keyState.GetValidVirtualKeys()];
+        _wasDown = new bool[_keys.Length];
         _configurationService = configurationService;
         _gPoseService = gPoseService;
 
@@ -36,14 +39,14 @@ public class InputManagerService : MediatorSubscriberBase
             return;
 
         _keysUpLastFrame.Clear();
-        foreach(var key in _keyState.GetValidVirtualKeys())
+        for(int i = 0; i < _keys.Length; i++)
         {
-            var isDown = _keyState[key];
-         
-            if(_lastFrameKeyStates.TryGetValue(key, out var wasDown) && wasDown && !isDown)
-                _keysUpLastFrame.Add(key);
+            var isDown = _keyState[_keys[i]];
 
-            _lastFrameKeyStates[key] = isDown;
+            if(_wasDown[i] && !isDown)
+                _keysUpLastFrame.Add(_keys[i]);
+
+            _wasDown[i] = isDown;
         }
     }
 

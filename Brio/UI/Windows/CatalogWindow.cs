@@ -90,7 +90,7 @@ public class CatalogWindow : Window, IDisposable
     private string _metaLastExport = string.Empty;
     private IWorldObject? _metaPreview;
 
-    public CatalogWindow(GPoseService gPoseService, WorldObjectService worldObjectService, ConfigurationService configurationService, QuickAccessService quickAccess, PathMetadataService pathMetadata, IClientState clientState) : base($"{Brio.Name} - CATALOG###brio_furniture_catalog_window")
+    public CatalogWindow(GPoseService gPoseService, WorldObjectService worldObjectService, ConfigurationService configurationService, QuickAccessService quickAccess, PathMetadataService pathMetadata, IClientState clientState) : base($"{Brio.Name} - Catalog###brio_furniture_catalog_window")
     {
         Namespace = "brio_furniture_catalog_namespace";
 
@@ -416,11 +416,11 @@ public class CatalogWindow : Window, IDisposable
                 _metaEditing.Length = length;
 
             bool repeats = _metaEditing.Repeats;
-            if(ImGui.Checkbox("Repeats###meta_repeats", ref repeats))
+            if(ImBrio.Checkbox("Repeats###meta_repeats", ref repeats))
                 _metaEditing.Repeats = repeats;
 
             bool requiresRefresh = _metaEditing.RequiresRefresh;
-            if(ImGui.Checkbox("Requires Refresh###meta_requires_refresh", ref requiresRefresh))
+            if(ImBrio.Checkbox("Requires Refresh###meta_requires_refresh", ref requiresRefresh))
                 _metaEditing.RequiresRefresh = requiresRefresh;
         }
 

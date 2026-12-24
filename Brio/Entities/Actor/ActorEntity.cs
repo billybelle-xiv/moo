@@ -93,7 +93,7 @@ public class ActorEntity(IGameObject gameObject, IServiceProvider provider) : Tr
     {
         var aac = _actorAppearanceCapability;
 
-        using(ImRaii.PushColor(ImGuiCol.Button, ThemeManager.CurrentTheme.Accent.AccentColor, aac.IsHidden))
+        using(ImRaii.PushColor(ImGuiCol.Text, !aac.IsHidden ? ThemeManager.CurrentTheme.Accent.AccentColorLight : ThemeManager.CurrentTheme.Text.TextDisabled))
         {
             string toolTip = aac.IsHidden ? $"Show {aac.Actor.FriendlyName}" : $"Hide {aac.Actor.FriendlyName}";
             if(ImBrio.FontIconButtonRight($"###{Id}_hideActor", aac.IsHidden ? FontAwesomeIcon.EyeSlash : FontAwesomeIcon.Eye, 1f, toolTip, bordered: false))

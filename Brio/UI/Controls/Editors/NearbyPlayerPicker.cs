@@ -1,3 +1,4 @@
+using Brio.UI.Controls.Stateless;
 using System.Threading.Tasks;
 using Brio.Game.Actor;
 using Dalamud.Bindings.ImGui;
@@ -34,7 +35,7 @@ public static class NearbyPlayerPicker
         if(global::Brio.Game.Actor.HoverNamesService.Instance is { } names)
         {
             bool on = names.Enabled;
-            if(ImGui.Checkbox("Show names when I hover people###nearby_hover_names", ref on))
+            if(ImBrio.Checkbox("Show names when I hover people###nearby_hover_names", ref on))
                 names.Enabled = on;
             if(ImGui.IsItemHovered())
                 ImGui.SetTooltip("Point at someone in GPose and their name shows next to your mouse,\nand they light up in this list. Hover a name here to find them in the world.\n/brio names turns it on and off too.");

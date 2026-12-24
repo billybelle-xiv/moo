@@ -244,7 +244,7 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
         }
 
         ImGui.SameLine();
-        ImGui.Checkbox("###base_interrupt", ref _capability.DoBaseInterrupt);
+        ImBrio.Checkbox("###base_interrupt", ref _capability.DoBaseInterrupt);
         if(ImGui.IsItemHovered())
             ImGui.SetTooltip("Interrupt");
 
@@ -279,7 +279,7 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
         {
             if(popup.Success)
             {
-                ImGui.Checkbox("Start Animation On Select", ref _startAnimationOnSelect);
+                ImBrio.Checkbox("Start Animation On Select", ref _startAnimationOnSelect);
                 if(ImGui.IsItemHovered())
                     ImGui.SetTooltip("Start Animation On Select");
 
@@ -351,7 +351,7 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
         ImGui.InputTextWithHint("###emote_search", "Search emotes (e.g. dance, sit, cheer)...", ref s_emoteSearch, 64);
 
         bool allSelected = ui.EmoteOnAllSelected;
-        if(ImGui.Checkbox("Play on every selected actor###emote_all_selected", ref allSelected))
+        if(ImBrio.Checkbox("Play on every selected actor###emote_all_selected", ref allSelected))
         {
             ui.EmoteOnAllSelected = allSelected;
             _configService.ApplyChange();
@@ -722,7 +722,7 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
                 var duration = anim->Duration;
                 var time = control->hkaAnimationControl.LocalTime;
                 ImGui.SetNextItemWidth(width);
-                if(ImGui.SliderFloat($"###scrub_{p}_{c}", ref time, 0f, Math.Max(duration, 0.001f), "%.2f", ImGuiSliderFlags.AlwaysClamp))
+                if(ImBrio.FillSlider($"###scrub_{p}_{c}", ref time, 0f, Math.Max(duration, 0.001f), "%.2f", ImGuiSliderFlags.AlwaysClamp))
                 {
                     _capability.ScrubTo((nint)control, time, sameAnimationToo: false);
                 }
@@ -781,7 +781,7 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
         ImBrio.CenterNextElementWithPadding(10);
         if(duration <= 0.001f)
             duration = 0.001f; // a zero-length animation made the scrubber impossible to move
-        if(ImGui.SliderFloat($"###scrub_001_{_capability.Entity.Id}", ref time, 0f, duration, "%.2f", ImGuiSliderFlags.AlwaysClamp))
+        if(ImBrio.FillSlider($"###scrub_001_{_capability.Entity.Id}", ref time, 0f, duration, "%.2f", ImGuiSliderFlags.AlwaysClamp))
             _capability.ScrubTo((nint)control, time);
         // Holding the scrubber pauses the animation, even before the value changes (otherwise
         // it kept playing underneath and the bar kept sliding).
@@ -823,7 +823,7 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
             float newSpeed = existingSpeed;
             const string speedLabel = "Slot Speed";
             ImGui.SetNextItemWidth(ImGui.CalcTextSize($"XXXXXXXXXXXXXXXXXi").X);
-            if(ImGui.SliderFloat($"{speedLabel}", ref newSpeed, 0f, 5f))
+            if(ImBrio.FillSlider($"{speedLabel}", ref newSpeed, 0f, 5f))
                 _capability.SetSlotSpeedOverride(slot, newSpeed);
 
             ImGui.SameLine();
@@ -847,13 +847,13 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
 
         const string speedLabel = "Speed";
         ImGui.SetNextItemWidth(drawAdvanced ? MaxItemWidth - ImGui.CalcTextSize("XXXX").X : MaxItemWidth);
-        if(ImGui.SliderFloat($"###speed_slider", ref newSpeed, _delimitSpeed ? -5f : 0f, _delimitSpeed ? 10f : 5f))
+        if(ImBrio.FillSlider($"###speed_slider", ref newSpeed, _delimitSpeed ? -5f : 0f, _delimitSpeed ? 10f : 5f))
             _capability.SetOverallSpeedOverride(newSpeed);
 
         if(drawAdvanced)
         {
             ImGui.SameLine();
-            if(ImGui.Checkbox("###delimit_speed", ref _delimitSpeed))
+            if(ImBrio.Checkbox("###delimit_speed", ref _delimitSpeed))
                 if(_delimitSpeed == false)
                 {
                     _capability.ResetOverallSpeedOverride();
@@ -920,7 +920,7 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
 
         using(ImRaii.Disabled(string.IsNullOrEmpty(_cameraPath)))
         {
-            ImGui.Checkbox("Enable FOV", ref _cutsceneManager.CameraSettings.EnableFOV);
+            ImBrio.Checkbox("Enable FOV", ref _cutsceneManager.CameraSettings.EnableFOV);
 
             ImGui.Separator();
             ImBrio.VerticalPadding(2);
@@ -936,14 +936,14 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
             ImGui.Separator();
             ImBrio.VerticalPadding(2);
 
-            ImGui.Checkbox("Loop", ref _cutsceneManager.CameraSettings.Loop);
+            ImBrio.Checkbox("Loop", ref _cutsceneManager.CameraSettings.Loop);
 
-            ImGui.Checkbox("Hide Brio On Play  (Press 'Shift + B' to Stop Cutscene)", ref _cutsceneManager.CloseWindowsOnPlay);
+            ImBrio.Checkbox("Hide Brio On Play  (Press 'Shift + B' to Stop Cutscene)", ref _cutsceneManager.CloseWindowsOnPlay);
 
             ImGui.Separator();
             ImBrio.VerticalPadding(2);
 
-            ImGui.Checkbox("###delay_Start", ref _cutsceneManager.DelayStart);
+            ImBrio.Checkbox("###delay_Start", ref _cutsceneManager.DelayStart);
             if(ImGui.IsItemHovered())
                 ImGui.SetTooltip("Start Delay");
 
@@ -962,11 +962,11 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
             ImGui.Separator();
             ImBrio.VerticalPadding(2);
 
-            ImGui.Checkbox("Start All Actors Animations On Play", ref _cutsceneManager.StartAllActorAnimationsOnPlay);
+            ImBrio.Checkbox("Start All Actors Animations On Play", ref _cutsceneManager.StartAllActorAnimationsOnPlay);
 
             using(ImRaii.Disabled(_cutsceneManager.StartAllActorAnimationsOnPlay == false))
             {
-                ImGui.Checkbox("###animation_delay_Start", ref _cutsceneManager.DelayAnimationStart);
+                ImBrio.Checkbox("###animation_delay_Start", ref _cutsceneManager.DelayAnimationStart);
                 if(ImGui.IsItemHovered())
                     ImGui.SetTooltip("Animation Start Delay");
 

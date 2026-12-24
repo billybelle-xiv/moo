@@ -134,10 +134,13 @@ public class MCDFService : IDisposable
     // Load
 
     private static readonly ILogger logger = Log.Logger.ForContext(typeof(MCDFService));
-    public async Task ApplyMCDF(IGameObject gameObject)
+    /// <summary>BillyBrio: tells you if it really was applied (it used to give up without a word).</summary>
+    public async Task<bool> ApplyMCDF(IGameObject gameObject)
     {
         if(gameObject.Address == IntPtr.Zero || gameObject.ObjectKind != ObjectKind.Pc)
-            return;
+            return false;
+
+        bool applied = false;
 
         var name = gameObject.Name.TextValue;
 
@@ -197,6 +200,7 @@ public class MCDFService : IDisposable
                 await ApplyDataAsync(applicationId, (name, gameObject), isSelf, charaFile.FilePath,
                     extractedFiles, charaFile.CharaFileData.ManipulationData, charaFile.CharaFileData.GlamourerData,
                     charaFile.CharaFileData.CustomizePlusData, CancellationToken.None, logger).ConfigureAwait(false);
+                applied = true;
             }
             catch(Exception ex)
             {
@@ -213,6 +217,8 @@ public class MCDFService : IDisposable
                 }
             }
         }));
+
+        return applied;
     }
 
     public Task<(MareCharaFileHeader loadedCharaFile, long expectedLength)> LoadFileHeader(string filePath)

@@ -255,7 +255,8 @@ public class TransientResourceService : IDisposable
 
     private void DalamudUtil_FrameworkUpdate()
     {
-        _cachedFrameAddresses = new(_playerRelatedPointers.Where(k => k.GameObject.Address != nint.Zero).ToDictionary(c => c.GameObject.Address, c => c.ObjectKind));
+        if(_playerRelatedPointers.Count > 0 || !_cachedFrameAddresses.IsEmpty)
+            _cachedFrameAddresses = new(_playerRelatedPointers.Where(k => k.GameObject.Address != nint.Zero).ToDictionary(c => c.GameObject.Address, c => c.ObjectKind));
         lock(_cacheAdditionLock)
         {
             _cachedHandledPaths.Clear();
@@ -276,9 +277,9 @@ public class TransientResourceService : IDisposable
             SemiTransientResources[ObjectKind.Pet] = [.. petSpecificData ?? []];
         }
 
-        foreach(var kind in Enum.GetValues(typeof(ObjectKind)))
+        foreach(var kind in TransientResources.Keys) // almost always empty
         {
-            if(!_cachedFrameAddresses.Any(k => k.Value == (ObjectKind)kind) && TransientResources.Remove((ObjectKind)kind, out _))
+            if(!_cachedFrameAddresses.Any(k => k.Value == kind) && TransientResources.Remove(kind, out _))
             {
                 Brio.Log.Verbose("Object not present anymore: {kind}", kind);
             }

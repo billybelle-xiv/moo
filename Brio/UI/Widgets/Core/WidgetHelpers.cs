@@ -57,7 +57,7 @@ public class WidgetHelpers
         // This was made by Ny for Glamourer, by "stealing" the concept from Brio, so I am now "stealing" the better implementation back. Thanks Ny <3
 
         var style = ImGui.GetStyle();
-        var buttonSize = new Vector2(23) * ImGuiHelpers.GlobalScale;
+        var buttonSize = new Vector2(25 * ImGuiHelpers.GlobalScale, ImGui.GetFrameHeight());
         var savedCursor = ImGui.GetCursorPos();
         var headerWidth = ImGui.GetContentRegionAvail().X;
         var drawList = ImGui.GetWindowDrawList();
@@ -67,7 +67,7 @@ public class WidgetHelpers
             headerWidth -= buttonSize.X;
 
             ImGui.SetCursorPosX(savedCursor.X + headerWidth);
-            bool buttonClicked = ImGui.InvisibleButton("###advanced_btn", new Vector2(buttonSize.X, buttonSize.Y - 1));
+            bool buttonClicked = ImGui.InvisibleButton("###advanced_btn", buttonSize);
             bool buttonHovered = ImGui.IsItemHovered();
 
             if(buttonHovered)

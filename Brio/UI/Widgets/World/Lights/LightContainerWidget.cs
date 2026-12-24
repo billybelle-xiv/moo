@@ -1,3 +1,4 @@
+using Brio.UI.Controls.Stateless;
 using System;
 ﻿using Brio.Capabilities.World;
 using Brio.Game.World.Interop;
@@ -30,7 +31,7 @@ public class LightContainerWidget(LightContainerCapability capability) : Widget<
         bool blocked = global::Brio.Game.World.FilmLook.HazeBlockedByBillyDrop;
         using(ImRaii.Disabled(blocked))
         {
-            if(ImGui.Checkbox("Haze###film_haze", ref haze))
+            if(ImBrio.Checkbox("Haze###film_haze", ref haze))
                 global::Brio.Game.World.FilmLook.HazeOn = haze;
         }
         if(ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
@@ -41,17 +42,17 @@ public class LightContainerWidget(LightContainerCapability capability) : Widget<
         {
             ImGui.Indent();
             ImGui.SetNextItemWidth(-1);
-            ImGui.SliderFloat("###film_haze_amount", ref global::Brio.Game.World.FilmLook.HazeAmount, 0f, 1f, "Amount %.2f");
+            ImBrio.FillSlider("###film_haze_amount", ref global::Brio.Game.World.FilmLook.HazeAmount, 0f, 1f, "Amount %.2f");
             ImGui.SetNextItemWidth(-1);
-            ImGui.SliderFloat("###film_haze_start", ref global::Brio.Game.World.FilmLook.HazeStart, 0f, 30f, "Starts at %.1f m");
+            ImBrio.FillSlider("###film_haze_start", ref global::Brio.Game.World.FilmLook.HazeStart, 0f, 30f, "Starts at %.1f m");
             ImGui.SetNextItemWidth(-1);
-            ImGui.SliderFloat("###film_haze_depth", ref global::Brio.Game.World.FilmLook.HazeDepth, 1f, 200f, "Builds over %.0f m", ImGuiSliderFlags.Logarithmic);
+            ImBrio.FillSlider("###film_haze_depth", ref global::Brio.Game.World.FilmLook.HazeDepth, 1f, 200f, "Builds over %.0f m", ImGuiSliderFlags.Logarithmic);
             ImGui.ColorEdit3("Haze color###film_haze_color", ref global::Brio.Game.World.FilmLook.HazeColor, ImGuiColorEditFlags.NoInputs);
             ImGui.Unindent();
         }
 
         bool night = global::Brio.Game.World.FilmLook.NightOn;
-        if(ImGui.Checkbox("Day-for-night###film_night", ref night))
+        if(ImBrio.Checkbox("Day-for-night###film_night", ref night))
             global::Brio.Game.World.FilmLook.NightOn = night;
         if(ImGui.IsItemHovered())
             ImGui.SetTooltip("The classic film trick: shoot in daylight, make it read as night.\nThe sun and ambient light turn darker and moonlight blue, colors get quieter.\nAdd a cool rim light and a warm practical (a lamp, a candle) to sell it.");
@@ -59,7 +60,7 @@ public class LightContainerWidget(LightContainerCapability capability) : Widget<
         {
             ImGui.Indent();
             ImGui.SetNextItemWidth(-1);
-            ImGui.SliderFloat("###film_night_amount", ref global::Brio.Game.World.FilmLook.NightAmount, 0f, 1f, "Amount %.2f");
+            ImBrio.FillSlider("###film_night_amount", ref global::Brio.Game.World.FilmLook.NightAmount, 0f, 1f, "Amount %.2f");
             ImGui.Unindent();
         }
     }
@@ -116,7 +117,7 @@ public class LightContainerWidget(LightContainerCapability capability) : Widget<
     // BillyBrio: bloom on the background only
     private static void DrawBackgroundBloom()
     {
-        if(!ImGui.CollapsingHeader("Background bloom (not on characters)###background_bloom"))
+        if(!ImGui.CollapsingHeader("BillyBloom (background only)###background_bloom"))
             return;
         var config = global::Brio.Config.ConfigurationService.Instance;
         var s = config.Configuration.Interface.BackgroundBloom;
@@ -124,7 +125,7 @@ public class LightContainerWidget(LightContainerCapability capability) : Widget<
 
         ImGui.TextDisabled("Bright parts of the background glow, your characters stay clean.\nIt's added before ReShade, so ReShade still works on everything.");
         bool on = s.Enabled;
-        if(ImGui.Checkbox("On###bb_on", ref on))
+        if(ImBrio.Checkbox("On###bb_on", ref on))
         {
             s.Enabled = on;
             changed = true;
@@ -166,7 +167,7 @@ public class LightContainerWidget(LightContainerCapability capability) : Widget<
             bool Slider(string id, float value, float min, float max, string format, string tip, Action<float> set)
             {
                 ImGui.SetNextItemWidth(-1);
-                if(ImGui.SliderFloat($"###bb_{id}", ref value, min, max, format))
+                if(ImBrio.FillSlider($"###bb_{id}", ref value, min, max, format))
                     set(value);
                 bool done = ImGui.IsItemDeactivatedAfterEdit();
                 if(ImGui.IsItemHovered())
@@ -203,7 +204,7 @@ public class LightContainerWidget(LightContainerCapability capability) : Widget<
         if(!ImGui.CollapsingHeader("Camera filter (whole picture)###camera_filter"))
             return;
         ImGui.TextDisabled("Like a filter on the lens: shown live in GPose and in normal screenshots.\nTransparent screenshots are left as they are.");
-        ImGui.Checkbox("On###cf_on", ref global::Brio.Game.World.CameraFilter.Enabled);
+        ImBrio.Checkbox("On###cf_on", ref global::Brio.Game.World.CameraFilter.Enabled);
         ImGui.SameLine();
         if(ImGui.SmallButton("Reset###cf_reset"))
             global::Brio.Game.World.CameraFilter.Reset();
@@ -229,19 +230,19 @@ public class LightContainerWidget(LightContainerCapability capability) : Widget<
         if(look > 0)
         {
             ImGui.SetNextItemWidth(-1);
-            ImGui.SliderFloat("###cf_look_amount", ref global::Brio.Game.World.CameraFilter.LookAmount, 0f, 1f, "Look strength %.2f");
+            ImBrio.FillSlider("###cf_look_amount", ref global::Brio.Game.World.CameraFilter.LookAmount, 0f, 1f, "Look strength %.2f");
         }
 
         ImGui.SetNextItemWidth(-1);
-        ImGui.SliderFloat("###cf_temp", ref global::Brio.Game.World.CameraFilter.Temperature, -1f, 1f, "Cool  <  %.2f  >  Warm");
+        ImBrio.FillSlider("###cf_temp", ref global::Brio.Game.World.CameraFilter.Temperature, -1f, 1f, "Cool  <  %.2f  >  Warm");
         ImGui.SetNextItemWidth(-1);
-        ImGui.SliderFloat("###cf_tint", ref global::Brio.Game.World.CameraFilter.Tint, -1f, 1f, "Green  <  %.2f  >  Magenta");
+        ImBrio.FillSlider("###cf_tint", ref global::Brio.Game.World.CameraFilter.Tint, -1f, 1f, "Green  <  %.2f  >  Magenta");
         ImGui.SetNextItemWidth(-1);
-        ImGui.SliderFloat("###cf_exposure", ref global::Brio.Game.World.CameraFilter.Exposure, -2f, 2f, "Exposure %.2f stops");
+        ImBrio.FillSlider("###cf_exposure", ref global::Brio.Game.World.CameraFilter.Exposure, -2f, 2f, "Exposure %.2f stops");
         ImGui.SetNextItemWidth(-1);
-        ImGui.SliderFloat("###cf_contrast", ref global::Brio.Game.World.CameraFilter.Contrast, 0.5f, 1.5f, "Contrast %.2f");
+        ImBrio.FillSlider("###cf_contrast", ref global::Brio.Game.World.CameraFilter.Contrast, 0.5f, 1.5f, "Contrast %.2f");
         ImGui.SetNextItemWidth(-1);
-        ImGui.SliderFloat("###cf_saturation", ref global::Brio.Game.World.CameraFilter.Saturation, 0f, 2f, "Saturation %.2f");
+        ImBrio.FillSlider("###cf_saturation", ref global::Brio.Game.World.CameraFilter.Saturation, 0f, 2f, "Saturation %.2f");
 
         ImGui.TextUnformatted("Split toning");
         if(ImGui.IsItemHovered())
@@ -251,21 +252,21 @@ public class LightContainerWidget(LightContainerCapability capability) : Widget<
         ImGui.SameLine();
         ImGui.ColorEdit3("Highlights###cf_high", ref global::Brio.Game.World.CameraFilter.HighlightColor, ImGuiColorEditFlags.NoInputs);
         ImGui.SetNextItemWidth(-1);
-        ImGui.SliderFloat("###cf_split", ref global::Brio.Game.World.CameraFilter.SplitAmount, 0f, 1f, "Split toning %.2f");
+        ImBrio.FillSlider("###cf_split", ref global::Brio.Game.World.CameraFilter.SplitAmount, 0f, 1f, "Split toning %.2f");
         ImGui.SetNextItemWidth(-1);
-        ImGui.SliderFloat("###cf_balance", ref global::Brio.Game.World.CameraFilter.SplitBalance, -1f, 1f, "Shadows  <  %.2f  >  Highlights");
+        ImBrio.FillSlider("###cf_balance", ref global::Brio.Game.World.CameraFilter.SplitBalance, -1f, 1f, "Shadows  <  %.2f  >  Highlights");
 
         ImGui.SetNextItemWidth(-1);
-        ImGui.SliderFloat("###cf_glow", ref global::Brio.Game.World.CameraFilter.Glow, 0f, 1f, "Glow (pro-mist) %.2f");
+        ImBrio.FillSlider("###cf_glow", ref global::Brio.Game.World.CameraFilter.Glow, 0f, 1f, "Glow (pro-mist) %.2f");
         if(ImGui.IsItemHovered())
             ImGui.SetTooltip("A soft bloom around bright parts, like a Pro-Mist filter: dreamy, glowy skin and lights.");
         if(global::Brio.Game.World.CameraFilter.Glow > 0)
         {
             ImGui.SetNextItemWidth(-1);
-            ImGui.SliderFloat("###cf_glow_thr", ref global::Brio.Game.World.CameraFilter.GlowThreshold, 0.3f, 0.95f, "Glow from brightness %.2f");
+            ImBrio.FillSlider("###cf_glow_thr", ref global::Brio.Game.World.CameraFilter.GlowThreshold, 0.3f, 0.95f, "Glow from brightness %.2f");
         }
         ImGui.SetNextItemWidth(-1);
-        ImGui.SliderFloat("###cf_vignette", ref global::Brio.Game.World.CameraFilter.Vignette, 0f, 1f, "Vignette %.2f");
+        ImBrio.FillSlider("###cf_vignette", ref global::Brio.Game.World.CameraFilter.Vignette, 0f, 1f, "Vignette %.2f");
     }
 
     public override void DrawPopup()

@@ -156,6 +156,7 @@ public class FlatBackgroundService : IDisposable
         try
         {
             OnFrameworkUpdateInner();
+            BackgroundInjector.Instance?.RestWhenIdle();
         }
         finally
         {

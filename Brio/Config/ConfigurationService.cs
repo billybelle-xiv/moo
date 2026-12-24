@@ -40,7 +40,17 @@ public class ConfigurationService : IDisposable
             Configuration = new Configuration();
         }
 
-        ThemeManager.SetThemeByName(Configuration.Appearance.Theme);
+        // The new look: move Brio's default theme over to BillyBrio's. Anyone who picked a theme keeps it.
+        var appearance = Configuration.Appearance;
+        if(appearance.LookVersion < 1)
+        {
+            appearance.LookVersion = 1;
+            if(appearance.Theme == "Brio Dark")
+                appearance.Theme = Colorways.Midnight.Name;
+            appearance.WindowOpacity = 0.90f;
+        }
+
+        ThemeManager.SetThemeByName(appearance.Theme);
     }
 
     /// <summary>

@@ -49,6 +49,7 @@ public class OverworldHideService : IDisposable
     /// </summary>
     private void OnFrameworkUpdate(IFramework framework)
     {
+        using var speed = global::Brio.Core.SpeedMeter.Measure(global::Brio.Core.SpeedMeter.Part.Hiding);
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         try
         {

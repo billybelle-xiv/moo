@@ -156,8 +156,14 @@ public unsafe class GameWindowHider : IDisposable
         return false;
     }
 
+    private uint _outsideFrame;
+
     private void OnFrameworkUpdate(IFramework framework)
     {
+        // Outside GPose this only takes note of which windows are open: a few times a second is plenty.
+        if(!_gPoseService.IsGPosing && ++_outsideFrame % 10 != 0)
+            return;
+
         var manager = RaptureAtkUnitManager.Instance();
         if(manager == null)
             return;

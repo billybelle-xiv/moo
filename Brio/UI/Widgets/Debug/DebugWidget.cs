@@ -64,7 +64,7 @@ public class DebugWidget(DebugCapability capability, IClientState _clientState, 
     private void DrawGPose()
     {
         bool fakeGPose = Capability.FakeGPose;
-        if(ImGui.Checkbox("Fake GPose", ref fakeGPose))
+        if(ImBrio.Checkbox("Fake GPose", ref fakeGPose))
         {
             Capability.FakeGPose = fakeGPose;
         }

@@ -31,7 +31,7 @@ public class BillydropEntity(IServiceProvider provider) : Entity(FixedId, provid
         if(service is null)
             return;
         bool on = service.Settings.Enabled;
-        using(ImRaii.PushColor(ImGuiCol.Button, ThemeManager.CurrentTheme.Accent.AccentColor, on))
+        using(ImRaii.PushColor(ImGuiCol.Text, on ? ThemeManager.CurrentTheme.Accent.AccentColorLight : ThemeManager.CurrentTheme.Text.TextDisabled))
         {
             if(ImBrio.FontIconButtonRight($"###{Id}_toggle", on ? FontAwesomeIcon.Eye : FontAwesomeIcon.EyeSlash, 1f,
                 on ? "Turn the BillyDrop off" : "Turn the BillyDrop on", bordered: false))

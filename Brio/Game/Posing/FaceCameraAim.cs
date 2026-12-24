@@ -157,6 +157,9 @@ public static unsafe class FaceCameraAim
     public static bool IsAiming(Skeleton skeleton) => _aims.TryGetValue(skeleton, out var aim) && !aim.FadingOut;
 
     /// <summary>Waist, chest and head (the body skeleton). Run before face partials are reparented.</summary>
+    /// <summary>Is there anything to do for this skeleton (facing the camera, or easing back from it)?</summary>
+    public static bool HasWork(Skeleton skeleton) => _aims.ContainsKey(skeleton);
+
     public static void ApplyBody(Skeleton skeleton)
     {
         if(_aims.IsEmpty || !_aims.TryGetValue(skeleton, out var aim))

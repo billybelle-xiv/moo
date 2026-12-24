@@ -106,6 +106,10 @@ public partial class EntityManager : MediatorSubscriberBase
         var billydropEntity = ActivatorUtilities.CreateInstance<BillydropEntity>(_serviceProvider);
         AttachEntity(billydropEntity, _worldEntity);
 
+        // Particles (snow, petals, sparkles...) right under it.
+        var particlesEntity = ActivatorUtilities.CreateInstance<ParticlesEntity>(_serviceProvider);
+        AttachEntity(particlesEntity, _worldEntity);
+
         var environmentEntity = ActivatorUtilities.CreateInstance<EnvironmentContainerEntity>(_serviceProvider);
         AttachEntity(environmentEntity, _worldEntity);
 

@@ -1,4 +1,5 @@
 ﻿using Brio.API;
+using Brio.Config;
 using Brio.Core;
 using Brio.Entities;
 using Brio.Entities.Actor;
@@ -15,6 +16,7 @@ using Brio.IPC;
 using Brio.MCDF.Game.Services;
 using Brio.Resources;
 using Brio.UI.Widgets.Actor;
+using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game.Character;
 using Glamourer.Api.Enums;
@@ -154,8 +156,50 @@ public class ActorAppearanceCapability : ActorCharacterCapability
 
     //
 
-    public async Task<BrioApiResult> LoadMCDF(string path)
+    /// <summary>
+    /// BillyBrio: an MCDF can't go on your own character, so it gets a new actor instead
+    /// (importing one with your own character selected used to do nothing, without a word).
+    /// </summary>
+    private async Task<BrioApiResult> LoadMCDFOnNewActor(string path)
     {
+        ICharacter? spawned = null;
+        bool ok = await _framework.RunOnFrameworkThread(() =>
+            Brio.TryGetService<ActorSpawnService>(out var spawner) && spawner.CreateCharacter(out spawned, disableSpawnCompanion: true));
+        if(!ok || spawned is null)
+        {
+            Brio.NotifyError("MCDFs can't go on your own character, and a new actor couldn't be spawned for it.");
+            return BrioApiResult.UnknownError;
+        }
+
+        var actor = spawned;
+        await _framework.RunUntilSatisfied(() => ReadyToDraw(actor), (_) => { }, 100, dontStartFor: 2);
+
+        var capability = await _framework.RunOnFrameworkThread(() =>
+        {
+            if(!_entityManager.TryGetEntity<ActorEntity>(new EntityId(actor), out var entity)
+                || !entity.TryGetCapability<ActorAppearanceCapability>(out var found))
+                return null;
+            if(ConfigurationService.Instance.Configuration.Library.UseFilenameAsActorName)
+                entity.FriendlyName = System.IO.Path.GetFileNameWithoutExtension(path);
+            _entityManager.SetSelectedEntity(actor);
+            return found;
+        });
+        if(capability is null)
+        {
+            Brio.NotifyError("The new actor for the MCDF went missing. Try again!");
+            return BrioApiResult.UnknownError;
+        }
+
+        Brio.Log.Info($"[MCDF] Your own character was selected, so {System.IO.Path.GetFileName(path)} goes on a new actor.");
+        Brio.NotifyInfo("MCDFs can't go on your own character, so it's loading on a new actor.");
+        return await capability.LoadMCDF(path, newActorIfSelf: false);
+    }
+
+    private static unsafe bool ReadyToDraw(ICharacter actor) => actor.IsValid() && actor.Native()->IsReadyToDraw();
+
+    public async Task<BrioApiResult> LoadMCDF(string path, bool newActorIfSelf = true)
+    {
+        bool applied;
         try
         {
             if(_mCDFService.IsApplyingMCDF)
@@ -164,14 +208,25 @@ public class ActorAppearanceCapability : ActorCharacterCapability
                 return BrioApiResult.IsApplyingMCDF;
             }
 
+            if(newActorIfSelf && await _framework.RunOnFrameworkThread(() => IsSelf))
+                return await LoadMCDFOnNewActor(path);
+
             Entity.LoadingDescription = "Loading MCDF...";
             Entity.IsLoading = true;
 
             await _mCDFService.LoadMCDFHeader(path);
-            await _mCDFService.ApplyMCDF(GameObject);
+            applied = await _mCDFService.ApplyMCDF(GameObject);
 
-            HasMCDF = true;
-            McdfPath = path;
+            if(applied)
+            {
+                HasMCDF = true;
+                McdfPath = path;
+            }
+            else
+            {
+                Brio.Log.Warning($"[MCDF] {System.IO.Path.GetFileName(path)} wasn't applied to {Entity.FriendlyName}.");
+                Brio.NotifyError($"The MCDF couldn't be put on {Entity.FriendlyName}. Try it on a spawned actor.");
+            }
         }
         catch(Exception ex)
         {
@@ -185,10 +240,7 @@ public class ActorAppearanceCapability : ActorCharacterCapability
             Entity.IsLoading = false;
         }
 
-        if(HasMCDF)
-            return BrioApiResult.Success;
-
-        return BrioApiResult.UnknownError;
+        return applied ? BrioApiResult.Success : BrioApiResult.UnknownError;
     }
 
     public async Task<BrioApiResult> SaveMcdf(string path, string dis)

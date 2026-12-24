@@ -28,7 +28,7 @@ public class BillydropWidget(BillydropCapability capability) : Widget<BillydropC
         var s = service.Settings;
 
         bool on = s.Enabled;
-        if(ImGui.Checkbox("BillyDrop on###billydrop_quick_on", ref on))
+        if(ImBrio.Checkbox("BillyDrop on###billydrop_quick_on", ref on))
             s.Enabled = on;
 
         var color = s.Color;
@@ -40,10 +40,10 @@ public class BillydropWidget(BillydropCapability capability) : Widget<BillydropC
         }
 
         bool hideWorld = s.HideWorld;
-        if(ImGui.Checkbox("Hide the world###billydrop_quick_void", ref hideWorld))
+        if(ImBrio.Checkbox("Hide the world###billydrop_quick_void", ref hideWorld))
             s.HideWorld = hideWorld;
         bool hideCreatures = s.HideCreatures;
-        if(ImGui.Checkbox("Hide people, NPCs, mobs and minions###billydrop_quick_creatures", ref hideCreatures))
+        if(ImBrio.Checkbox("Hide people, NPCs, mobs and minions###billydrop_quick_creatures", ref hideCreatures))
             s.HideCreatures = hideCreatures;
         DrawSwatches(s, "quick");
         ImGui.TextDisabled("All settings: click BillyDrop in the list.");
@@ -113,7 +113,7 @@ public class BillydropWidget(BillydropCapability capability) : Widget<BillydropC
                 ImGui.TextUnformatted("Save this look as:");
                 ImGui.SetNextItemWidth(220 * ImGuiHelpers.GlobalScale);
                 bool enter = ImGui.InputText("###shot_preset_name", ref s_newPresetName, 60, ImGuiInputTextFlags.EnterReturnsTrue);
-                ImGui.Checkbox("Include the camera's zoom and tilt###shot_preset_cam", ref s_newPresetCamera);
+                ImBrio.Checkbox("Include the camera's zoom and tilt###shot_preset_cam", ref s_newPresetCamera);
                 using(ImRaii.Disabled(string.IsNullOrWhiteSpace(s_newPresetName)))
                 {
                     if((ImGui.Button("Save###shot_preset_save") || enter) && !string.IsNullOrWhiteSpace(s_newPresetName))
@@ -251,7 +251,7 @@ public class BillydropWidget(BillydropCapability capability) : Widget<BillydropC
     private static void DrawGradientControls(FlatBackgroundSettings s)
     {
         bool on = s.GradientEnabled;
-        if(ImGui.Checkbox("Gradient###flatbg_grad_on", ref on))
+        if(ImBrio.Checkbox("Gradient###flatbg_grad_on", ref on))
             s.GradientEnabled = on;
         ImBrio.AttachToolTip("Blends from the color above into a second color, for a studio backdrop look.\nTransparent screenshots ignore it (they have no background); normal screenshots include it.");
         if(!s.GradientEnabled)
@@ -288,7 +288,7 @@ public class BillydropWidget(BillydropCapability capability) : Widget<BillydropC
         {
             float angle = s.GradientAngle;
             ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - 90);
-            if(ImGui.SliderFloat("Angle###flatbg_grad_angle", ref angle, -180f, 180f, "%.0f°"))
+            if(ImBrio.FillSlider("Angle###flatbg_grad_angle", ref angle, -180f, 180f, "%.0f°"))
                 s.GradientAngle = angle;
             ImBrio.AttachToolTip("0° = first color at the top, second at the bottom. 90° = left to right.");
         }
@@ -296,33 +296,33 @@ public class BillydropWidget(BillydropCapability capability) : Widget<BillydropC
         {
             float cx = s.GradientCenterX, cy = s.GradientCenterY;
             ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - 90);
-            if(ImGui.SliderFloat("Center left/right###flatbg_grad_cx", ref cx, 0f, 1f, "%.2f"))
+            if(ImBrio.FillSlider("Center left/right###flatbg_grad_cx", ref cx, 0f, 1f, "%.2f"))
                 s.GradientCenterX = cx;
             ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - 90);
-            if(ImGui.SliderFloat("Center up/down###flatbg_grad_cy", ref cy, 0f, 1f, "%.2f"))
+            if(ImBrio.FillSlider("Center up/down###flatbg_grad_cy", ref cy, 0f, 1f, "%.2f"))
                 s.GradientCenterY = cy;
             float size = s.GradientSize;
             ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - 90);
-            if(ImGui.SliderFloat("Size###flatbg_grad_size", ref size, 0.05f, 2f, "%.2f"))
+            if(ImBrio.FillSlider("Size###flatbg_grad_size", ref size, 0.05f, 2f, "%.2f"))
                 s.GradientSize = size;
             ImBrio.AttachToolTip("How far the first color reaches from the center (1 = the screen's height).");
         }
 
         float mid = s.GradientMidpoint;
         ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - 90);
-        if(ImGui.SliderFloat("Midpoint###flatbg_grad_mid", ref mid, 0f, 1f, "%.2f"))
+        if(ImBrio.FillSlider("Midpoint###flatbg_grad_mid", ref mid, 0f, 1f, "%.2f"))
             s.GradientMidpoint = mid;
         ImBrio.AttachToolTip("Where the two colors meet half-way.");
 
         float soft = s.GradientSoftness;
         ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - 90);
-        if(ImGui.SliderFloat("Softness###flatbg_grad_soft", ref soft, 0.01f, 2f, "%.2f"))
+        if(ImBrio.FillSlider("Softness###flatbg_grad_soft", ref soft, 0.01f, 2f, "%.2f"))
             s.GradientSoftness = soft;
         ImBrio.AttachToolTip("How wide the blend is. Low = a crisp line between the colors, high = a long, gentle fade.");
 
         float curve = s.GradientCurve;
         ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - 90);
-        if(ImGui.SliderFloat("Balance###flatbg_grad_curve", ref curve, 0.2f, 4f, "%.2f", ImGuiSliderFlags.Logarithmic))
+        if(ImBrio.FillSlider("Balance###flatbg_grad_curve", ref curve, 0.2f, 4f, "%.2f", ImGuiSliderFlags.Logarithmic))
             s.GradientCurve = curve;
         ImBrio.AttachToolTip("Above 1: the first color holds on longer. Below 1: the second color takes over sooner.");
 
@@ -381,13 +381,13 @@ public class BillydropWidget(BillydropCapability capability) : Widget<BillydropC
         ImGui.Indent();
         float strength = s.WallTextureStrength;
         ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - 90);
-        if(ImGui.SliderFloat("Strength###flatbg_wt_strength", ref strength, 0f, 1f, "%.2f"))
+        if(ImBrio.FillSlider("Strength###flatbg_wt_strength", ref strength, 0f, 1f, "%.2f"))
             s.WallTextureStrength = strength;
         ImBrio.AttachToolTip("How much the texture shows. Low = barely there, high = bold.");
 
         float size = s.WallTextureScale;
         ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - 90);
-        if(ImGui.SliderFloat("Size###flatbg_wt_size", ref size, 0.25f, 4f, "%.2f", ImGuiSliderFlags.Logarithmic))
+        if(ImBrio.FillSlider("Size###flatbg_wt_size", ref size, 0.25f, 4f, "%.2f", ImGuiSliderFlags.Logarithmic))
             s.WallTextureScale = size;
         ImBrio.AttachToolTip("How big the pattern is. It's measured against the screen, so screenshots at any size look the same.");
 
@@ -405,7 +405,7 @@ public class BillydropWidget(BillydropCapability capability) : Widget<BillydropC
     private static void DrawExactColorControls(FlatBackgroundSettings s)
     {
         bool exact = s.ExactColor;
-        if(ImGui.Checkbox("Solid color (no gradient)###flatbg_exact", ref exact))
+        if(ImBrio.Checkbox("Solid color (no gradient)###flatbg_exact", ref exact))
             s.ExactColor = exact;
         ImBrio.AttachToolTip("On: the whole background is exactly this one color, pixel for pixel, with your hair\nrendered exactly like the game draws it.\nOff: a soft gradient from the sky, which can look nice in a picture too.");
 
@@ -414,12 +414,12 @@ public class BillydropWidget(BillydropCapability capability) : Widget<BillydropC
             return;
 
         bool keepProps = s.KeepSpawnedProps;
-        if(ImGui.Checkbox("Show my spawned props###flatbg_keepprops", ref keepProps))
+        if(ImBrio.Checkbox("Show my spawned props###flatbg_keepprops", ref keepProps))
             s.KeepSpawnedProps = keepProps;
         ImBrio.AttachToolTip("On: props you spawned stay visible in front of the color.\nOff: only characters are kept (the cleanest background).");
 
         bool keepWindows = s.KeepGameWindows;
-        if(ImGui.Checkbox("Keep the game's windows visible###flatbg_windows", ref keepWindows))
+        if(ImBrio.Checkbox("Keep the game's windows visible###flatbg_windows", ref keepWindows))
             s.KeepGameWindows = keepWindows;
         ImBrio.AttachToolTip("On: the game's own windows (like Group Pose Settings) stay readable while the HUD is on.\nOff: the color covers them too. With the HUD hidden, it makes no difference.");
 
@@ -518,7 +518,7 @@ public class BillydropWidget(BillydropCapability capability) : Widget<BillydropC
         bool hslChanged = false;
         float hueDegrees = hue * 360f;
         ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - 90);
-        if(ImGui.SliderFloat("Hue###flatbg_hue", ref hueDegrees, 0f, 360f, "%.0f"))
+        if(ImBrio.FillSlider("Hue###flatbg_hue", ref hueDegrees, 0f, 360f, "%.0f"))
         {
             hue = hueDegrees / 360f;
             _lastHue = hue;
@@ -527,7 +527,7 @@ public class BillydropWidget(BillydropCapability capability) : Widget<BillydropC
 
         float saturationPercent = saturation * 100f;
         ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - 90);
-        if(ImGui.SliderFloat("Saturation###flatbg_sat", ref saturationPercent, 0f, 100f, "%.0f%%"))
+        if(ImBrio.FillSlider("Saturation###flatbg_sat", ref saturationPercent, 0f, 100f, "%.0f%%"))
         {
             saturation = saturationPercent / 100f;
             hslChanged = true;
@@ -535,7 +535,7 @@ public class BillydropWidget(BillydropCapability capability) : Widget<BillydropC
 
         float lightnessPercent = lightness * 100f;
         ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - 90);
-        if(ImGui.SliderFloat("Light / Dark###flatbg_light", ref lightnessPercent, 0f, 100f, "%.0f%%"))
+        if(ImBrio.FillSlider("Light / Dark###flatbg_light", ref lightnessPercent, 0f, 100f, "%.0f%%"))
         {
             lightness = lightnessPercent / 100f;
             hslChanged = true;
@@ -560,37 +560,37 @@ public class BillydropWidget(BillydropCapability capability) : Widget<BillydropC
         {
             float opacity = s.Opacity;
             ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - 90);
-            if(ImGui.SliderFloat("Opacity###flatbg_opacity", ref opacity, 0f, 1f, "%.2f"))
+            if(ImBrio.FillSlider("Opacity###flatbg_opacity", ref opacity, 0f, 1f, "%.2f"))
                 s.Opacity = opacity;
             ImBrio.AttachToolTip("How strongly the color covers the sky. 0 = the normal sky, 1 = fully your color.");
 
             float softness = s.Softness;
             ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - 90);
-            if(ImGui.SliderFloat("Softness###flatbg_softness", ref softness, 0.01f, 50f, "%.2f"))
+            if(ImBrio.FillSlider("Softness###flatbg_softness", ref softness, 0.01f, 50f, "%.2f"))
                 s.Softness = softness;
             ImBrio.AttachToolTip("How gradually the background fades in. Low = a crisp edge.");
         }
 
         bool hideWorld = s.HideWorld;
-        if(ImGui.Checkbox("Hide the world###flatbg_void", ref hideWorld))
+        if(ImBrio.Checkbox("Hide the world###flatbg_void", ref hideWorld))
             s.HideWorld = hideWorld;
         ImBrio.AttachToolTip("Stops drawing the ground, buildings, scenery and weather.\nOff: they're still covered by the color, but they keep casting their shadows and light on your characters.");
 
         bool hideCreatures = s.HideCreatures;
-        if(ImGui.Checkbox("Hide people, NPCs, mobs and minions###flatbg_creatures", ref hideCreatures))
+        if(ImBrio.Checkbox("Hide people, NPCs, mobs and minions###flatbg_creatures", ref hideCreatures))
             s.HideCreatures = hideCreatures;
         ImBrio.AttachToolTip("Hides everything out in the world while the BillyDrop is on: other players, NPCs,\nmonsters, minions, mounts, objects, and anything they're holding. Your actors and props stay.\nTo hide only some kinds (or without the BillyDrop): Settings > GPose & Camera.");
 
         float worldLight = s.WorldLight * 100f;
         ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - 90);
-        if(ImGui.SliderFloat("World light###flatbg_worldlight", ref worldLight, 0f, 200f, "%.0f%%"))
+        if(ImBrio.FillSlider("World light###flatbg_worldlight", ref worldLight, 0f, 200f, "%.0f%%"))
             s.WorldLight = worldLight / 100f;
         ImBrio.AttachToolTip("Sun, moon and ambient light on your characters.\n0% = off (only your own lights), 100% = normal.");
 
         // Posing quality: lower 3D resolution while posing, full for screenshots.
         var cfg = global::Brio.Config.ConfigurationService.Instance.Configuration.Interface;
         bool posingOn = cfg.PosingQualityEnabled;
-        if(ImGui.Checkbox("Smoother posing (lower resolution while posing)###flatbg_posingquality_on", ref posingOn))
+        if(ImBrio.Checkbox("Smoother posing (lower resolution while posing)###flatbg_posingquality_on", ref posingOn))
         {
             cfg.PosingQualityEnabled = posingOn;
             if(posingOn)
@@ -603,7 +603,7 @@ public class BillydropWidget(BillydropCapability capability) : Widget<BillydropC
         {
             int posingPct = Math.Clamp(cfg.PosingRenderScale, 50, 99);
             ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - 90);
-            if(ImGui.SliderInt("Posing resolution###flatbg_posingquality", ref posingPct, 50, 99, "%d%%"))
+            if(ImBrio.FillSlider("Posing resolution###flatbg_posingquality", ref posingPct, 50, 99, "%d%%"))
             {
                 cfg.PosingRenderScale = posingPct;
                 global::Brio.Config.ConfigurationService.Instance.Save();

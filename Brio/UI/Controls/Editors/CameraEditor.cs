@@ -58,7 +58,7 @@ public static class CameraEditor
         {
             any = true;
             bool included = service.IsIncluded(actor);
-            if(ImGui.Checkbox($"{actor.FriendlyName}###face_{actor.GameObject.GameObjectId}", ref included))
+            if(ImBrio.Checkbox($"{actor.FriendlyName}###face_{actor.GameObject.GameObjectId}", ref included))
                 service.SetIncluded(actor, included);
         }
 
@@ -91,13 +91,13 @@ public static class CameraEditor
         ImGui.Spacing();
         float strength = service.Strength * 100f;
         ImGui.SetNextItemWidth(160 * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale);
-        if(ImGui.SliderFloat("Strength###face_strength", ref strength, 10f, 100f, "%.0f%%"))
+        if(ImBrio.FillSlider("Strength###face_strength", ref strength, 10f, 100f, "%.0f%%"))
             service.Strength = strength / 100f;
         if(ImGui.IsItemHovered())
             ImGui.SetTooltip("How far they turn toward the camera. Lower looks more natural.");
 
         bool follow = service.Follow;
-        if(ImGui.Checkbox("Keep following###face_follow", ref follow))
+        if(ImBrio.Checkbox("Keep following###face_follow", ref follow))
             service.Follow = follow;
         if(ImGui.IsItemHovered())
             ImGui.SetTooltip("On: like the game's Face Camera, they smoothly keep looking at the camera (or the actor)\nas it moves. Off: they turn once, then hold still, so you can tweak the head and eyes freely.");
@@ -183,7 +183,7 @@ public static class CameraEditor
     private static void DrawPartCheckbox(global::Brio.Game.Actor.FaceCameraService service, string label, global::Brio.Game.Posing.FaceCameraParts part)
     {
         bool on = service.IsPartIncluded(part);
-        if(ImGui.Checkbox($"{label}###face_part_{label}", ref on))
+        if(ImBrio.Checkbox($"{label}###face_part_{label}", ref on))
             service.SetPartIncluded(part, on);
     }
 
@@ -456,7 +456,7 @@ public static class CameraEditor
                 ImBrio.SeparatorText("Advanced");
 
                 var delimit = camera.FreeCamValues.DelimitAngle;
-                if(ImGui.Checkbox("Delimit Camera Angle", ref delimit))
+                if(ImBrio.Checkbox("Delimit Camera Angle", ref delimit))
                 {
                     camera.FreeCamValues.DelimitAngle = delimit;
                     capability.Snapshot();
@@ -664,7 +664,7 @@ public static class CameraEditor
                     ImBrio.SeparatorText("Advanced");
 
                     var disable = camera.DisableCollision;
-                    if(ImGui.Checkbox("Disable Collision", ref disable))
+                    if(ImBrio.Checkbox("Disable Collision", ref disable))
                     {
                         camera.DisableCollision = disable;
                     }
@@ -672,7 +672,7 @@ public static class CameraEditor
                     ImGui.SameLine();
 
                     var delimit = camera.DelimitCamera;
-                    if(ImGui.Checkbox("Delimit Camera", ref delimit))
+                    if(ImBrio.Checkbox("Delimit Camera", ref delimit))
                     {
                         camera.DelimitCamera = delimit;
                     }
@@ -772,7 +772,7 @@ public static class CameraEditor
 
         var config = capability._configurationService.Configuration.Posing;
         bool follow = config.GPoseTargetChangesWithBrio;
-        if(ImGui.Checkbox("Focus on whoever I select###blur_follow", ref follow))
+        if(ImBrio.Checkbox("Focus on whoever I select###blur_follow", ref follow))
         {
             config.GPoseTargetChangesWithBrio = follow;
             capability._configurationService.ApplyChange();
@@ -942,7 +942,7 @@ public static class CameraEditor
 
         using(ImRaii.Disabled(string.IsNullOrEmpty(cameraValues.CameraPath)))
         {
-            ImGui.Checkbox("Enable FOV", ref _cutsceneManager.CameraSettings.EnableFOV);
+            ImBrio.Checkbox("Enable FOV", ref _cutsceneManager.CameraSettings.EnableFOV);
 
             ImGui.Separator();
 
@@ -957,11 +957,11 @@ public static class CameraEditor
 
             ImGui.Separator();
 
-            ImGui.Checkbox("Loop", ref _cutsceneManager.CameraSettings.Loop);
+            ImBrio.Checkbox("Loop", ref _cutsceneManager.CameraSettings.Loop);
 
-            ImGui.Checkbox("Hide Brio On Play  (Press 'Shift + B' to Stop Cutscene)", ref _cutsceneManager.CloseWindowsOnPlay);
+            ImBrio.Checkbox("Hide Brio On Play  (Press 'Shift + B' to Stop Cutscene)", ref _cutsceneManager.CloseWindowsOnPlay);
 
-            ImGui.Checkbox("###delay_Start", ref _cutsceneManager.DelayStart);
+            ImBrio.Checkbox("###delay_Start", ref _cutsceneManager.DelayStart);
             if(ImGui.IsItemHovered())
                 ImGui.SetTooltip("Start Delay");
 
@@ -979,11 +979,11 @@ public static class CameraEditor
 
             ImGui.Separator();
 
-            ImGui.Checkbox("Start All Actors Animations On Play", ref _cutsceneManager.StartAllActorAnimationsOnPlay);
+            ImBrio.Checkbox("Start All Actors Animations On Play", ref _cutsceneManager.StartAllActorAnimationsOnPlay);
 
             using(ImRaii.Disabled(_cutsceneManager.StartAllActorAnimationsOnPlay == false))
             {
-                ImGui.Checkbox("###animation_delay_Start", ref _cutsceneManager.DelayAnimationStart);
+                ImBrio.Checkbox("###animation_delay_Start", ref _cutsceneManager.DelayAnimationStart);
                 if(ImGui.IsItemHovered())
                     ImGui.SetTooltip("Animation Start Delay");
 

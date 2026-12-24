@@ -783,7 +783,7 @@ public class PosingCapability : ActorCharacterCapability, IHistoryCompatible
 
     public bool IsBoneSelected(BonePoseInfoId boneId)
     {
-        return SelectedBones.Any(b => b.Equals(boneId));
+        return SelectedBones.Count > 0 && SelectedBones.Contains(boneId);
     }
 
     public record struct PoseStack(PoseInfo Info, Transform ModelTransform);

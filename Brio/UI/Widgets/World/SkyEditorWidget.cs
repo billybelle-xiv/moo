@@ -41,11 +41,11 @@ public class SkyEditorWidget(SkyEditorCapability skyEditorCapability) : Widget<S
                 }
 
                 ImBrio.CenterNextElementWithPadding(15);
-                var didSkyChange2 = ImGui.SliderFloat("###starcount"u8, ref env->EnvState.Stars.StarCount, 0.0f, 20.0f);
+                var didSkyChange2 = ImBrio.FillSlider("###starcount"u8, ref env->EnvState.Stars.StarCount, 0.0f, 20.0f);
                 ImBrio.AttachToolTip("Star Count");
 
                 ImBrio.CenterNextElementWithPadding(15);
-                didSkyChange2 |= ImGui.SliderFloat("###starcountIntensity"u8, ref env->EnvState.Stars.StarIntensity, 0.0f, 2.5f);
+                didSkyChange2 |= ImBrio.FillSlider("###starcountIntensity"u8, ref env->EnvState.Stars.StarIntensity, 0.0f, 2.5f);
                 ImBrio.AttachToolTip("Star Intensity");
 
                 ImBrio.VerticalPadding(5);
@@ -56,22 +56,22 @@ public class SkyEditorWidget(SkyEditorCapability skyEditorCapability) : Widget<S
                 ImBrio.AttachToolTip("Moon Color");
 
                 ImBrio.CenterNextElementWithPadding(15);
-                didSkyChange2 |= ImGui.SliderFloat("###MoonBrightness"u8, ref env->EnvState.Stars.MoonBrightness, 0.0f, 1.0f);
+                didSkyChange2 |= ImBrio.FillSlider("###MoonBrightness"u8, ref env->EnvState.Stars.MoonBrightness, 0.0f, 1.0f);
                 ImBrio.AttachToolTip("Moon Brightness");
 
                 ImBrio.VerticalPadding(5);
                 ImBrio.SeparatorText("Constellation Properties");
 
                 ImBrio.CenterNextElementWithPadding(15);
-                didSkyChange2 |= ImGui.SliderFloat("###constellationCount"u8, ref env->EnvState.Stars.ConstellationCount, 0.0f, 10.0f);
+                didSkyChange2 |= ImBrio.FillSlider("###constellationCount"u8, ref env->EnvState.Stars.ConstellationCount, 0.0f, 10.0f);
                 ImBrio.AttachToolTip("Constellation Count");
 
                 ImBrio.CenterNextElementWithPadding(15);
-                didSkyChange2 |= ImGui.SliderFloat("###constellationsIntensity"u8, ref env->EnvState.Stars.ConstellationIntensity, 0.0f, 2.5f);
+                didSkyChange2 |= ImBrio.FillSlider("###constellationsIntensity"u8, ref env->EnvState.Stars.ConstellationIntensity, 0.0f, 2.5f);
                 ImBrio.AttachToolTip("Constellations Intensity");
 
                 ImBrio.CenterNextElementWithPadding(15);
-                didSkyChange2 |= ImGui.SliderFloat("###galaxyIntensity"u8, ref env->EnvState.Stars.GalaxyIntensity, 0.0f, 10.0f);
+                didSkyChange2 |= ImBrio.FillSlider("###galaxyIntensity"u8, ref env->EnvState.Stars.GalaxyIntensity, 0.0f, 10.0f);
                 ImBrio.AttachToolTip("Galaxy Intensity");
 
                 ImBrio.VerticalPadding(3);
@@ -123,7 +123,7 @@ public class SkyEditorWidget(SkyEditorCapability skyEditorCapability) : Widget<S
                 ImBrio.AttachToolTip("Sky Texture ID");
 
                 ImBrio.CenterNextElementWithPadding(15);
-                didSkyChange |= ImGui.SliderFloat("###fogSunVisibility"u8, ref env->EnvState.Fog.SunVisibility, 0.0f, 1f);
+                didSkyChange |= ImBrio.FillSlider("###fogSunVisibility"u8, ref env->EnvState.Fog.SunVisibility, 0.0f, 1f);
                 ImBrio.AttachToolTip("Sun Visibility");
 
                 if(didSkyChange)
@@ -141,11 +141,11 @@ public class SkyEditorWidget(SkyEditorCapability skyEditorCapability) : Widget<S
                 ImBrio.SeparatorText("Temperature & Saturation");
 
                 ImBrio.CenterNextElementWithPadding(15);
-                var didSkyChange3 = ImGui.SliderFloat("###temperatureColor"u8, ref env->EnvState.EnvironmentLighting.AmbientTemperature, -2.5f, 2.5f);
+                var didSkyChange3 = ImBrio.FillSlider("###temperatureColor"u8, ref env->EnvState.EnvironmentLighting.AmbientTemperature, -2.5f, 2.5f);
                 ImBrio.AttachToolTip("Ambient Temperature Color");
 
                 ImBrio.CenterNextElementWithPadding(15);
-                didSkyChange3 |= ImGui.SliderFloat("###saturationColor"u8, ref env->EnvState.EnvironmentLighting.AmbientSaturation, 0.0f, 5.0f);
+                didSkyChange3 |= ImBrio.FillSlider("###saturationColor"u8, ref env->EnvState.EnvironmentLighting.AmbientSaturation, 0.0f, 5.0f);
                 ImBrio.AttachToolTip("Ambient Saturation Color");
 
                 ImBrio.VerticalPadding(5);
@@ -260,11 +260,11 @@ public class SkyEditorWidget(SkyEditorCapability skyEditorCapability) : Widget<S
                 ImBrio.SeparatorText("Cloud Other");
 
                 ImBrio.CenterNextElementWithPadding(15);
-                didSkyChange4 |= ImGui.SliderFloat("###gradientStop", ref env->EnvState.Clouds.ShadowStop, 0.0f, 2.0f);
+                didSkyChange4 |= ImBrio.FillSlider("###gradientStop", ref env->EnvState.Clouds.ShadowStop, 0.0f, 2.0f);
                 ImBrio.AttachToolTip("Shadow Stop");
 
                 ImBrio.CenterNextElementWithPadding(15);
-                didSkyChange4 |= ImGui.SliderFloat("###cloudHeight", ref env->EnvState.Clouds.CloudHeight, 0.0f, 2.0f);
+                didSkyChange4 |= ImBrio.FillSlider("###cloudHeight", ref env->EnvState.Clouds.CloudHeight, 0.0f, 2.0f);
                 ImBrio.AttachToolTip("Cloud Height");
 
                 ImBrio.VerticalPadding(3);
@@ -286,7 +286,7 @@ public class SkyEditorWidget(SkyEditorCapability skyEditorCapability) : Widget<S
 
                 float currentLight = Capability.IndoorLight;
                 using(ImRaii.Disabled(Capability.IsInside == false))
-                    if(ImGui.SliderFloat("###brightness", ref currentLight, 0.0f, 1.0f))
+                    if(ImBrio.FillSlider("###brightness", ref currentLight, 0.0f, 1.0f))
                     {
                         Capability.IndoorLight = currentLight;
                     }

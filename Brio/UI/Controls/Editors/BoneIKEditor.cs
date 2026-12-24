@@ -39,14 +39,14 @@ public class BoneIKEditor
             ImGui.GetWindowDrawList().AddLine(lineStart, lineEnd, 0x400000FF, thickness);
         }
 
-        if(ImGui.Checkbox("Enabled", ref ik.Enabled))
+        if(ImBrio.Checkbox("Enabled", ref ik.Enabled))
         {
             didChange |= true;
         }
 
         using(ImRaii.Disabled(!ik.Enabled))
         {
-            if(ImGui.Checkbox("Enforce Constraints", ref ik.EnforceConstraints))
+            if(ImBrio.Checkbox("Enforce Constraints", ref ik.EnforceConstraints))
             {
                 didChange |= true;
             }
@@ -76,13 +76,13 @@ public class BoneIKEditor
             ik.SolverOptions.Switch(
                 ccd =>
                 {
-                    if(ImGui.SliderInt("Depth", ref ccd.Depth, 1, 20))
+                    if(ImBrio.FillSlider("Depth", ref ccd.Depth, 1, 20))
                     {
                         ik.SolverOptions = ccd;
                         didChange |= true;
                     }
 
-                    if(ImGui.SliderInt("Iterations", ref ccd.Iterations, 1, 20))
+                    if(ImBrio.FillSlider("Iterations", ref ccd.Iterations, 1, 20))
                     {
                         ik.SolverOptions = ccd;
                         didChange |= true;

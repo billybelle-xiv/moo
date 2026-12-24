@@ -225,7 +225,7 @@ public class ActorDynamicPoseWidget(ActorDynamicPoseCapability capability) : Wid
             {
                 float mixValue = ExpressionSliders.GetMix(posing, part) * 100f;
                 ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth());
-                if(ImGui.SliderFloat($"###expr_mix_{part}", ref mixValue, 0f, 150f, $"{part} %.0f%%"))
+                if(ImBrio.FillSlider($"###expr_mix_{part}", ref mixValue, 0f, 150f, $"{part} %.0f%%"))
                     ExpressionSliders.SetMix(posing, part, mixValue / 100f);
                 if(ImGui.IsItemClicked(ImGuiMouseButton.Right))
                     ExpressionSliders.SetMix(posing, part, 1f);
@@ -310,7 +310,7 @@ public class ActorDynamicPoseWidget(ActorDynamicPoseCapability capability) : Wid
                 if(ImGui.IsItemHovered())
                     ImGui.SetTooltip("Shows only the face sliders whose name contains this.");
                 ImGui.SameLine();
-                ImGui.Checkbox("In use###expr_saved_inuse", ref _savedInUseOnly);
+                ImBrio.Checkbox("In use###expr_saved_inuse", ref _savedInUseOnly);
                 if(ImGui.IsItemHovered())
                     ImGui.SetTooltip("Only show faces that are above 0%");
             }
@@ -334,7 +334,7 @@ public class ActorDynamicPoseWidget(ActorDynamicPoseCapability capability) : Wid
                         float pct = w * 100f;
                         float buttons = 2 * (ImGui.GetFrameHeight() + ImGui.GetStyle().ItemSpacing.X);
                         ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - buttons);
-                        if(ImGui.SliderFloat($"###expr_saved_{saved.Id}", ref pct, 0f, 100f, $"{displayName} %.0f%%"))
+                        if(ImBrio.FillSlider($"###expr_saved_{saved.Id}", ref pct, 0f, 100f, $"{displayName} %.0f%%"))
                             ExpressionSliders.SetWeight(posing, saved.Id, pct / 100f);
                         if(ImGui.IsItemClicked(ImGuiMouseButton.Right))
                             ExpressionSliders.SetWeight(posing, saved.Id, 0f);
@@ -414,7 +414,7 @@ public class ActorDynamicPoseWidget(ActorDynamicPoseCapability capability) : Wid
         const string addonTip = "Extra face shapes on top of everything above (blink, brow up, smile...).";
         if(FaceSection("addon", "Add-on sliders", addonTip))
         {
-            ImGui.Checkbox("Link L/R###expr_link", ref _linkLeftRight);
+            ImBrio.Checkbox("Link L/R###expr_link", ref _linkLeftRight);
             if(ImGui.IsItemHovered())
                 ImGui.SetTooltip("Move left and right sides together");
 
@@ -462,7 +462,7 @@ public class ActorDynamicPoseWidget(ActorDynamicPoseCapability capability) : Wid
 
                         float left = ExpressionSliders.GetWeight(posing, leftId);
                         ImGui.SetNextItemWidth(half);
-                        if(ImGui.SliderFloat($"###expr_{leftId}", ref left, 0f, 1f, "%.2f L"))
+                        if(ImBrio.FillSlider($"###expr_{leftId}", ref left, 0f, 1f, "%.2f L"))
                         {
                             ExpressionSliders.SetWeight(posing, leftId, left);
                             if(_linkLeftRight)
@@ -473,7 +473,7 @@ public class ActorDynamicPoseWidget(ActorDynamicPoseCapability capability) : Wid
 
                         float right = ExpressionSliders.GetWeight(posing, rightId);
                         ImGui.SetNextItemWidth(half);
-                        if(ImGui.SliderFloat($"###expr_{rightId}", ref right, 0f, 1f, "%.2f R"))
+                        if(ImBrio.FillSlider($"###expr_{rightId}", ref right, 0f, 1f, "%.2f R"))
                         {
                             ExpressionSliders.SetWeight(posing, rightId, right);
                             if(_linkLeftRight)
@@ -486,7 +486,7 @@ public class ActorDynamicPoseWidget(ActorDynamicPoseCapability capability) : Wid
 
                         float weight = ExpressionSliders.GetWeight(posing, expression.Id);
                         ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth());
-                        if(ImGui.SliderFloat($"###expr_{expression.Id}", ref weight, 0f, 1f, "%.2f"))
+                        if(ImBrio.FillSlider($"###expr_{expression.Id}", ref weight, 0f, 1f, "%.2f"))
                             ExpressionSliders.SetWeight(posing, expression.Id, weight);
                     }
                 }

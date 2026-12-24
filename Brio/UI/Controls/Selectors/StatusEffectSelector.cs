@@ -1,4 +1,5 @@
-﻿using Brio.Resources;
+﻿using Brio.UI.Controls.Stateless;
+using Brio.Resources;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Textures.TextureWraps;
 using Lumina.Excel.Sheets;
@@ -34,7 +35,7 @@ public class StatusEffectSelector(string id) : Selector<StatusEffectSelectorHold
     {
         base.DrawOptions();
 
-        if(ImGui.Checkbox("###status_vfx_filter", ref this._VFXLockEnabled))
+        if(ImBrio.Checkbox("###status_vfx_filter", ref this._VFXLockEnabled))
             UpdateList();
         ImGui.SameLine();
         ImGui.Text("Remove Status Effects that do not have a VFX.");

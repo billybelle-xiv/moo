@@ -37,6 +37,8 @@ public class MainWindow : Window, IDisposable
     private readonly EntitySectionWindow _entitySectionWindow;
     private readonly ProjectSystem _projectSystem;
 
+    private const string WindowId = "###brio_main_window";
+
     private float MaxHeight => (1050 * ImGuiHelpers.GlobalScale);
 
     public MainWindow(
@@ -54,7 +56,7 @@ public class MainWindow : Window, IDisposable
         EntitySectionWindow entitySectionWindow,
         ProjectSystem projectSystem
         )
-        : base($" {Brio.Name} [{configService.Version}]###brio_main_window", ImGuiWindowFlags.None)
+        : base($"{Brio.Name} [{configService.Version}]{WindowId}", ImGuiWindowFlags.None)
     //: base($" {Brio.Name} [0.8.0.0]###brio_main_window", ImGuiWindowFlags.AlwaysAutoResize)
     {
         Namespace = "brio_main_namespace";
@@ -91,6 +93,49 @@ public class MainWindow : Window, IDisposable
     {
         base.OnOpen();
         _billyBrioWindow.ShowIfNeeded();
+    }
+
+    // ---------- The little cow in the title bar ----------
+    private float _titleFontSize;
+
+    public override void PreDraw()
+    {
+        base.PreDraw();
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowTitleAlign, new Vector2(0f, 0.5f)); // the name always starts right after the cow
+
+        // Leave room for her in front of the name (the title is plain text, so with spaces).
+        float fontSize = ImGui.GetFontSize();
+        if(_titleFontSize != fontSize)
+        {
+            _titleFontSize = fontSize;
+            int spaces = (int)MathF.Ceiling(fontSize * 1.45f / MathF.Max(1f, ImGui.CalcTextSize(" ").X));
+            WindowName = $"{new string(' ', spaces)}{Brio.Name} [{_configurationService.Version}]{WindowId}";
+        }
+    }
+
+    // After the window is finished, so she's there when it's collapsed too.
+    public override void PostDraw()
+    {
+        ImGui.PopStyleVar();
+        base.PostDraw();
+
+        var window = ImGuiP.FindWindowByName(WindowName);
+        if(window.IsNull || !window.Active || window.Hidden)
+            return;
+
+        var style = ImGui.GetStyle();
+        float fontSize = ImGui.GetFontSize();
+        float barHeight = fontSize + (style.FramePadding.Y * 2f);
+
+        // With the collapse arrow on the left, the title starts after it.
+        float x = window.Pos.X + style.FramePadding.X;
+        if(style.WindowMenuButtonPosition == ImGuiDir.Left)
+            x += fontSize + style.ItemInnerSpacing.X;
+
+        var drawList = window.DrawList;
+        drawList.PushClipRect(window.Pos, window.Pos + new Vector2(window.Size.X, barHeight), false);
+        ImBrio.DrawCow(drawList, new Vector2(x + (fontSize * 0.62f), window.Pos.Y + (barHeight * 0.5f) + (fontSize * 0.04f)), fontSize * 0.49f);
+        drawList.PopClipRect();
     }
 
     public override void Draw()

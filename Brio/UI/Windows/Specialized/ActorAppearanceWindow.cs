@@ -29,7 +29,7 @@ public class ActorAppearanceWindow : Window, IDisposable
     private ActorAppearanceCapability _capability = null!;
     private AppearanceImportOptions _importOptions = AppearanceImportOptions.All;
 
-    public ActorAppearanceWindow(EntityManager entityManager, GPoseService gPoseService, MCDFService mCDFService) : base($"{Brio.Name} - APPEARANCE###brio_character_editor_window")
+    public ActorAppearanceWindow(EntityManager entityManager, GPoseService gPoseService, MCDFService mCDFService) : base($"{Brio.Name} - Appearance###brio_character_editor_window")
     {
         Namespace = "brio_character_editor_namespace";
 
@@ -253,7 +253,7 @@ public class ActorAppearanceWindow : Window, IDisposable
             if(popup.Success)
             {
                 bool customize = _importOptions.HasFlag(AppearanceImportOptions.Customize);
-                if(ImGui.Checkbox("Customize", ref customize))
+                if(ImBrio.Checkbox("Customize", ref customize))
                 {
                     if(customize)
                         _importOptions |= AppearanceImportOptions.Customize;
@@ -262,7 +262,7 @@ public class ActorAppearanceWindow : Window, IDisposable
                 }
 
                 bool gear = _importOptions.HasFlag(AppearanceImportOptions.Equipment);
-                if(ImGui.Checkbox("Gear", ref gear))
+                if(ImBrio.Checkbox("Gear", ref gear))
                 {
                     if(gear)
                         _importOptions |= AppearanceImportOptions.Equipment;
@@ -271,7 +271,7 @@ public class ActorAppearanceWindow : Window, IDisposable
                 }
 
                 bool weapons = _importOptions.HasFlag(AppearanceImportOptions.Weapon);
-                if(ImGui.Checkbox("Weapons", ref weapons))
+                if(ImBrio.Checkbox("Weapons", ref weapons))
                 {
                     if(gear)
                         _importOptions |= AppearanceImportOptions.Weapon;
@@ -280,7 +280,7 @@ public class ActorAppearanceWindow : Window, IDisposable
                 }
 
                 bool extended = _importOptions.HasFlag(AppearanceImportOptions.ExtendedAppearance);
-                if(ImGui.Checkbox("Extended", ref extended))
+                if(ImBrio.Checkbox("Extended", ref extended))
                 {
                     if(extended)
                         _importOptions |= AppearanceImportOptions.ExtendedAppearance;
@@ -289,7 +289,7 @@ public class ActorAppearanceWindow : Window, IDisposable
                 }
 
                 bool shaders = _importOptions.HasFlag(AppearanceImportOptions.Shaders);
-                if(ImGui.Checkbox("Shaders", ref shaders))
+                if(ImBrio.Checkbox("Shaders", ref shaders))
                 {
                     if(shaders)
                         _importOptions |= AppearanceImportOptions.Shaders;

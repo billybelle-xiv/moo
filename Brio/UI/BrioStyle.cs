@@ -36,7 +36,7 @@ public static class BrioStyle
 
             ImGui.PushStyleColor(ImGuiCol.WindowBg, ApplyOpacity(theme.Window.WindowBg, opacity));
             ImGui.PushStyleColor(ImGuiCol.ChildBg, theme.Window.ChildBg);
-            ImGui.PushStyleColor(ImGuiCol.PopupBg, ApplyOpacity(theme.Window.PopupBg, opacity));
+            ImGui.PushStyleColor(ImGuiCol.PopupBg, ApplyOpacity(theme.Window.PopupBg, MathF.Max(opacity, 0.97f)));
 
             ImGui.PushStyleColor(ImGuiCol.Border, theme.Window.Border);
             ImGui.PushStyleColor(ImGuiCol.BorderShadow, theme.Window.BorderShadow);
@@ -101,28 +101,31 @@ public static class BrioStyle
             ImGui.PushStyleColor(ImGuiCol.NavWindowingHighlight, theme.Misc.NavWindowingHighlight);
         }
 
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(6, 6));
-        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(4, 3));
-        ImGui.PushStyleVar(ImGuiStyleVar.CellPadding, new Vector2(4, 4));
-        ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(4, 4));
-        ImGui.PushStyleVar(ImGuiStyleVar.ItemInnerSpacing, new Vector2(4, 4));
+        // Every size follows Dalamud's UI scale, so it looks the same on any screen.
+        float scale = ImGuiHelpers.GlobalScale;
 
-        ImGui.PushStyleVar(ImGuiStyleVar.IndentSpacing, 21.0f);
-        ImGui.PushStyleVar(ImGuiStyleVar.ScrollbarSize, 9.0f);
-        ImGui.PushStyleVar(ImGuiStyleVar.GrabMinSize, 20.0f);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(8, 8) * scale);
+        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(6, 4) * scale);
+        ImGui.PushStyleVar(ImGuiStyleVar.CellPadding, new Vector2(4, 4) * scale);
+        ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(4, 5) * scale);
+        ImGui.PushStyleVar(ImGuiStyleVar.ItemInnerSpacing, new Vector2(5, 4) * scale);
+
+        ImGui.PushStyleVar(ImGuiStyleVar.IndentSpacing, 21f * scale);
+        ImGui.PushStyleVar(ImGuiStyleVar.ScrollbarSize, 8f * scale);
+        ImGui.PushStyleVar(ImGuiStyleVar.GrabMinSize, 12f * scale);
 
         ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, 1f);
         ImGui.PushStyleVar(ImGuiStyleVar.ChildBorderSize, 1f);
         ImGui.PushStyleVar(ImGuiStyleVar.PopupBorderSize, 1f);
         ImGui.PushStyleVar(ImGuiStyleVar.FrameBorderSize, 0f);
 
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, 7f);
-        ImGui.PushStyleVar(ImGuiStyleVar.ChildRounding, 4f * ImGuiHelpers.GlobalScale);
-        ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 4f);
-        ImGui.PushStyleVar(ImGuiStyleVar.PopupRounding, 4f);
-        ImGui.PushStyleVar(ImGuiStyleVar.ScrollbarRounding, 4f);
-        ImGui.PushStyleVar(ImGuiStyleVar.GrabRounding, 4f * ImGuiHelpers.GlobalScale);
-        ImGui.PushStyleVar(ImGuiStyleVar.TabRounding, 4f);
+        ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, 12f * scale);
+        ImGui.PushStyleVar(ImGuiStyleVar.ChildRounding, 9f * scale);
+        ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 7f * scale);
+        ImGui.PushStyleVar(ImGuiStyleVar.PopupRounding, 10f * scale);
+        ImGui.PushStyleVar(ImGuiStyleVar.ScrollbarRounding, 8f * scale);
+        ImGui.PushStyleVar(ImGuiStyleVar.GrabRounding, 6f * scale);
+        ImGui.PushStyleVar(ImGuiStyleVar.TabRounding, 7f * scale);
     }
 
     private static uint ApplyOpacity(uint color, float opacity)

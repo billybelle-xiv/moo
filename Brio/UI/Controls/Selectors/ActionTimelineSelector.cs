@@ -283,7 +283,7 @@ public class ActionTimelineSelector(string id) : Selector<ActionTimelineSelector
 
         if(_showBlendable)
         {
-            if(ImGui.Checkbox("Show Non-Blend Animations", ref _showNonBlendInBlendMode))
+            if(ImBrio.Checkbox("Show Non-Blend Animations", ref _showNonBlendInBlendMode))
                 UpdateList();
 
             ImBrio.VerticalPadding(2);

@@ -1,4 +1,5 @@
-﻿using Dalamud.Bindings.ImGui;
+﻿using Brio.UI.Controls.Stateless;
+using Dalamud.Bindings.ImGui;
 using System;
 using System.Collections.Generic;
 using System.Numerics;
@@ -32,12 +33,12 @@ public class FestivalSelector(string id, IEnumerable<FestivalEntry> entries) : S
 
     protected override void DrawOptions()
     {
-        if(ImGui.Checkbox("Show Unknown", ref _showUnknown))
+        if(ImBrio.Checkbox("Show Unknown", ref _showUnknown))
             UpdateList();
 
         ImGui.SameLine();
 
-        if(ImGui.Checkbox("Show Unsafe", ref _showUnsafe))
+        if(ImBrio.Checkbox("Show Unsafe", ref _showUnsafe))
             UpdateList();
     }
 

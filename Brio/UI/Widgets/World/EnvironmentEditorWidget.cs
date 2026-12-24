@@ -77,11 +77,11 @@ public class EnvironmentEditorWidget(EnvironmentEditorCapability capability) : W
                 ImBrio.SeparatorText("Particle Properties");
 
                 ImBrio.CenterNextElementWithPadding(15);
-                didParticlesChange |= ImGui.SliderFloat("###particleIntensity"u8, ref env->EnvState.Particles.Intensity, 0.0f, 1.0f);
+                didParticlesChange |= ImBrio.FillSlider("###particleIntensity"u8, ref env->EnvState.Particles.Intensity, 0.0f, 1.0f);
                 ImBrio.AttachToolTip("Particle Count");
 
                 ImBrio.CenterNextElementWithPadding(15);
-                didParticlesChange |= ImGui.SliderFloat("###particleSize"u8, ref env->EnvState.Particles.Size, 0.0f, 20.0f);
+                didParticlesChange |= ImBrio.FillSlider("###particleSize"u8, ref env->EnvState.Particles.Size, 0.0f, 20.0f);
                 ImBrio.AttachToolTip("Particle Size");
 
                 ImBrio.CenterNextElementWithPadding(15);
@@ -89,26 +89,26 @@ public class EnvironmentEditorWidget(EnvironmentEditorCapability capability) : W
                 ImBrio.AttachToolTip("Particle Color");
 
                 ImBrio.CenterNextElementWithPadding(15);
-                didParticlesChange |= ImGui.SliderFloat("###particleGlow"u8, ref env->EnvState.Particles.Glow, 0.0f, 10.0f);
+                didParticlesChange |= ImBrio.FillSlider("###particleGlow"u8, ref env->EnvState.Particles.Glow, 0.0f, 10.0f);
                 ImBrio.AttachToolTip("Particle Glow");
 
                 ImBrio.VerticalPadding(5);
                 ImBrio.SeparatorText("Particle Sub-Properties");
 
                 ImBrio.CenterNextElementWithPadding(15);
-                didParticlesChange |= ImGui.SliderFloat("###particleSpread"u8, ref env->EnvState.Particles.Spread, 0.0f, 10.0f);
+                didParticlesChange |= ImBrio.FillSlider("###particleSpread"u8, ref env->EnvState.Particles.Spread, 0.0f, 10.0f);
                 ImBrio.AttachToolTip("Particle Spread");
 
                 ImBrio.CenterNextElementWithPadding(15);
-                didParticlesChange |= ImGui.SliderFloat("###particleWeight"u8, ref env->EnvState.Particles.Weight, 0.0f, 10.0f);
+                didParticlesChange |= ImBrio.FillSlider("###particleWeight"u8, ref env->EnvState.Particles.Weight, 0.0f, 10.0f);
                 ImBrio.AttachToolTip("Particle Weight");
 
                 ImBrio.CenterNextElementWithPadding(15);
-                didParticlesChange |= ImGui.SliderFloat("###particleSpeed"u8, ref env->EnvState.Particles.Speed, 0.0f, 1.0f);
+                didParticlesChange |= ImBrio.FillSlider("###particleSpeed"u8, ref env->EnvState.Particles.Speed, 0.0f, 1.0f);
                 ImBrio.AttachToolTip("Particle Speed");
 
                 ImBrio.CenterNextElementWithPadding(15);
-                didParticlesChange |= ImGui.SliderFloat("###particleSpin"u8, ref env->EnvState.Particles.Spin, 0.05f, 5.0f);
+                didParticlesChange |= ImBrio.FillSlider("###particleSpin"u8, ref env->EnvState.Particles.Spin, 0.05f, 5.0f);
                 ImBrio.AttachToolTip("Particle Spin");
 
                 ImBrio.VerticalPadding(3);
@@ -127,15 +127,15 @@ public class EnvironmentEditorWidget(EnvironmentEditorCapability capability) : W
                 }
 
                 ImBrio.CenterNextElementWithPadding(15);
-                var didRainChange = ImGui.SliderFloat("###rainIntensity"u8, ref env->EnvState.Rain.Intensity, 0.0f, 1.0f);
+                var didRainChange = ImBrio.FillSlider("###rainIntensity"u8, ref env->EnvState.Rain.Intensity, 0.0f, 1.0f);
                 ImBrio.AttachToolTip("Rain Intensity");
 
                 ImBrio.CenterNextElementWithPadding(15);
-                didRainChange |= ImGui.SliderFloat("###rainThickness"u8, ref env->EnvState.Rain.Size, 0.0f, 1.0f);
+                didRainChange |= ImBrio.FillSlider("###rainThickness"u8, ref env->EnvState.Rain.Size, 0.0f, 1.0f);
                 ImBrio.AttachToolTip("Rain Line Thickness");
 
                 ImBrio.CenterNextElementWithPadding(15);
-                didRainChange |= ImGui.SliderFloat("###rainWeight"u8, ref env->EnvState.Rain.Weight, 0.0f, 10.0f);
+                didRainChange |= ImBrio.FillSlider("###rainWeight"u8, ref env->EnvState.Rain.Weight, 0.0f, 10.0f);
                 ImBrio.AttachToolTip("Rain Weight");
 
                 ImBrio.VerticalPadding(5);
@@ -149,11 +149,11 @@ public class EnvironmentEditorWidget(EnvironmentEditorCapability capability) : W
                 ImBrio.SeparatorText("Advanced");
 
                 ImBrio.CenterNextElementWithPadding(15);
-                didRainChange |= ImGui.SliderFloat("###rainScattering"u8, ref env->EnvState.Rain.Scatter, 0.0f, 10.0f);
+                didRainChange |= ImBrio.FillSlider("###rainScattering"u8, ref env->EnvState.Rain.Scatter, 0.0f, 10.0f);
                 ImBrio.AttachToolTip("Rain Scattering");
 
                 ImBrio.CenterNextElementWithPadding(15);
-                didRainChange |= ImGui.SliderFloat("###rainRaindrops"u8, ref env->EnvState.Rain.Raindrops, 0.0f, 1.0f);
+                didRainChange |= ImBrio.FillSlider("###rainRaindrops"u8, ref env->EnvState.Rain.Raindrops, 0.0f, 1.0f);
                 ImBrio.AttachToolTip("Raindrops");
 
                 ImBrio.VerticalPadding(3);
@@ -180,7 +180,7 @@ public class EnvironmentEditorWidget(EnvironmentEditorCapability capability) : W
                 ImBrio.AttachToolTip("Wind Angle");
 
                 ImBrio.CenterNextElementWithPadding(15);
-                didWindChange |= ImGui.SliderFloat("###windSpeed"u8, ref env->EnvState.Wind.Speed, -30.0f, 100f);
+                didWindChange |= ImBrio.FillSlider("###windSpeed"u8, ref env->EnvState.Wind.Speed, -30.0f, 100f);
                 ImBrio.AttachToolTip("Wind Speed");
 
                 ImBrio.VerticalPadding(3);
@@ -203,26 +203,26 @@ public class EnvironmentEditorWidget(EnvironmentEditorCapability capability) : W
                 ImBrio.AttachToolTip("Fog Color");
 
                 ImBrio.CenterNextElementWithPadding(15);
-                didFogChange |= ImGui.SliderFloat("###fogDistance"u8, ref env->EnvState.Fog.Distance, 0.0f, 1000f);
+                didFogChange |= ImBrio.FillSlider("###fogDistance"u8, ref env->EnvState.Fog.Distance, 0.0f, 1000f);
                 ImBrio.AttachToolTip("Fog Distance");
 
                 ImBrio.CenterNextElementWithPadding(15);
-                didFogChange |= ImGui.SliderFloat("###fogThickness"u8, ref env->EnvState.Fog.Thickness, 0.0f, 50f);
+                didFogChange |= ImBrio.FillSlider("###fogThickness"u8, ref env->EnvState.Fog.Thickness, 0.0f, 50f);
                 ImBrio.AttachToolTip("Fog Thickness");
 
                 ImBrio.CenterNextElementWithPadding(15);
-                didFogChange |= ImGui.SliderFloat("###fogOpacity"u8, ref env->EnvState.Fog.FogOpacity, 0.0f, 10f);
+                didFogChange |= ImBrio.FillSlider("###fogOpacity"u8, ref env->EnvState.Fog.FogOpacity, 0.0f, 10f);
                 ImBrio.AttachToolTip("Fog Opacity");
 
                 ImBrio.VerticalPadding(5);
                 ImBrio.SeparatorText("Sky Opacity & Smoothness");
 
                 ImBrio.CenterNextElementWithPadding(15);
-                didFogChange |= ImGui.SliderFloat("###skyOpacity"u8, ref env->EnvState.Fog.SkyOpacity, 0.0f, 10f);
+                didFogChange |= ImBrio.FillSlider("###skyOpacity"u8, ref env->EnvState.Fog.SkyOpacity, 0.0f, 10f);
                 ImBrio.AttachToolTip("Sky Opacity");
 
                 ImBrio.CenterNextElementWithPadding(15);
-                didFogChange |= ImGui.SliderFloat("###skySmoothness"u8, ref env->EnvState.Fog.SkySmoothness, 0.0f, 1000f);
+                didFogChange |= ImBrio.FillSlider("###skySmoothness"u8, ref env->EnvState.Fog.SkySmoothness, 0.0f, 1000f);
                 ImBrio.AttachToolTip("Sky Smoothness");
 
                 ImBrio.VerticalPadding(3);

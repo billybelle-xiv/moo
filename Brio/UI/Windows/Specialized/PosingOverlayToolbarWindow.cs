@@ -45,7 +45,7 @@ public class PosingOverlayToolbarWindow : Window
     private readonly IFramework _framework;
 
     private bool _pushedStyle = false;
-    public PosingOverlayToolbarWindow(PosingOverlayWindow overlayWindow, IFramework framework, GPoseService gPoseService, LightWindow lightWindow, GameInputService gameInputService, EntityManager entityManager, PosingTransformWindow overlayTransformWindow, PosingService posingService, ConfigurationService configurationService) : base($"{Brio.Name} OVERLAY###brio_PosingOverlayToolbar", 
+    public PosingOverlayToolbarWindow(PosingOverlayWindow overlayWindow, IFramework framework, GPoseService gPoseService, LightWindow lightWindow, GameInputService gameInputService, EntityManager entityManager, PosingTransformWindow overlayTransformWindow, PosingService posingService, ConfigurationService configurationService) : base($"{Brio.Name} Overlay###brio_PosingOverlayToolbar", 
         ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoCollapse)
     {
         Namespace = "brio_posing_overlay_toolbar_namespace";
@@ -293,7 +293,7 @@ public class PosingOverlayToolbarWindow : Window
         ImBrio.AttachToolTip("Drops the selected actors and props straight down onto the floor under them.");
         ImGui.SameLine();
         bool snapDrag = _posingService.GrabSnapToGround;
-        if(ImGui.Checkbox("Stick to floor###billybrio_snapdrag", ref snapDrag))
+        if(ImBrio.Checkbox("Stick to floor###billybrio_snapdrag", ref snapDrag))
             _posingService.GrabSnapToGround = snapDrag;
         ImBrio.AttachToolTip("Grab tool: keep things on the floor while sliding them around (follows steps and slopes).\nHold Shift while dragging to lift them anyway.");
 

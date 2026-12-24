@@ -41,7 +41,7 @@ public class FolderEntity : Entity
         if(!TryGetCapability<FolderCapability>(out var cap))
             return;
 
-        using(ImRaii.PushColor(ImGuiCol.Button, ThemeManager.CurrentTheme.Accent.AccentColor, AreChildrenHidden))
+        using(ImRaii.PushColor(ImGuiCol.Text, !AreChildrenHidden ? ThemeManager.CurrentTheme.Accent.AccentColorLight : ThemeManager.CurrentTheme.Text.TextDisabled))
         {
             string toolTip = AreChildrenHidden ? "Show All Children" : "Hide All Children";
             if(ImBrio.FontIconButtonRight($"###{Id}_hideChildren", AreChildrenHidden ? FontAwesomeIcon.EyeSlash : FontAwesomeIcon.Eye, 1f, toolTip, bordered: false))

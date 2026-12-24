@@ -1,4 +1,5 @@
-﻿using Brio.Config;
+﻿using Brio.UI.Controls.Stateless;
+using Brio.Config;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Game.ClientState.Keys;
 using Dalamud.Interface.Utility.Raii;
@@ -59,7 +60,7 @@ public static class KeybindEditor
         using(ImRaii.Disabled(keyBind.Key == VirtualKey.CONTROL))
         {
             bool control = keyBind.RequireCtrl;
-            if(ImGui.Checkbox($"##{label}_Control", ref control))
+            if(ImBrio.Checkbox($"##{label}_Control", ref control))
             {
                 keyBind.RequireCtrl = control;
                 changed = true;
@@ -76,7 +77,7 @@ public static class KeybindEditor
         using(ImRaii.Disabled(keyBind.Key == VirtualKey.MENU))
         {
             bool alt = keyBind.RequireAlt;
-            if(ImGui.Checkbox($"##{label}_Alt", ref alt))
+            if(ImBrio.Checkbox($"##{label}_Alt", ref alt))
             {
                 keyBind.RequireAlt = alt;
                 changed = true;
@@ -93,7 +94,7 @@ public static class KeybindEditor
         using(ImRaii.Disabled(keyBind.Key == VirtualKey.SHIFT))
         {
             bool shift = keyBind.RequireShift;
-            if(ImGui.Checkbox($"##{label}_Shift", ref shift))
+            if(ImBrio.Checkbox($"##{label}_Shift", ref shift))
             {
                 keyBind.RequireShift = shift;
                 changed = true;

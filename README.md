@@ -13,6 +13,17 @@
 - **Screenshot button** (next to Spawn): a **transparent background** PNG (hair strands and soft edges included, ready for Photoshop) or a super clean **normal screenshot**.
 - Screenshots at 1080p, 1440p or 4K, optionally rendered at double size and shrunk, using the free [Custom Resolution](https://gitea.0x0a.de/0x0ade/DP-CustomResolution) plugin (optional). BillyBrio hides the HUD, waits for ReShade to catch up and freezes motion and physics for you.
 
+**Particles** *(in test builds for now)*
+- 29 looks that sit in your scene, some behind your characters and some in front: snow, cherry blossoms, rain, beach splash, fire sparks, electricity, smoke, floor fog, butterflies, fireworks, falling money, spinning coins and more.
+- Sliders for how they look, how they move and where they come from. Save your own looks, and add your own coin pictures.
+- Screenshots save them as separate transparent layers (in front and behind), ready for Photoshop.
+
+**BillyBloom** *(in test builds for now)*
+- Makes the bright parts of the background glow while your characters stay clean. Works together with ReShade.
+
+**Colorways** *(in test builds for now)*
+- A sleeker look with eight colorways: Midnight, Sakura, Lavender, Ocean, Matcha, Peach, Noir and Strawberry Milk.
+
 **Cameras**
 - New cameras start as a free cam, and any camera switches between Brio cam and free cam in one click.
 - Face Camera: your actor looks at the camera (eyes, head, chest and waist, your pick).
@@ -46,10 +57,14 @@
 Your Brio settings, projects and presets are copied over the first time BillyBrio starts.
 Only one of Brio or BillyBrio can be turned on at a time.
 
+### 🧪 Test builds
+
+Want new things before everyone else? In `/xlsettings` → **Experimental**, turn on **Get plugin testing builds**. Then open BillyBrio in `/xlplugins` and tick **Receive plugin testing versions**.
+
 ## 💛 Credits
 
 BillyBrio is built on **Brio** by Minmoose, Asgard and the Brio contributors. All the core posing tools are theirs.
 Please support them: [Ko-fi](https://ko-fi.com/minmoosexiv) · [Brio Discord](https://discord.gg/GCb4srgEaH).
-Expression slider data comes from **Ktisis**. The HQ Bloom style of the background bloom is ported from **prod80**'s ReShade shaders (MIT). BillyBrio is licensed under GPL-3.0, like Brio.
+Expression slider data comes from **Ktisis**. The HQ Bloom style of BillyBloom is ported from **prod80**'s ReShade shaders (MIT). BillyBrio is licensed under GPL-3.0, like Brio.
 
 Problems with BillyBrio's extras? Open an issue here, **not** on Brio's repo.

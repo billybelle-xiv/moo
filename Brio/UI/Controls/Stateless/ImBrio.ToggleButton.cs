@@ -55,7 +55,9 @@ public static partial class ImBrio
 
         using(ImRaii.Disabled(canSelect && selected))
         {
-            using(ImRaii.PushColor(ImGuiCol.Button, ImGui.GetColorU32(selected ? ImGuiCol.TabActive : ImGuiCol.Tab)))
+            // The strip behind it already has the resting color.
+            using(ImRaii.PushColor(ImGuiCol.Button, selected ? ImGui.GetColorU32(ImGuiCol.TabActive) : 0u))
+            using(ImRaii.PushColor(ImGuiCol.Text, ImGui.GetStyle().Colors[(int)ImGuiCol.TextDisabled], !selected))
             using(ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, new Vector2(0, 0)))
                 if(ImGui.Button(label, size))
                 {

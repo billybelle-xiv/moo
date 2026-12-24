@@ -23,7 +23,7 @@ public class LightWindow : Window, IDisposable
     private readonly ConfigurationService _configService;
     private readonly LightingService _lightingService;
 
-    public LightWindow(EntityManager entityManager, LightingService lightingService, GPoseService gPoseService, ConfigurationService configService) : base($"{Brio.Name} - LIGHT###brio_light_window")
+    public LightWindow(EntityManager entityManager, LightingService lightingService, GPoseService gPoseService, ConfigurationService configService) : base($"{Brio.Name} - Light###brio_light_window")
     {
         Namespace = "brio_light_namespace";
 

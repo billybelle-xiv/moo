@@ -48,7 +48,7 @@ public class ModelShaderEditor()
         bool didChange = false;
 
         ImGui.SetNextItemWidth(MaxItemWidth);
-        if(ImGui.SliderFloat("###muscle", ref original.MuscleTone, 0.0f, 2.0f, "%.2f"))
+        if(ImBrio.FillSlider("###muscle", ref original.MuscleTone, 0.0f, 2.0f, "%.2f"))
         {
             apply.MuscleTone = original.MuscleTone;
             didChange |= true;

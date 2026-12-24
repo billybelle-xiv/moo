@@ -1,3 +1,4 @@
+using Brio.UI.Controls.Stateless;
 using Brio.Config;
 using Brio.Game.GPose;
 using Dalamud.Bindings.ImGui;
@@ -445,20 +446,20 @@ public class AethergramFrame : IDisposable
         ImGui.Separator();
         float sz = F.Size * 100f;
         ImGui.SetNextItemWidth(180);
-        if(ImGui.SliderFloat("Size###frame_size", ref sz, 30f, 100f, "%.0f%%"))
+        if(ImBrio.FillSlider("Size###frame_size", ref sz, 30f, 100f, "%.0f%%"))
         {
             F.Size = sz / 100f;
             Changed();
         }
         float ox = F.OffsetX, oy = F.OffsetY;
         ImGui.SetNextItemWidth(180);
-        if(ImGui.SliderFloat("Left / right###frame_ox", ref ox, -1f, 1f, "%.2f"))
+        if(ImBrio.FillSlider("Left / right###frame_ox", ref ox, -1f, 1f, "%.2f"))
         {
             F.OffsetX = ox;
             Changed();
         }
         ImGui.SetNextItemWidth(180);
-        if(ImGui.SliderFloat("Up / down###frame_oy", ref oy, -1f, 1f, "%.2f"))
+        if(ImBrio.FillSlider("Up / down###frame_oy", ref oy, -1f, 1f, "%.2f"))
         {
             F.OffsetY = oy;
             Changed();
@@ -471,7 +472,7 @@ public class AethergramFrame : IDisposable
         }
 
         bool dimOn = Cfg.FrameDimOn;
-        if(ImGui.Checkbox("###frame_dim_on", ref dimOn))
+        if(ImBrio.Checkbox("###frame_dim_on", ref dimOn))
         {
             Cfg.FrameDimOn = dimOn;
             Changed();
@@ -483,7 +484,7 @@ public class AethergramFrame : IDisposable
         ImGui.SetNextItemWidth(180 - ImGui.GetFrameHeight() - ImGui.GetStyle().ItemSpacing.X);
         using(ImRaii.Disabled(!Cfg.FrameDimOn))
         {
-            if(ImGui.SliderFloat("Dim outside###frame_dim", ref dimAmt, 0f, 100f, "%.0f%%"))
+            if(ImBrio.FillSlider("Dim outside###frame_dim", ref dimAmt, 0f, 100f, "%.0f%%"))
             {
                 Cfg.FrameDim = dimAmt / 100f;
                 Changed();
@@ -493,7 +494,7 @@ public class AethergramFrame : IDisposable
         bool zoom = F.Zoom;
         using(ImRaii.Disabled(!BuiltInPreviewer))
         {
-            if(ImGui.Checkbox("Zoom to fill the screen###frame_zoom", ref zoom))
+            if(ImBrio.Checkbox("Zoom to fill the screen###frame_zoom", ref zoom))
             {
                 F.Zoom = zoom;
                 Changed();
@@ -505,13 +506,13 @@ public class AethergramFrame : IDisposable
                 : "Needs BillyBrio's own previewer (below), since BillyBrio can't resize ReShade's.\nWithout Portrait Mode, set Size to 100% for the biggest frame.");
 
         bool grid = F.Grid;
-        if(ImGui.Checkbox("Thirds grid###frame_grid", ref grid))
+        if(ImBrio.Checkbox("Thirds grid###frame_grid", ref grid))
         {
             F.Grid = grid;
             Changed();
         }
         bool crop = Cfg.FrameCropShots;
-        if(ImGui.Checkbox("Crop BillyBrio screenshots to the frame###frame_crop", ref crop))
+        if(ImBrio.Checkbox("Crop BillyBrio screenshots to the frame###frame_crop", ref crop))
         {
             Cfg.FrameCropShots = crop;
             Changed();
@@ -529,7 +530,7 @@ public class AethergramFrame : IDisposable
         ImGui.TextUnformatted("Portrait Mode (crisper tall shots)");
         var posing = ConfigurationService.Instance.Configuration.Posing;
         bool builtIn = posing.BuiltInVerticalPreview;
-        if(ImGui.Checkbox("Use BillyBrio's own previewer (no ReShade)###frame_builtin_prev", ref builtIn))
+        if(ImBrio.Checkbox("Use BillyBrio's own previewer (no ReShade)###frame_builtin_prev", ref builtIn))
         {
             posing.BuiltInVerticalPreview = builtIn;
             if(builtIn)
@@ -557,7 +558,7 @@ public class AethergramFrame : IDisposable
         {
             ImGui.TextDisabled("On: the frame is in the Vertical Previewer, and tall shots are saved\nupright at full size.");
             bool previewerOn = Cfg.FramePreviewerOnAtShot;
-            if(ImGui.Checkbox("I leave the Vertical Previewer on for the shot###frame_prev_on", ref previewerOn))
+            if(ImBrio.Checkbox("I leave the Vertical Previewer on for the shot###frame_prev_on", ref previewerOn))
             {
                 Cfg.FramePreviewerOnAtShot = previewerOn;
                 Changed();

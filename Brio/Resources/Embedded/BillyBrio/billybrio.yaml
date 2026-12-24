@@ -23,6 +23,29 @@ guide:
       - "World light slider dims or brightens the sun and ambient light on your characters."
       - "Smoother posing (off by default): draws the 3D scene at a lower resolution while you pose, for a smoother camera. Screenshots switch back to 100% by themselves."
 
+  - title: "Particles (snow, petals, sparkles...)"
+    icon: "Snowflake"
+    items:
+      - "Click Particles in the list (right under BillyDrop) and pick one of the 29 looks: snow, cherry blossoms, rain, beach splash, fire sparks, electricity, smoke, floor fog, magic swirl, butterflies, fireworks, falling money and more. The eye turns them on and off, and clicking a look again puts its sliders back."
+      - "They're really in the scene: some go behind your characters and some in front, and Keep faces clear (on by default) stops anything drifting over a face. In front of you and Behind you turn each side on or off."
+      - "How they look: shape, two colors that mix, how many, size, softness, brightness, glow and twinkle. Match scene light makes them pick up the color and brightness around them. Shapes marked (3D) turn in the air and catch the light; the ones marked (cute) are the simple drawn versions."
+      - "How they move: rise or fall, wind, sway, spin, and Streak for a slow shutter look. Freeze stops them in the air when you like where they are, and Shuffle gives you a new arrangement."
+      - "Where they are: more behind or more in front of your characters, how far back they go, and Blur up close for big soft ones by the camera."
+      - "Come from (under Where they are): everywhere, bursting from a spot, around your character, swirling up around you, along the floor, on the camera lens, or fireworks in the sky. Sliders for the spot, strength, spread and waves show up when that one uses them. Any shape works with any of them: try hearts in a burst."
+      - "Money: Falling money uses US $1 and $100 bills. Pick just one kind, both, or cow money in the Shape list."
+      - "Coins: pick Gil rain and tick the coins you want under How they look. The gil icon from the game is always there. To add your own, press Open coins folder, add two pictures named Name_front.png and Name_back.png, then Refresh. See-through parts give a coin its shape. Your pictures stay on your PC, so friends only see coins they have too."
+      - "Type a name and press Save look to keep your own. Particles are saved with your scenes too."
+      - "ReShade works on them like on everything else, except while BillyDrop is on (then they're drawn after it)."
+
+  - title: "Particles as Photoshop layers"
+    icon: "LayerGroup"
+    items:
+      - "With particles on, the screenshot button saves up to 3 pictures that line up exactly: your shot without particles, particles_front and particles_behind (both see-through)."
+      - "Normal screenshot: put both particle pictures on top of the shot."
+      - "Transparent screenshot: particles_front goes on top, particles_behind goes under your character."
+      - "For glowing looks (sparks, sparkles, fireflies, electricity...), set the particle layers to Linear Dodge (Add) in Photoshop."
+      - "Want them right in the picture instead? Turn off Particles as separate layers (right-click the screenshot button)."
+
   - title: "Screenshots (transparent or normal)"
     icon: "Images"
     items:
@@ -54,8 +77,8 @@ guide:
       - "Each camera has its own frame (and its own Portrait Mode): switching cameras switches the frame, and both are saved with the camera in your scenes."
       - "In the menu: size, moving it left/right and up/down, how dark the outside is, a thirds grid, and Crop BillyBrio screenshots to the frame (on by default), so shots come out already cut and ready to post. It shows the size the shot will be saved at."
       - "Portrait Mode turns the camera on its side, so the game draws your tall shot using the screen's full width as its height: much crisper. On a 2560x1440 screen, a story or full portrait shot is 1440x2560 instead of 810x1440, and a 3:4 post is 1440x1920 instead of 1080x1440 (bigger again with Custom Resolution)."
-      - "BillyBrio's own previewer (no ReShade needed): tick Use BillyBrio's own previewer (in the frame's menu, or Settings > Overlay) and turn ReShade's Vertical Previewer off. In Portrait Mode the picture is shown upright in the middle of the screen, the post frame and posing tools line up with it, and it's never in your screenshots, so they always come out upright and full size."
-      - "Angle, size and position of the preview are in Settings > Overlay > ReShade Vertical Previewer (they work for both previewers)."
+      - "BillyBrio's own previewer (no ReShade needed): tick Use BillyBrio's own previewer (in the frame's menu, or Settings > Posing > Overlay) and turn ReShade's Vertical Previewer off. In Portrait Mode the picture is shown upright in the middle of the screen, the post frame and posing tools line up with it, and it's never in your screenshots, so they always come out upright and full size."
+      - "Angle, size and position of the preview are in Settings > Posing > Overlay > ReShade Vertical Previewer (they work for both previewers)."
       - "The game's own windows (like GPose settings) stay upright on top of BillyBrio's preview, in their normal spots."
       - "Faint box in the preview where the GPose settings window sits? Close the game's GPose settings for the cleanest view. It never shows in screenshots: they're taken before the preview, and the screenshot button hides the game's windows."
       - "Around the preview: Black, or The sideways picture (your pose lying on its side behind it, like ReShade's previewer)."
@@ -108,6 +131,17 @@ guide:
       - "Tiny spots the texture barely covers (like the inside of a stretched eyelid) are easier in Photoshop afterwards: a Multiply layer with a soft brush."
       - "Save as .tex keeps the painted texture in Downloads/BillyBrio Paint, e.g. to turn it into a mod later. Your mods are never changed."
       - "Everything goes back to normal when you leave GPose. Anyone using the exact same texture file shows the paint too (e.g. copies of the same character)."
+
+  - title: "BillyBloom (glowing backgrounds)"
+    icon: "Sun"
+    items:
+      - "BillyBloom makes the bright parts of the background glow while your characters stay clean. Select Lights in the list and open BillyBloom (background only)."
+      - "Two styles: one where only things brighter than the Threshold glow, and a very wide, soft glow over the whole background."
+      - "Strength is how much glow you get, and Width (or Size) is how far it spreads."
+      - "Spill onto characters lets a little of the glow reach them: 0 keeps them completely clean, and a little helps them sit in the scene. Soft edge is how gently the glow fades at their outlines."
+      - "It works together with ReShade. Turn the same bloom off there, so you don't get it twice (and on your characters)."
+      - "It pauses while BillyDrop is on, because there's no background to glow."
+
   - title: "Lights like a film set"
     icon: "Lightbulb"
     items:
@@ -118,23 +152,23 @@ guide:
       - "Color: a light's Color section has a Kelvin slider, a green/magenta Tint, real gels with a strength slider, and a Role (key, fill, rim, background, practical)."
       - "Color schemes (select Lights in the list) recolor every light by its role in one click, or build a scheme from any color with the color wheel (complementary, triad...)."
       - "Camera filter (select Lights in the list): warm/cool, tint, exposure, contrast, saturation, split toning, glow, vignette and film looks like Bleach bypass or Moody teal. Live in GPose and in normal screenshots."
-      - "Background bloom (select Lights in the list): makes the bright parts of the background glow without touching your characters. Works together with ReShade: turn the same bloom off there so you don't get it twice."
       - "Film looks (select Lights in the list): Haze for depth (not with BillyDrop on, both use the game's fog) and Day-for-night for a moonlit look from a daytime scene."
       - "Effects, follow and aim are saved with your scenes, and so are each light's Flat X/Y angles, falloff mode and shadow / reflection toggles."
       - "Undo and redo on a light cover everything: moving it, and its settings (color, brightness, range, angles, shapes, gels...). Each finished change is one step."
+
   - title: "Cameras and looking"
     icon: "Camera"
     items:
       - "Face this camera (the eye button on a camera): actors turn to look at it, easing in like the game's own Face Camera: eyes first, then the head, then the body. Right-click it to choose who, which parts (eyes, head, chest, waist) and how strongly."
       - "Keep following (on by default): they smoothly keep looking at the camera as it moves. Turn it off to aim once and hold still, so you can tweak the head afterwards."
       - "Look at an actor: in the same popup, pick someone and the others look at their face, great for couples and groups. It follows them if they move."
-      - "New cameras start as a free cam (Settings > GPose & Camera). Switch any camera between Brio cam and free cam with one click."
+      - "New cameras start as a free cam (Settings > General > GPose & Camera). Switch any camera between Brio cam and free cam with one click."
       - "In a free cam, the mouse wheel speeds you up or slows you down (adjustable in Settings)."
       - "Lost someone? Camera Editor > Target Entity: pick an actor and the camera points straight at them."
       - "Camera locks: the lock button next to a camera cycles Unlocked, Soft lock (the camera can't move) and Hard lock (red: no moving, the camera's settings are greyed out and the game's own GPose settings windows can't be changed). The camera's right-click menu has all three."
       - "The lock is also the first button in the camera window's toolbar (right-click it to pick a lock)."
       - "Stuck with a lock? /brio unlock takes every lock off every camera."
-      - "Portrait Mode (tall shots): see Portrait shots and post frames below. The posing tools line up with BillyBrio's own previewer or ReShade's Vertical Previewer."
+      - "Portrait Mode (tall shots): see Portrait shots and post frames above. The posing tools line up with BillyBrio's own previewer or ReShade's Vertical Previewer."
 
   - title: "Scenes, projects and saving"
     icon: "FolderOpen"
@@ -155,16 +189,62 @@ guide:
       - "Apply Design shows your Glamourer designs in your Glamourer folders (searching shows a flat list)."
       - "Drag any edge or corner of the main window to resize it."
 
+  - title: "Colorways and the look of the windows"
+    icon: "Swatchbook"
+    items:
+      - "Settings > Look has eight colorways: Midnight, Sakura, Lavender, Ocean, Matcha, Peach, Noir and Strawberry Milk (the light one). Click a card and every BillyBrio window changes right away."
+      - "Brio's classic themes are still there, in the dropdown under the cards."
+      - "The Solid slider sets how see-through the windows are. Blur what's behind the windows gives the frosted glass look."
+      - "In the list, the tinted row is the one you've selected, and a lit eye means that thing is showing."
+      - "Ctrl+click any slider to type an exact number."
+
   - title: "Settings worth knowing"
     icon: "Keyboard"
     items:
-      - "Hotkeys (Settings > Keybinds > BillyBrio): Grab tool on/off (Ctrl+G), Pause / play all actors (Ctrl+P), plus Take screenshot and Snap to ground (set your own keys)."
+      - "Speed readout (Settings > Advanced): how much of your PC's time BillyBrio takes each frame, and on what. BillyDrop, BillyBloom, particles and the portrait previewer cost next to nothing while they're all off."
+      - "Hotkeys (Settings > Input > BillyBrio): Grab tool on/off (Ctrl+G), Pause / play all actors (Ctrl+P), plus Take screenshot and Snap to ground (set your own keys)."
       - "Hide the game's windows in GPose: only BillyBrio's windows stay on screen (the game's questions, like End group pose?, always stay)."
       - "Save power when nothing moves (on by default): GPose draws fewer frames while the camera is still and you're not touching anything, so your PC runs cooler. Full speed the moment you move."
       - "This guide is always here in the Guide tab of the What's New window."
       - "Test builds: to try new things before everyone else, turn on Get plugin testing builds in Dalamud's settings (Experimental tab), then in the plugin installer, open BillyBrio and tick Receive plugin testing versions. Test builds are marked (test build) here."
 
 changelog:
+  - version: "1.0.73"
+    date: "December 24th 2026"
+    tagline: "Fresh paint"
+    testing: true
+    items:
+      - "A whole new look: softer, rounder windows, switches instead of checkboxes, sliders that fill up, cleaner section titles, and a tidier list where the selected thing is tinted and lit icons mean it's on."
+      - "Colorways: Settings > Look has eight to pick from (Midnight, Sakura, Lavender, Ocean, Matcha, Peach, Noir and Strawberry Milk). Click a card and everything changes right away. Brio's classic themes are still there, right under the cards."
+      - "New slider for how solid the windows are, next to the background blur switch."
+      - "BillyBrio has a new logo: the cow girl, now in full color. And a little cow keeps you company in the main window's title bar."
+      - "Lighter on your game: with BillyDrop, BillyBloom, the particles and the portrait previewer all off, BillyBrio takes its hands off the game's drawing completely after a few seconds. Before, it kept checking every single thing the game drew, even outside GPose."
+      - "Posing, the bone overlay and the background upkeep do a lot less repeated work every frame."
+      - "Settings > Advanced shows how much time BillyBrio takes per frame."
+      - "The Guide tab is up to date: new pages for particles as Photoshop layers, BillyBloom and colorways, and the directions to every setting are right again."
+      - "Test this: click through your usual windows and look for text that's cut off or buttons that don't fit. Then pose a character with the bone overlay on, use an expression slider and Face camera, undo, and save and load the pose: everything should behave like before."
+      - "Test this too: turn BillyDrop or particles on, off, wait ten seconds, and on again. They should come right back."
+
+  - version: "1.0.72"
+    date: "December 24th 2026"
+    tagline: "Let it moo"
+    testing: true
+    items:
+      - "New: Particles, right under BillyDrop in the list. Pick a look (Soft snow, Blizzard, Snowflakes, Sparkles, Fairy dust, Cherry blossoms, Autumn leaves, Rain, Beach splash, Fire sparks, Electricity, Smoke, Floor fog, Magic swirl, Butterflies, Feathers, Underwater, Fireworks, Water on the lens, Falling money, Gil rain, Embers, Fireflies, Bubbles, Hearts, Stars, Confetti, Dust in the light, Bokeh lights), then play with the sliders. They're really in the scene: some go behind your characters, some in front, and faces stay clear."
+      - "Leaves, petals, snowflakes and confetti are real 3D pieces: curved, turning in the air and lit by your scene. The simpler drawn versions are still in the Shape list, marked (cute)."
+      - "Falling money uses real US $1 and $100 bills (pick just one, or cow money, in the Shape list). Gil rain is spinning 3D coins: tick which ones you want. The gil coin is read from your own game files, and you can add your own coins with pictures of the front and back (Open coins folder)."
+      - "Background bloom is now called BillyBloom. Same place: select Lights in the list."
+      - "Particles can also burst from a spot in the picture or appear around your character, with sliders for where, how strong, how wide and in waves or steady. Works with every shape."
+      - "Save your own particle looks by name. Particles are saved with your scenes and work with BillyDrop on."
+      - "Screenshots save particles as separate layers: your shot without them, plus transparent particles_front and particles_behind pictures that line up exactly, ready for Photoshop. Works with normal and transparent screenshots. To have them right in the picture instead, turn off Particles as separate layers (right-click the screenshot button)."
+      - "In front of you and Behind you switches, to show only one side."
+      - "Test this: turn on Soft snow, move and zoom the camera, and check flakes go behind your character and around the hair cleanly. Then take a normal screenshot and stack the 3 pictures in Photoshop: it should look like it did in game. Do it once with BillyDrop on and once with a transparent screenshot too."
+      - "Test the new ones, mostly Smoke, Floor fog (does it sit on your floor?), Fireworks outdoors, Butterflies, Water on the lens and Gil rain (does the coin face look right?). Move their spot around with Come from, and Freeze a splash you like."
+      - "Test this too: try it in Portrait Mode (they should still fall down in the upright picture), then save a scene, change the look and load the scene again."
+      - "Fix: importing an MCDF with your own character selected did nothing and didn't say why. MCDFs can't go on your own character, so BillyBrio now spawns a new actor and loads it on them."
+      - "If an MCDF can't be loaded, BillyBrio now tells you, and no longer marks the actor as wearing it."
+      - "Test this: select your own character, import an MCDF from the library, and check a new actor appears wearing it. Then spawn an actor and load an MCDF on them directly."
+
   - version: "1.0.71"
     date: "December 22nd 2026"
     tagline: "Right here"

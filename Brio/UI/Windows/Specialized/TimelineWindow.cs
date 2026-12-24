@@ -22,7 +22,7 @@ public class TimelineWindow : Window, IDisposable
     private readonly TimelineService _timelineService;
     private readonly TimelineSequencerEditor _editor;
 
-    public TimelineWindow(GPoseService gPoseService, ConfigurationService configurationService, TimelineService timelineService) : base($"{Brio.Name} - VIVACITY TIMELINE BETA ###brio_timeline_window")
+    public TimelineWindow(GPoseService gPoseService, ConfigurationService configurationService, TimelineService timelineService) : base($"{Brio.Name} - Vivacity timeline beta ###brio_timeline_window")
     {
         Namespace = "brio_timeline_namespace";
 
@@ -148,7 +148,7 @@ public class TimelineWindow : Window, IDisposable
         ImBrio.RightAlign(rightWidth);
 
         var loop = _configurationService.Configuration.Timeline.Loop;
-        if(ImGui.Checkbox("Loop", ref loop))
+        if(ImBrio.Checkbox("Loop", ref loop))
         {
             _configurationService.Configuration.Timeline.Loop = loop;
             _configurationService.ApplyChange();

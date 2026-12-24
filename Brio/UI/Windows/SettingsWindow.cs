@@ -93,7 +93,7 @@ public class SettingsWindow : Window
         GlamourerService glamourerService,
         WebService webService,
         CustomizePlusService customizePlusService,
-        PosingService posingService) : base($"{Brio.Name} SETTINGS###brio_settings_window", ImGuiWindowFlags.NoResize)
+        PosingService posingService) : base($"{Brio.Name} Settings###brio_settings_window", ImGuiWindowFlags.NoResize)
     {
         Namespace = "brio_settings_namespace";
 
@@ -106,7 +106,7 @@ public class SettingsWindow : Window
 
         this.AllowBackgroundBlur = false;
 
-        Size = new Vector2(500, 550);
+        Size = new Vector2(540, 580);
     }
 
     private bool _isModal = false;
@@ -156,7 +156,7 @@ public class SettingsWindow : Window
             }
             else
             {
-                ImBrio.ButtonSelectorStrip("settings_filters_selector", new Vector2(ImBrio.GetRemainingWidth(), ImBrio.GetLineHeight()), ref selected, ["General", "Posing", "Library", "Auto-Save", "Input", "Advanced"]);
+                ImBrio.ButtonSelectorStrip("settings_filters_selector", new Vector2(ImBrio.GetRemainingWidth(), ImBrio.GetLineHeight()), ref selected, ["Look", "General", "Posing", "Library", "Auto-Save", "Input", "Advanced"]);
 
                 using(var child = ImRaii.Child("###settingsPane"))
                 {
@@ -165,21 +165,24 @@ public class SettingsWindow : Window
                         switch(selected)
                         {
                             case 0:
-                                DrawGeneralTab();
+                                DrawLookTab();
                                 break;
                             case 1:
-                                DrawPosingTab();
+                                DrawGeneralTab();
                                 break;
                             case 2:
-                                DrawLibraryTab();
+                                DrawPosingTab();
                                 break;
                             case 3:
-                                DrawSceneTab();
+                                DrawLibraryTab();
                                 break;
                             case 4:
-                                DrawKeysTab();
+                                DrawSceneTab();
                                 break;
                             case 5:
+                                DrawKeysTab();
+                                break;
+                            case 6:
                                 DrawAdvancedTab();
                                 break;
                         }
@@ -187,6 +190,104 @@ public class SettingsWindow : Window
                 }
             }
         }
+    }
+
+    private void DrawLookTab()
+    {
+        var appearance = _configurationService.Configuration.Appearance;
+
+        ImBrio.SeparatorText("Colorway");
+        DrawColorwayCards();
+
+        ImGui.SetNextItemWidth(230 * ImGuiHelpers.GlobalScale);
+        using(var combo = ImRaii.Combo("Brio's classic themes", ThemeManager.CurrentTheme.Preview is null ? ThemeManager.CurrentTheme.Name : "Pick one..."))
+        {
+            if(combo.Success)
+            {
+                foreach(var theme in ThemeManager.Themes)
+                    if(ImGui.Selectable(theme.Name, theme == ThemeManager.CurrentTheme))
+                        PickTheme(theme);
+            }
+        }
+
+        ImBrio.SeparatorText("Windows");
+
+        float opacity = appearance.WindowOpacity * 100f;
+        ImGui.SetNextItemWidth(230 * ImGuiHelpers.GlobalScale);
+        if(ImBrio.FillSlider("###look_opacity", ref opacity, 35f, 100f, "Solid %.0f%%"))
+            appearance.WindowOpacity = Math.Clamp(opacity / 100f, 0.35f, 1f);
+        if(ImGui.IsItemDeactivatedAfterEdit())
+            _configurationService.ApplyChange();
+        ImBrio.AttachToolTip("How solid the windows are. Lower lets more of the game show through.");
+
+        bool blur = appearance.EnableBlur;
+        if(ImBrio.Checkbox("Blur what's behind the windows", ref blur))
+        {
+            appearance.EnableBlur = blur;
+            _configurationService.ApplyChange();
+        }
+        ImBrio.AttachToolTip("The frosted glass look. Turning it off is a little lighter on your graphics card.");
+    }
+
+    private void PickTheme(Theme theme)
+    {
+        _configurationService.Configuration.Appearance.Theme = theme.Name;
+        ThemeManager.CurrentTheme = theme;
+        _configurationService.ApplyChange();
+    }
+
+    // One small card per colorway, painted in its own colors.
+    private void DrawColorwayCards()
+    {
+        const int perRow = 4;
+        float scale = ImGuiHelpers.GlobalScale;
+        float gap = 8 * scale;
+        var origin = ImGui.GetCursorPos();
+        var card = new Vector2((ImGui.GetContentRegionAvail().X - (gap * perRow)) / perRow, 74 * scale);
+        var drawList = ImGui.GetWindowDrawList();
+
+        for(int i = 0; i < Colorways.All.Length; i++)
+        {
+            var theme = Colorways.All[i];
+            if(theme.Preview is not { } colors)
+                continue;
+
+            ImGui.SetCursorPos(origin + new Vector2((2 * scale) + ((i % perRow) * (card.X + gap)), (2 * scale) + ((i / perRow) * (card.Y + gap))));
+            var a = ImGui.GetCursorScreenPos();
+            var b = a + card;
+
+            if(ImGui.InvisibleButton($"###colorway_{theme.Name}", card))
+                PickTheme(theme);
+            bool hovered = ImGui.IsItemHovered();
+            if(hovered)
+                ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+
+            drawList.AddRectFilled(a, b, colors.Window, 9 * scale);
+            Bar(9, 0.62f, 8, colors.Accent);
+            Bar(22, 0.92f, 6, colors.Line);
+            Bar(33, 0.75f, 6, colors.Line);
+            drawList.AddCircleFilled(new Vector2(b.X - (14 * scale), a.Y + (13 * scale)), 4.5f * scale, colors.Soft, 16);
+
+            // Long names stay inside their card.
+            drawList.PushClipRect(a, b - new Vector2(4 * scale, 0), true);
+            drawList.AddText(new Vector2(a.X + (9 * scale), b.Y - ImGui.GetTextLineHeight() - (7 * scale)), colors.Text, theme.Name);
+            drawList.PopClipRect();
+
+            if(theme == ThemeManager.CurrentTheme)
+                drawList.AddRect(a - new Vector2(2 * scale), b + new Vector2(2 * scale), ImGui.GetColorU32(ImGuiCol.CheckMark), 11 * scale, ImDrawFlags.None, 2 * scale);
+            else
+                drawList.AddRect(a, b, hovered ? colors.Soft : ImGui.GetColorU32(ImGuiCol.Border), 9 * scale);
+
+            void Bar(float top, float width, float height, uint color)
+            {
+                var start = a + (new Vector2(9, top) * scale);
+                drawList.AddRectFilled(start, new Vector2(a.X + (card.X * width), start.Y + (height * scale)), color, height * 0.5f * scale);
+            }
+        }
+
+        int rows = (Colorways.All.Length + perRow - 1) / perRow;
+        ImGui.SetCursorPos(origin);
+        ImGui.Dummy(new Vector2(1, (rows * (card.Y + gap)) + (2 * scale)));
     }
 
     private void DrawGeneralTab()
@@ -211,7 +312,7 @@ public class SettingsWindow : Window
             bool useLibraryWhenImporting = _configurationService.Configuration.UseLibraryWhenImporting;
             const string label1 = "Use the Library when importing a file";
             ImGui.SetNextItemWidth(-ImGui.CalcTextSize(label1).X - 15);
-            if(ImGui.Checkbox(label1, ref useLibraryWhenImporting))
+            if(ImBrio.Checkbox(label1, ref useLibraryWhenImporting))
             {
                 _configurationService.Configuration.UseLibraryWhenImporting = useLibraryWhenImporting;
                 _configurationService.ApplyChange();
@@ -220,7 +321,7 @@ public class SettingsWindow : Window
             bool returnToLastLocation = _configurationService.Configuration.Library.ReturnLibraryToLastLocation;
             const string label2 = "Open Library to the last Location I was previously";
             ImGui.SetNextItemWidth(-ImGui.CalcTextSize(label2).X - 15);
-            if(ImGui.Checkbox(label2, ref returnToLastLocation))
+            if(ImBrio.Checkbox(label2, ref returnToLastLocation))
             {
                 _configurationService.Configuration.Library.ReturnLibraryToLastLocation = returnToLastLocation;
                 _configurationService.ApplyChange();
@@ -229,7 +330,7 @@ public class SettingsWindow : Window
             bool useFilenameAsActorName = _configurationService.Configuration.Library.UseFilenameAsActorName;
             const string label3 = "Use the Character Filename as the Actor Name";
             ImGui.SetNextItemWidth(-ImGui.CalcTextSize(label3).X - 15);
-            if(ImGui.Checkbox(label3, ref useFilenameAsActorName))
+            if(ImBrio.Checkbox(label3, ref useFilenameAsActorName))
             {
                 _configurationService.Configuration.Library.UseFilenameAsActorName = useFilenameAsActorName;
                 _configurationService.ApplyChange();
@@ -266,21 +367,21 @@ public class SettingsWindow : Window
     private void DrawHideSettings()
     {
         bool showInGPose = _configurationService.Configuration.Interface.ShowInGPose;
-        if(ImGui.Checkbox("Show in GPose", ref showInGPose))
+        if(ImBrio.Checkbox("Show in GPose", ref showInGPose))
         {
             _configurationService.Configuration.Interface.ShowInGPose = showInGPose;
             _configurationService.ApplyChange();
         }
 
         bool showInCutscene = _configurationService.Configuration.Interface.ShowInCutscene;
-        if(ImGui.Checkbox("Show in Cutscenes", ref showInCutscene))
+        if(ImBrio.Checkbox("Show in Cutscenes", ref showInCutscene))
         {
             _configurationService.Configuration.Interface.ShowInCutscene = showInCutscene;
             _configurationService.ApplyChange();
         }
 
         bool showWhenUIHidden = _configurationService.Configuration.Interface.ShowWhenUIHidden;
-        if(ImGui.Checkbox("Show when UI Hidden", ref showWhenUIHidden))
+        if(ImBrio.Checkbox("Show when UI Hidden", ref showWhenUIHidden))
         {
             _configurationService.Configuration.Interface.ShowWhenUIHidden = showWhenUIHidden;
             _configurationService.ApplyChange();
@@ -290,56 +391,18 @@ public class SettingsWindow : Window
     private void DrawGeneralSettings()
     {
         bool censorActorNames = _configurationService.Configuration.Interface.CensorActorNames;
-        if(ImGui.Checkbox("Censor Actor Names Across Brio", ref censorActorNames))
+        if(ImBrio.Checkbox("Censor Actor Names Across Brio", ref censorActorNames))
         {
             _configurationService.Configuration.Interface.CensorActorNames = censorActorNames;
             _configurationService.ApplyChange();
         }
 
         bool hideNames = _configurationService.Configuration.Posing.HideNameOnGPoseSettingsWindow;
-        if(ImGui.Checkbox("Hide Name in 'Group Pose Settings' Window", ref hideNames))
+        if(ImBrio.Checkbox("Hide Name in 'Group Pose Settings' Window", ref hideNames))
         {
             _configurationService.Configuration.Posing.HideNameOnGPoseSettingsWindow = hideNames;
             _configurationService.ApplyChange();
         }
-
-        ImBrio.SeparatorText("Brio's Theme");
-
-        var currentThemeName = _configurationService.Configuration.Appearance.Theme;
-        const string themeLabel = "Theme";
-        ImGui.SetNextItemWidth(-ImGui.CalcTextSize(themeLabel).X - 15);
-        using(var combo = ImRaii.Combo(themeLabel, currentThemeName))
-        {
-            if(combo.Success)
-            {
-                foreach(var theme in ThemeManager.Themes)
-                {
-                    if(ImGui.Selectable(theme.Name, theme.Name == currentThemeName))
-                    {
-                        _configurationService.Configuration.Appearance.Theme = theme.Name;
-                        ThemeManager.CurrentTheme = theme;
-                        _configurationService.ApplyChange();
-                    }
-                }
-            }
-        }
-
-        //float windowBgOpacity = _configurationService.Configuration.Appearance.WindowOpacity;
-        //const string opacityLabel = "Window Opacity";
-        //ImGui.SetNextItemWidth(-ImGui.CalcTextSize(opacityLabel).X - 15);
-        //if(ImGui.SliderFloat(opacityLabel, ref windowBgOpacity, 0.0f, 1.0f))
-        //{
-        //    _configurationService.Configuration.Appearance.WindowOpacity = windowBgOpacity;
-        //    _configurationService.ApplyChange();
-        //}
-
-        bool blur = _configurationService.Configuration.Appearance.EnableBlur;
-        if(ImGui.Checkbox("Enable Background Blur", ref blur))
-        {
-            _configurationService.Configuration.Appearance.EnableBlur = blur;
-            _configurationService.ApplyChange();
-        }
-
     }
 
     private void DrawSceneTab()
@@ -365,7 +428,7 @@ public class SettingsWindow : Window
             using(ImRaii.Disabled(penumbraUnavailable))
             {
                 bool enablePenumbra = _configurationService.Configuration.IPC.AllowPenumbraIntegration;
-                if(ImGui.Checkbox("Allow Penumbra Integration", ref enablePenumbra))
+                if(ImBrio.Checkbox("Allow Penumbra Integration", ref enablePenumbra))
                 {
                     _configurationService.Configuration.IPC.AllowPenumbraIntegration = enablePenumbra;
                     _configurationService.ApplyChange();
@@ -381,7 +444,7 @@ public class SettingsWindow : Window
             }
 
             bool enableGlamourer = _configurationService.Configuration.IPC.AllowGlamourerIntegration;
-            if(ImGui.Checkbox("Allow Glamourer Integration", ref enableGlamourer))
+            if(ImBrio.Checkbox("Allow Glamourer Integration", ref enableGlamourer))
             {
                 _configurationService.Configuration.IPC.AllowGlamourerIntegration = enableGlamourer;
                 _configurationService.ApplyChange();
@@ -400,7 +463,7 @@ public class SettingsWindow : Window
             }
 
             bool enableCustomizePlus = _configurationService.Configuration.IPC.AllowCustomizePlusIntegration;
-            if(ImGui.Checkbox("Allow Customize+ Integration", ref enableCustomizePlus))
+            if(ImBrio.Checkbox("Allow Customize+ Integration", ref enableCustomizePlus))
             {
                 _configurationService.Configuration.IPC.AllowCustomizePlusIntegration = enableCustomizePlus;
                 _configurationService.ApplyChange();
@@ -423,7 +486,7 @@ public class SettingsWindow : Window
     private void DrawAutoSaveSettings()
     {
         var enabled = _configurationService.Configuration.AutoSave.AutoSaveSystemEnabled;
-        if(ImGui.Checkbox("Auto-Save Enabled", ref enabled))
+        if(ImBrio.Checkbox("Auto-Save Enabled", ref enabled))
         {
             _configurationService.Configuration.AutoSave.AutoSaveSystemEnabled = enabled;
             _configurationService.ApplyChange();
@@ -432,28 +495,28 @@ public class SettingsWindow : Window
         using(ImRaii.Disabled(!enabled))
         {
             var individual = _configurationService.Configuration.AutoSave.AutoSaveIndividualPoses;
-            if(ImGui.Checkbox("Save Individual Poses", ref individual))
+            if(ImBrio.Checkbox("Save Individual Poses", ref individual))
             {
                 _configurationService.Configuration.AutoSave.AutoSaveIndividualPoses = individual;
                 _configurationService.ApplyChange();
             }
 
             var autoGPoseClear = _configurationService.Configuration.AutoSave.CleanAutoSaveOnLeavingGpose;
-            if(ImGui.Checkbox("Clean AutoSaves When Leaving GPose", ref autoGPoseClear))
+            if(ImBrio.Checkbox("Clean AutoSaves When Leaving GPose", ref autoGPoseClear))
             {
                 _configurationService.Configuration.AutoSave.CleanAutoSaveOnLeavingGpose = autoGPoseClear;
                 _configurationService.ApplyChange();
             }
 
             var saveInterval = _configurationService.Configuration.AutoSave.AutoSaveInterval;
-            if(ImGui.SliderInt("Auto-Save Interval", ref saveInterval, 15, 500, "%d seconds"))
+            if(ImBrio.FillSlider("Auto-Save Interval", ref saveInterval, 15, 500, "%d seconds"))
             {
                 _configurationService.Configuration.AutoSave.AutoSaveInterval = saveInterval;
                 _configurationService.ApplyChange();
             }
 
             var maxSaves = _configurationService.Configuration.AutoSave.MaxAutoSaves;
-            if(ImGui.SliderInt("Max Auto-Saves", ref maxSaves, 3, 80))
+            if(ImBrio.FillSlider("Max Auto-Saves", ref maxSaves, 3, 80))
             {
                 _configurationService.Configuration.AutoSave.MaxAutoSaves = maxSaves;
                 _configurationService.ApplyChange();
@@ -466,7 +529,7 @@ public class SettingsWindow : Window
         if(ImGui.CollapsingHeader("Brio API & IPC"))
         {
             bool enableBrioIpc = _configurationService.Configuration.IPC.EnableBrioIPC;
-            if(ImGui.Checkbox("Enable Brio IPC", ref enableBrioIpc))
+            if(ImBrio.Checkbox("Enable Brio IPC", ref enableBrioIpc))
             {
                 _configurationService.Configuration.IPC.EnableBrioIPC = enableBrioIpc;
                 _configurationService.ApplyChange();
@@ -474,7 +537,7 @@ public class SettingsWindow : Window
             ImGui.Text($"Brio IPC Status: {(enableBrioIpc ? "Active" : "Inactive")}");
 
             bool enableWebApi = _configurationService.Configuration.IPC.AllowWebAPI;
-            if(ImGui.Checkbox("Enable Brio API", ref enableWebApi))
+            if(ImBrio.Checkbox("Enable Brio API", ref enableWebApi))
             {
                 _configurationService.Configuration.IPC.AllowWebAPI = enableWebApi;
                 _configurationService.ApplyChange();
@@ -489,14 +552,14 @@ public class SettingsWindow : Window
         if(ImGui.CollapsingHeader("Appearance", ImGuiTreeNodeFlags.DefaultOpen))
         {
             bool enableBrioColor = _configurationService.Configuration.Appearance.EnableBrioColor;
-            if(ImGui.Checkbox("Enable Brio Color", ref enableBrioColor))
+            if(ImBrio.Checkbox("Enable Brio Color", ref enableBrioColor))
             {
                 _configurationService.Configuration.Appearance.EnableBrioColor = enableBrioColor;
                 _configurationService.ApplyChange();
             }
 
             bool enableBrioScale = _configurationService.Configuration.Appearance.EnableBrioScale;
-            if(ImGui.Checkbox("Enable Brio Scale", ref enableBrioScale))
+            if(ImBrio.Checkbox("Enable Brio Scale", ref enableBrioScale))
             {
                 _configurationService.Configuration.Appearance.EnableBrioScale = enableBrioScale;
                 _configurationService.ApplyChange();
@@ -521,7 +584,7 @@ public class SettingsWindow : Window
             }
 
             bool enableTinting = _configurationService.Configuration.Appearance.EnableTinting;
-            if(ImGui.Checkbox("Enable Tinting", ref enableTinting))
+            if(ImBrio.Checkbox("Enable Tinting", ref enableTinting))
             {
                 _configurationService.Configuration.Appearance.EnableTinting = enableTinting;
                 _configurationService.ApplyChange();
@@ -543,35 +606,35 @@ public class SettingsWindow : Window
         if(ImGui.CollapsingHeader("GPose", ImGuiTreeNodeFlags.DefaultOpen))
         {
             bool enableMouseHook = _configurationService.Configuration.Posing.DisableGPoseMouseSelect;
-            if(ImGui.Checkbox("Disable GPose Mouse Select", ref enableMouseHook))
+            if(ImBrio.Checkbox("Disable GPose Mouse Select", ref enableMouseHook))
             {
                 _configurationService.Configuration.Posing.DisableGPoseMouseSelect = enableMouseHook;
                 _configurationService.ApplyChange();
             }
 
             bool enableBrioTargetChange = _configurationService.Configuration.Posing.BrioTargetChangesWithGPose;
-            if(ImGui.Checkbox("Brio Target Changes with GPose Target", ref enableBrioTargetChange))
+            if(ImBrio.Checkbox("Brio Target Changes with GPose Target", ref enableBrioTargetChange))
             {
                 _configurationService.Configuration.Posing.BrioTargetChangesWithGPose = enableBrioTargetChange;
                 _configurationService.ApplyChange();
             }
 
             bool enableGPoseTargetChange = _configurationService.Configuration.Posing.GPoseTargetChangesWithBrio;
-            if(ImGui.Checkbox("GPose Target Changes with Brio Target", ref enableGPoseTargetChange))
+            if(ImBrio.Checkbox("GPose Target Changes with Brio Target", ref enableGPoseTargetChange))
             {
                 _configurationService.Configuration.Posing.GPoseTargetChangesWithBrio = enableGPoseTargetChange;
                 _configurationService.ApplyChange();
             }
 
             bool autoSelectLight = _configurationService.Configuration.Posing.AutoSelectLightWhenClickingOnALight;
-            if(ImGui.Checkbox("Select Light in Light Window when Clicking a Light Entity", ref autoSelectLight))
+            if(ImBrio.Checkbox("Select Light in Light Window when Clicking a Light Entity", ref autoSelectLight))
             {
                 _configurationService.Configuration.Posing.AutoSelectLightWhenClickingOnALight = autoSelectLight;
                 _configurationService.ApplyChange();
             }
 
             bool ifLightWindowOpenDontUseSceneManager = _configurationService.Configuration.Posing.IfLightWindowisOpenDontUseSceneManager;
-            if(ImGui.Checkbox("If Light Window is Open, Don't Show Light Widget in the Scene Manager", ref ifLightWindowOpenDontUseSceneManager))
+            if(ImBrio.Checkbox("If Light Window is Open, Don't Show Light Widget in the Scene Manager", ref ifLightWindowOpenDontUseSceneManager))
             {
                 _configurationService.Configuration.Posing.IfLightWindowisOpenDontUseSceneManager = ifLightWindowOpenDontUseSceneManager;
                 _configurationService.ApplyChange();
@@ -584,7 +647,7 @@ public class SettingsWindow : Window
         if(ImGui.CollapsingHeader("Overlay", ImGuiTreeNodeFlags.DefaultOpen))
         {
             bool defaultsOn = _configurationService.Configuration.Posing.OverlayDefaultsOn;
-            if(ImGui.Checkbox("Overlay Defaults On", ref defaultsOn))
+            if(ImBrio.Checkbox("Overlay Defaults On", ref defaultsOn))
             {
                 _configurationService.Configuration.Posing.OverlayDefaultsOn = defaultsOn;
                 _configurationService.ApplyChange();
@@ -593,28 +656,28 @@ public class SettingsWindow : Window
             ImBrio.SeparatorText("Gizmo");
 
             bool enableAdvanedGizmo = _configurationService.Configuration.Posing.IsAdvancedGizmoEnabled;
-            if(ImGui.Checkbox("Enable Advanced Gizmo by Default", ref enableAdvanedGizmo))
+            if(ImBrio.Checkbox("Enable Advanced Gizmo by Default", ref enableAdvanedGizmo))
             {
                 _configurationService.Configuration.Posing.IsAdvancedGizmoEnabled = enableAdvanedGizmo;
                 _configurationService.ApplyChange();
             }
 
             bool allowGizmoAxisFlip = _configurationService.Configuration.Posing.AllowGizmoAxisFlip;
-            if(ImGui.Checkbox("Allow Gizmo Axis Flip", ref allowGizmoAxisFlip))
+            if(ImBrio.Checkbox("Allow Gizmo Axis Flip", ref allowGizmoAxisFlip))
             {
                 _configurationService.Configuration.Posing.AllowGizmoAxisFlip = allowGizmoAxisFlip;
                 _configurationService.ApplyChange();
             }
 
             bool hideGizmoWhenAdvancedPosingOpen = _configurationService.Configuration.Posing.HideGizmoWhenAdvancedPosingOpen;
-            if(ImGui.Checkbox("Hide Gizmo while Advanced Posing", ref hideGizmoWhenAdvancedPosingOpen))
+            if(ImBrio.Checkbox("Hide Gizmo while Advanced Posing", ref hideGizmoWhenAdvancedPosingOpen))
             {
                 _configurationService.Configuration.Posing.HideGizmoWhenAdvancedPosingOpen = hideGizmoWhenAdvancedPosingOpen;
                 _configurationService.ApplyChange();
             }
 
             bool hideToolbarWhenAdvancedPosingOpen = _configurationService.Configuration.Posing.HideToolbarWhenAdvandedPosingOpen;
-            if(ImGui.Checkbox("Hide Toolbar while Advanced Posing", ref hideToolbarWhenAdvancedPosingOpen))
+            if(ImBrio.Checkbox("Hide Toolbar while Advanced Posing", ref hideToolbarWhenAdvancedPosingOpen))
             {
                 _configurationService.Configuration.Posing.HideToolbarWhenAdvandedPosingOpen = hideToolbarWhenAdvancedPosingOpen;
                 _configurationService.ApplyChange();
@@ -628,7 +691,7 @@ public class SettingsWindow : Window
             var posingConfig = _configurationService.Configuration.Posing;
 
             bool verticalPreviewCompat = posingConfig.VerticalPreviewCompat;
-            if(ImGui.Checkbox("Fix Gizmo for Vertical Previewer (Portrait Mode)", ref verticalPreviewCompat))
+            if(ImBrio.Checkbox("Fix Gizmo for Vertical Previewer (Portrait Mode)", ref verticalPreviewCompat))
             {
                 posingConfig.VerticalPreviewCompat = verticalPreviewCompat;
                 _configurationService.ApplyChange();
@@ -639,7 +702,7 @@ public class SettingsWindow : Window
 
             // BillyBrio: our own previewer (no ReShade needed)
             bool builtInPreview = posingConfig.BuiltInVerticalPreview;
-            if(ImGui.Checkbox("Use BillyBrio's own previewer (no ReShade needed)", ref builtInPreview))
+            if(ImBrio.Checkbox("Use BillyBrio's own previewer (no ReShade needed)", ref builtInPreview))
             {
                 posingConfig.BuiltInVerticalPreview = builtInPreview;
                 if(builtInPreview)
@@ -666,21 +729,21 @@ public class SettingsWindow : Window
                     }
 
                     float scale = posingConfig.VerticalPreviewScale;
-                    if(ImGui.SliderFloat("Scale (shader)", ref scale, 0.5f, 1.0f, "%.3f"))
+                    if(ImBrio.FillSlider("Scale (shader)", ref scale, 0.5f, 1.0f, "%.3f"))
                     {
                         posingConfig.VerticalPreviewScale = scale;
                         _configurationService.ApplyChange();
                     }
 
                     float posX = posingConfig.VerticalPreviewPosX;
-                    if(ImGui.SliderFloat("Position X (shader)", ref posX, 0.0f, 1.0f, "%.3f"))
+                    if(ImBrio.FillSlider("Position X (shader)", ref posX, 0.0f, 1.0f, "%.3f"))
                     {
                         posingConfig.VerticalPreviewPosX = posX;
                         _configurationService.ApplyChange();
                     }
 
                     float posY = posingConfig.VerticalPreviewPosY;
-                    if(ImGui.SliderFloat("Position Y (shader)", ref posY, 0.0f, 1.0f, "%.3f"))
+                    if(ImBrio.FillSlider("Position Y (shader)", ref posY, 0.0f, 1.0f, "%.3f"))
                     {
                         posingConfig.VerticalPreviewPosY = posY;
                         _configurationService.ApplyChange();
@@ -710,7 +773,7 @@ public class SettingsWindow : Window
             ImBrio.SeparatorText("Skeleton");
 
             bool showSkeletonLines = _configurationService.Configuration.Posing.ShowSkeletonLines;
-            if(ImGui.Checkbox("Show Skeleton Lines", ref showSkeletonLines))
+            if(ImBrio.Checkbox("Show Skeleton Lines", ref showSkeletonLines))
             {
                 _configurationService.Configuration.Posing.ShowSkeletonLines = showSkeletonLines;
                 _configurationService.ApplyChange();
@@ -719,14 +782,14 @@ public class SettingsWindow : Window
             using(ImRaii.Disabled(!showSkeletonLines))
             {
                 bool skeletonLineToCircle = _configurationService.Configuration.Posing.SkeletonLineToCircle;
-                if(ImGui.Checkbox("Draw skeleton line to edge of bone circle", ref skeletonLineToCircle))
+                if(ImBrio.Checkbox("Draw skeleton line to edge of bone circle", ref skeletonLineToCircle))
                 {
                     _configurationService.Configuration.Posing.SkeletonLineToCircle = skeletonLineToCircle;
                     _configurationService.ApplyChange();
                 }
 
                 bool hideSkeletonWhenGizmoActive = _configurationService.Configuration.Posing.HideSkeletonWhenGizmoActive;
-                if(ImGui.Checkbox("Hide Skeleton when Gizmo Active", ref hideSkeletonWhenGizmoActive))
+                if(ImBrio.Checkbox("Hide Skeleton when Gizmo Active", ref hideSkeletonWhenGizmoActive))
                 {
                     _configurationService.Configuration.Posing.HideSkeletonWhenGizmoActive = hideSkeletonWhenGizmoActive;
                     _configurationService.ApplyChange();
@@ -786,7 +849,7 @@ public class SettingsWindow : Window
             ImGui.TextDisabled("Entity Colors");
 
             bool standout = _configurationService.Configuration.Posing.ModelTransformStandout;
-            if(ImGui.Checkbox("Make the entity selections standout", ref standout))
+            if(ImBrio.Checkbox("Make the entity selections standout", ref standout))
             {
                 _configurationService.Configuration.Posing.ModelTransformStandout = standout;
                 _configurationService.ApplyChange();
@@ -840,7 +903,7 @@ public class SettingsWindow : Window
             ImGui.TextDisabled("Custom Bone Colors");
 
             bool usePerCategoryLineColors = _configurationService.Configuration.Posing.UsePerCategoryLineColors;
-            if(ImGui.Checkbox("Color Bone's by Category", ref usePerCategoryLineColors))
+            if(ImBrio.Checkbox("Color Bone's by Category", ref usePerCategoryLineColors))
             {
                 _configurationService.Configuration.Posing.UsePerCategoryLineColors = usePerCategoryLineColors;
                 _configurationService.ApplyChange();
@@ -885,7 +948,7 @@ public class SettingsWindow : Window
         ImGui.TextDisabled("Offsets a given bone's selection `dot` in the overlay");
     
         bool useOverlayOffset = _configurationService.Configuration.Posing.UseOverlayOffset;
-        if(ImGui.Checkbox("Enable Overlay Offsets", ref useOverlayOffset))
+        if(ImBrio.Checkbox("Enable Overlay Offsets", ref useOverlayOffset))
         {
             _configurationService.Configuration.Posing.UseOverlayOffset = useOverlayOffset;
             _configurationService.ApplyChange();
@@ -1067,7 +1130,7 @@ public class SettingsWindow : Window
         }
 
         bool swapRotationXandY = _configurationService.Configuration.Posing.SwapRotationXandY;
-        if(ImGui.Checkbox("Swap Rotation X and Y in Transform Editors", ref swapRotationXandY))
+        if(ImBrio.Checkbox("Swap Rotation X and Y in Transform Editors", ref swapRotationXandY))
         {
             _configurationService.Configuration.Posing.SwapRotationXandY = swapRotationXandY;
             _configurationService.ApplyChange();
@@ -1077,7 +1140,7 @@ public class SettingsWindow : Window
     // The game's own GPose settings + default camera, kept together and easy to find.
     private void DrawHideToggle(string label, bool value, Action<bool> set)
     {
-        if(ImGui.Checkbox(label, ref value))
+        if(ImBrio.Checkbox(label, ref value))
         {
             set(value);
             _configurationService.ApplyChange();
@@ -1089,7 +1152,7 @@ public class SettingsWindow : Window
         var iface = _configurationService.Configuration.Interface;
 
         bool hideWorld = iface.HideOverworldInGPose;
-        if(ImGui.Checkbox("Hide people and things in GPose", ref hideWorld))
+        if(ImBrio.Checkbox("Hide people and things in GPose", ref hideWorld))
         {
             iface.HideOverworldInGPose = hideWorld;
             _configurationService.ApplyChange();
@@ -1116,7 +1179,7 @@ public class SettingsWindow : Window
         }
 
         bool idleCap = _configurationService.Configuration.Interface.IdleFrameCap;
-        if(ImGui.Checkbox("Save power when nothing moves (GPose)", ref idleCap))
+        if(ImBrio.Checkbox("Save power when nothing moves (GPose)", ref idleCap))
         {
             _configurationService.Configuration.Interface.IdleFrameCap = idleCap;
             _configurationService.ApplyChange();
@@ -1128,7 +1191,7 @@ public class SettingsWindow : Window
             ImGui.SameLine();
             int capFps = _configurationService.Configuration.Interface.IdleFrameCapFps;
             ImGui.SetNextItemWidth(110 * ImGuiHelpers.GlobalScale);
-            if(ImGui.SliderInt("###idle_cap_fps", ref capFps, 10, 60, "%d FPS while still"))
+            if(ImBrio.FillSlider("###idle_cap_fps", ref capFps, 10, 60, "%d FPS while still"))
             {
                 _configurationService.Configuration.Interface.IdleFrameCapFps = capFps;
                 _configurationService.ApplyChange();
@@ -1136,7 +1199,7 @@ public class SettingsWindow : Window
         }
 
         bool startIdle = _configurationService.Configuration.Interface.StartGPoseIdle;
-        if(ImGui.Checkbox("Start GPose in your idle stance", ref startIdle))
+        if(ImBrio.Checkbox("Start GPose in your idle stance", ref startIdle))
         {
             _configurationService.Configuration.Interface.StartGPoseIdle = startIdle;
             _configurationService.ApplyChange();
@@ -1145,7 +1208,7 @@ public class SettingsWindow : Window
             ImGui.SetTooltip("When you enter GPose, your character starts in its normal idle stance instead of carrying over\nwhatever emote or animation you were doing in the game. (Mounts and instruments are left alone.)");
 
         bool fullRes = _configurationService.Configuration.Interface.FullResolutionInGPose;
-        if(ImGui.Checkbox("Full resolution while in GPose (lines up ReShade's depth)", ref fullRes))
+        if(ImBrio.Checkbox("Full resolution while in GPose (lines up ReShade's depth)", ref fullRes))
         {
             _configurationService.Configuration.Interface.FullResolutionInGPose = fullRes;
             if(fullRes)
@@ -1157,7 +1220,7 @@ public class SettingsWindow : Window
             ImGui.SetTooltip("Sets the game's 3D Resolution Scaling to 100 and turns off its dynamic resolution while you're in GPose.\nTurn this on if ReShade's ambient occlusion, haze or depth of field doesn't line up with your character:\nthat happens when the game draws the scene smaller than your screen.\nYour own settings come back when you leave GPose. It can cost some fps.");
 
         bool hideWindows = _configurationService.Configuration.Interface.HideGameWindowsInGPose;
-        if(ImGui.Checkbox("Hide the game's windows in GPose", ref hideWindows))
+        if(ImBrio.Checkbox("Hide the game's windows in GPose", ref hideWindows))
         {
             _configurationService.Configuration.Interface.HideGameWindowsInGPose = hideWindows;
             _configurationService.ApplyChange();
@@ -1169,7 +1232,7 @@ public class SettingsWindow : Window
         {
             ImGui.Indent();
             bool keepChat = _configurationService.Configuration.Interface.KeepChatWhenHidingGameWindows;
-            if(ImGui.Checkbox("Keep the chat", ref keepChat))
+            if(ImBrio.Checkbox("Keep the chat", ref keepChat))
             {
                 _configurationService.Configuration.Interface.KeepChatWhenHidingGameWindows = keepChat;
                 _configurationService.ApplyChange();
@@ -1179,7 +1242,7 @@ public class SettingsWindow : Window
 
 
         bool saveVanilla = _configurationService.Configuration.Interface.SaveVanillaGPoseSettings;
-        if(ImGui.Checkbox("Save the game's own GPose settings with scenes", ref saveVanilla))
+        if(ImBrio.Checkbox("Save the game's own GPose settings with scenes", ref saveVanilla))
         {
             _configurationService.Configuration.Interface.SaveVanillaGPoseSettings = saveVanilla;
             _configurationService.ApplyChange();
@@ -1196,7 +1259,7 @@ public class SettingsWindow : Window
             ImGui.SetTooltip("Puts depth of field, the light colors/types and the other saved sliders back\nto how they were when you entered GPose (the game's defaults).");
 
         bool defaultIsFreeCam = _configurationService.Configuration.Interface.DefaultCameraStartsAsFreeCamera;
-        if(ImGui.Checkbox("Default camera starts as a Free Camera", ref defaultIsFreeCam))
+        if(ImBrio.Checkbox("Default camera starts as a Free Camera", ref defaultIsFreeCam))
         {
             _configurationService.Configuration.Interface.DefaultCameraStartsAsFreeCamera = defaultIsFreeCam;
             _configurationService.ApplyChange();
@@ -1236,7 +1299,7 @@ public class SettingsWindow : Window
         }
 
         bool cleanUp = _configurationService.Configuration.Interface.CleanUpAfterGPose;
-        if(ImGui.Checkbox("Clean up after GPose", ref cleanUp))
+        if(ImBrio.Checkbox("Clean up after GPose", ref cleanUp))
         {
             _configurationService.Configuration.Interface.CleanUpAfterGPose = cleanUp;
             _configurationService.ApplyChange();
@@ -1247,7 +1310,7 @@ public class SettingsWindow : Window
             _ = global::Brio.Game.Core.CleanupService.Instance?.RunAsync(full: global::Brio.MCDF.Game.Services.MCDFService.Instance?.IsApplyingMCDF != true);
 
         bool inFront = _configurationService.Configuration.Interface.SpawnInFrontOfCamera;
-        if(ImGui.Checkbox("Spawn in front of the camera", ref inFront))
+        if(ImBrio.Checkbox("Spawn in front of the camera", ref inFront))
         {
             _configurationService.Configuration.Interface.SpawnInFrontOfCamera = inFront;
             _configurationService.ApplyChange();
@@ -1255,7 +1318,7 @@ public class SettingsWindow : Window
         ImBrio.AttachToolTip("New actors, clones and Nearby Player copies appear about 3 m in front of the camera,\non the floor and facing it. Off: they appear where the person they're copied from is standing.");
 
         bool nearbyMcdf = _configurationService.Configuration.Interface.SaveNearbyPlayerMcdfs;
-        if(ImGui.Checkbox("Save an MCDF of Nearby Player copies", ref nearbyMcdf))
+        if(ImBrio.Checkbox("Save an MCDF of Nearby Player copies", ref nearbyMcdf))
         {
             _configurationService.Configuration.Interface.SaveNearbyPlayerMcdfs = nearbyMcdf;
             _configurationService.ApplyChange();
@@ -1276,7 +1339,7 @@ public class SettingsWindow : Window
         }
 
         bool hoverNames = _configurationService.Configuration.Interface.HoverNames;
-        if(ImGui.Checkbox("Show names when I hover people (GPose)", ref hoverNames))
+        if(ImBrio.Checkbox("Show names when I hover people (GPose)", ref hoverNames))
         {
             _configurationService.Configuration.Interface.HoverNames = hoverNames;
             _configurationService.ApplyChange();
@@ -1284,7 +1347,7 @@ public class SettingsWindow : Window
         ImBrio.AttachToolTip("In GPose, point at another player and their name (and world) shows next to your mouse.\nHandy in a crowd before spawning a copy of someone. Only shows names: it doesn't catch clicks.\nAlso in the Nearby Player list, and /brio names turns it on and off.");
 
         bool scrollSpeed = _configurationService.Configuration.Interface.ScrollChangesCameraSpeed;
-        if(ImGui.Checkbox("Mouse wheel changes free camera speed", ref scrollSpeed))
+        if(ImBrio.Checkbox("Mouse wheel changes free camera speed", ref scrollSpeed))
         {
             _configurationService.Configuration.Interface.ScrollChangesCameraSpeed = scrollSpeed;
             _configurationService.ApplyChange();
@@ -1292,7 +1355,7 @@ public class SettingsWindow : Window
         ImBrio.AttachToolTip("While you're using a free camera, scroll up to move faster and down to move slower.\nScrolling over a window still scrolls the window.");
 
         bool steady = _configurationService.Configuration.Interface.SteadyCameraSpeed;
-        if(ImGui.Checkbox("Steady camera speed at any FPS", ref steady))
+        if(ImBrio.Checkbox("Steady camera speed at any FPS", ref steady))
         {
             _configurationService.Configuration.Interface.SteadyCameraSpeed = steady;
             _configurationService.ApplyChange();
@@ -1304,7 +1367,7 @@ public class SettingsWindow : Window
             float step = _configurationService.Configuration.Interface.ScrollCameraSpeedStep;
             const string stepLabel = "Speed change per scroll";
             ImGui.SetNextItemWidth(-ImGui.CalcTextSize(stepLabel).X - 15);
-            if(ImGui.SliderFloat(stepLabel, ref step, 1f, 50f, "%.0f%%"))
+            if(ImBrio.FillSlider(stepLabel, ref step, 1f, 50f, "%.0f%%"))
             {
                 _configurationService.Configuration.Interface.ScrollCameraSpeedStep = step;
                 _configurationService.ApplyChange();
@@ -1348,6 +1411,15 @@ public class SettingsWindow : Window
             ImGui.SetClipboardText(log);
         }
 
+        ImBrio.SeparatorText("Speed");
+
+        double total = Core.SpeedMeter.TotalMs;
+        float fps = ImGui.GetIO().Framerate;
+        ImGui.TextUnformatted($"BillyBrio's own work: {total:0.00} ms per frame ({total * fps / 10.0:0.0}% of the frame)");
+        for(int i = 0; i < Core.SpeedMeter.Names.Length; i++)
+            ImGui.TextDisabled($"{Core.SpeedMeter.Names[i]}: {Core.SpeedMeter.Ms((Core.SpeedMeter.Part)i):0.000} ms");
+        ImGui.TextWrapped("This is processor time. Blur, BillyBloom and particles use the graphics card instead.");
+
         ImBrio.SeparatorText("Advanced");
 
         if(ImGui.CollapsingHeader("Scene Manager"))
@@ -1362,7 +1434,7 @@ public class SettingsWindow : Window
 
         if(ImGui.CollapsingHeader("Settings", ImGuiTreeNodeFlags.DefaultOpen))
         {
-            ImGui.Checkbox("Enable [ Reset Settings to Default ] Button", ref resetSettings);
+            ImBrio.Checkbox("Enable [ Reset Settings to Default ] Button", ref resetSettings);
 
             using(ImRaii.Disabled(!resetSettings))
             {
@@ -1380,28 +1452,28 @@ public class SettingsWindow : Window
         if(ImGui.CollapsingHeader("Environment"))
         {
             var resetTimeOnGPoseExit = _configurationService.Configuration.Environment.ResetTimeOnGPoseExit;
-            if(ImGui.Checkbox("Reset Time on GPose Exit", ref resetTimeOnGPoseExit))
+            if(ImBrio.Checkbox("Reset Time on GPose Exit", ref resetTimeOnGPoseExit))
             {
                 _configurationService.Configuration.Environment.ResetTimeOnGPoseExit = resetTimeOnGPoseExit;
                 _configurationService.ApplyChange();
             }
 
             var resetWeatherOnGPoseExit = _configurationService.Configuration.Environment.ResetWeatherOnGPoseExit;
-            if(ImGui.Checkbox("Reset Weather on GPose Exit", ref resetWeatherOnGPoseExit))
+            if(ImBrio.Checkbox("Reset Weather on GPose Exit", ref resetWeatherOnGPoseExit))
             {
                 _configurationService.Configuration.Environment.ResetWeatherOnGPoseExit = resetWeatherOnGPoseExit;
                 _configurationService.ApplyChange();
             }
 
             var resetWaterOnGPoseExit = _configurationService.Configuration.Environment.ResetWaterOnGPoseExit;
-            if(ImGui.Checkbox("Reset Water on GPose Exit", ref resetWaterOnGPoseExit))
+            if(ImBrio.Checkbox("Reset Water on GPose Exit", ref resetWaterOnGPoseExit))
             {
                 _configurationService.Configuration.Environment.ResetWaterOnGPoseExit = resetWaterOnGPoseExit;
                 _configurationService.ApplyChange();
             }
 
             var resetAdvancedOnGPoseExit = _configurationService.Configuration.Environment.ResetAdvancedOnGPoseExit;
-            if(ImGui.Checkbox("Reset Advanced Environment on GPose Exit", ref resetAdvancedOnGPoseExit))
+            if(ImBrio.Checkbox("Reset Advanced Environment on GPose Exit", ref resetAdvancedOnGPoseExit))
             {
                 _configurationService.Configuration.Environment.ResetAdvancedOnGPoseExit = resetAdvancedOnGPoseExit;
                 _configurationService.ApplyChange();
@@ -1424,28 +1496,28 @@ public class SettingsWindow : Window
         ImBrio.SeparatorText("Options");
 
         bool enableKeybinds = _configurationService.Configuration.InputManager.Enable;
-        if(ImGui.Checkbox("Enable keyboard shortcuts", ref enableKeybinds))
+        if(ImBrio.Checkbox("Enable keyboard shortcuts", ref enableKeybinds))
         {
             _configurationService.Configuration.InputManager.Enable = enableKeybinds;
             _configurationService.ApplyChange();
         }
 
         bool enableKeyHandlingOnKeyMod = _configurationService.Configuration.InputManager.EnableKeyHandlingOnKeyMod;
-        if(ImGui.Checkbox("Consume [SPACE], [Shift], [Ctrl] & [Alt] when moving a FreeCam", ref enableKeyHandlingOnKeyMod))
+        if(ImBrio.Checkbox("Consume [SPACE], [Shift], [Ctrl] & [Alt] when moving a FreeCam", ref enableKeyHandlingOnKeyMod))
         {
             _configurationService.Configuration.InputManager.EnableKeyHandlingOnKeyMod = enableKeyHandlingOnKeyMod;
             _configurationService.ApplyChange();
         }
 
         bool handlingAllOnKeys = _configurationService.Configuration.InputManager.EnableConsumeAllInput;
-        if(ImGui.Checkbox("Consume all game input when in G-Pose", ref handlingAllOnKeys))
+        if(ImBrio.Checkbox("Consume all game input when in G-Pose", ref handlingAllOnKeys))
         {
             _configurationService.Configuration.InputManager.EnableConsumeAllInput = handlingAllOnKeys;
             _configurationService.ApplyChange();
         }
 
         bool showPrompts = _configurationService.Configuration.InputManager.ShowPromptsInGPose;
-        if(ImGui.Checkbox("Show prompts in GPose", ref showPrompts))
+        if(ImBrio.Checkbox("Show prompts in GPose", ref showPrompts))
         {
             _configurationService.Configuration.InputManager.ShowPromptsInGPose = showPrompts;
             _configurationService.ApplyChange();
@@ -1513,7 +1585,7 @@ public class SettingsWindow : Window
         if(ImGui.CollapsingHeader("Advanced"))
         {
             bool flipKeybindsPastNinety = _configurationService.Configuration.InputManager.FlipKeyBindsPastNinety;
-            if(ImGui.Checkbox("Flip Free Camera Keybinds Past -90/90 Degrees", ref flipKeybindsPastNinety))
+            if(ImBrio.Checkbox("Flip Free Camera Keybinds Past -90/90 Degrees", ref flipKeybindsPastNinety))
             {
                 _configurationService.Configuration.InputManager.FlipKeyBindsPastNinety = flipKeybindsPastNinety;
                 _configurationService.ApplyChange();

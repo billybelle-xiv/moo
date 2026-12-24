@@ -328,7 +328,7 @@ public class CustomizeEditor()
 
                 ImGui.SameLine();
 
-                if(ImGui.Checkbox("###hair_highlight_enabled", ref highlightEnabled))
+                if(ImBrio.Checkbox("###hair_highlight_enabled", ref highlightEnabled))
                 {
                     customize.HighlightsEnabled = highlightEnabled;
                     madeChange |= true;
@@ -373,7 +373,7 @@ public class CustomizeEditor()
         ImGui.SameLine();
 
         var smallIris = customize.EyeShape >= 128;
-        if(ImGui.Checkbox("###small_iris", ref smallIris))
+        if(ImBrio.Checkbox("###small_iris", ref smallIris))
         {
             customize.HasSmallIris = smallIris;
             madeChange |= true;
@@ -410,7 +410,7 @@ public class CustomizeEditor()
             ImGui.SameLine();
 
             bool lipColorEnabled = customize.LipColorEnabled;
-            if(ImGui.Checkbox("###lip_color_enabled", ref lipColorEnabled))
+            if(ImBrio.Checkbox("###lip_color_enabled", ref lipColorEnabled))
             {
                 customize.LipColorEnabled = lipColorEnabled;
                 madeChange |= true;
@@ -477,7 +477,7 @@ public class CustomizeEditor()
 
                 ImGui.SameLine();
 
-                if(ImGui.Checkbox("###face_paint_flipped", ref facepaintFlipped))
+                if(ImBrio.Checkbox("###face_paint_flipped", ref facepaintFlipped))
                 {
                     customize.FacepaintFlipped = facepaintFlipped;
                     madeChange |= true;
@@ -603,7 +603,7 @@ public class CustomizeEditor()
 
         int value = customize.Data[(int)customizeIndex];
         ImGui.SetNextItemWidth(MaxItemWidth);
-        if(ImGui.SliderInt($"###{title}", ref value, 0, 100))
+        if(ImBrio.FillSlider($"###{title}", ref value, 0, 100))
         {
             customize.Data[(int)customizeIndex] = (byte)value;
             didChange |= true;

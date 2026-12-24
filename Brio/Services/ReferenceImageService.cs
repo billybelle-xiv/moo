@@ -169,7 +169,7 @@ public class ReferenceImageService : MediatorSubscriberBase
 
         ImGui.SetNextItemWidth(90 * ImGuiHelpers.GlobalScale);
         float opacityPercent = entity.Opacity * 100f;
-        if(ImGui.SliderFloat($"###opacity_{entity.Id}", ref opacityPercent, 10f, 100f, "%.0f%%"))
+        if(ImBrio.FillSlider($"###opacity_{entity.Id}", ref opacityPercent, 10f, 100f, "%.0f%%"))
             entity.Opacity = opacityPercent / 100f;
         ImBrio.AttachToolTip("Opacity");
 
@@ -177,7 +177,7 @@ public class ReferenceImageService : MediatorSubscriberBase
 
         ImGui.SetNextItemWidth(90 * ImGuiHelpers.GlobalScale);
         float zoom = entity.Zoom;
-        if(ImGui.SliderFloat($"###zoom_{entity.Id}", ref zoom, 0.1f, 3.0f, "%.1fx"))
+        if(ImBrio.FillSlider($"###zoom_{entity.Id}", ref zoom, 0.1f, 3.0f, "%.1fx"))
             entity.Zoom = zoom;
         ImBrio.AttachToolTip("Zoom (Scroll Wheel)");
 
@@ -185,7 +185,7 @@ public class ReferenceImageService : MediatorSubscriberBase
 
         ImGui.SetNextItemWidth(90 * ImGuiHelpers.GlobalScale);
         float rotationDegrees = entity.Rotation * (180f / MathF.PI);
-        if(ImGui.SliderFloat($"###rotation_{entity.Id}", ref rotationDegrees, 0f, 360f, "%.0f°"))
+        if(ImBrio.FillSlider($"###rotation_{entity.Id}", ref rotationDegrees, 0f, 360f, "%.0f°"))
             entity.Rotation = rotationDegrees * (MathF.PI / 180f);
         ImBrio.AttachToolTip("Rotation");
 

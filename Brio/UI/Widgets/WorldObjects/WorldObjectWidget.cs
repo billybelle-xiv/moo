@@ -220,7 +220,7 @@ public class WorldObjectWidget(WorldObjectTransformCapability worldcap) : Widget
             }
 
             ImGui.SetNextItemWidth(-1);
-            if(ImGui.SliderFloat("###vfx_speed", ref speed, 0f, 4f))
+            if(ImBrio.FillSlider("###vfx_speed", ref speed, 0f, 4f))
             {
                 staticVfx.SetSpeed(speed);
             }
@@ -637,7 +637,7 @@ public class WorldObjectWidget(WorldObjectTransformCapability worldcap) : Widget
         }
 
         var useCustomColor = furniture.IsCustomColor;
-        if(ImGui.Checkbox("Use Custom Color###furniture_use_custom_color", ref useCustomColor))
+        if(ImBrio.Checkbox("Use Custom Color###furniture_use_custom_color", ref useCustomColor))
         {
             if(useCustomColor)
             {
@@ -665,7 +665,7 @@ public class WorldObjectWidget(WorldObjectTransformCapability worldcap) : Widget
 
         ImBrio.CenterNextElementWithPadding(5);
         var transparency = 1f - furniture.Transparency;
-        if(ImGui.SliderFloat("###furniture_transparency", ref transparency, 1f, 0f, "%.2f"))
+        if(ImBrio.FillSlider("###furniture_transparency", ref transparency, 1f, 0f, "%.2f"))
         {
             furniture.SetTransparency(1f - transparency);
         }

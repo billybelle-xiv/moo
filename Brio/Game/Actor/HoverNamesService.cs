@@ -175,8 +175,6 @@ public unsafe class HoverNamesService : IDisposable
                 continue;
             if(local is not null && player.Address == local.Address)
                 continue;
-            if(string.IsNullOrWhiteSpace(player.Name.TextValue))
-                continue;
             if(!TryBody(player, out var feet, out var head))
                 continue;
 
@@ -188,7 +186,8 @@ public unsafe class HoverNamesService : IDisposable
                 continue;
 
             // Several people under the mouse: the biggest on screen is the closest.
-            if(tall > bestSize)
+            // (Reading a name is slow, so only for someone who's actually under the mouse.)
+            if(tall > bestSize && !string.IsNullOrWhiteSpace(player.Name.TextValue))
             {
                 bestSize = tall;
                 best = player;

@@ -288,6 +288,9 @@ public class UIManager : IDisposable
 
     private void DrawUI()
     {
+        global::Brio.Core.SpeedMeter.EndFrame();
+        using var speed = global::Brio.Core.SpeedMeter.Measure(global::Brio.Core.SpeedMeter.Part.Windows);
+
         try
         {
             BrioStyle.PushStyle();

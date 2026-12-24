@@ -58,7 +58,8 @@ public class SkeletonPosingCapability : ActorCharacterCapability
 
     public void ExecuteTransitiveActions(Bone bone, BonePoseInfo poseInfo)
     {
-        _transitiveActions.ForEach(a => a(bone, poseInfo));
+        for(int i = 0; i < _transitiveActions.Count; i++)
+            _transitiveActions[i](bone, poseInfo);
     }
 
     public void ImportSkeletonPose(PoseData poseFile, PoseImporterOptions options, bool expressionPhase = false)
@@ -154,34 +155,29 @@ public class SkeletonPosingCapability : ActorCharacterCapability
         return PoseInfo.GetPoseInfo(bone);
     }
 
-    public unsafe BonePoseInfo GetBonePose(Bone bone)
+    public BonePoseInfo GetBonePose(Bone bone) => GetBonePose(bone, GetSlot(bone.Skeleton));
+
+    public BonePoseInfo GetBonePose(Bone bone, PoseInfoSlot slot)
     {
-        if(CharacterSkeleton != null && CharacterSkeleton == bone.Skeleton)
-        {
-            return PoseInfo.GetPoseInfo(bone, PoseInfoSlot.Character);
-        }
+        if(bone.CachedPoseInfo is { } known && bone.PoseInfoSlot == slot && ReferenceEquals(bone.PoseInfoOwner, PoseInfo))
+            return known;
 
-        if(MainHandSkeleton != null && MainHandSkeleton == bone.Skeleton)
-        {
-            return PoseInfo.GetPoseInfo(bone, PoseInfoSlot.MainHand);
-        }
+        var pose = PoseInfo.GetPoseInfo(bone, slot);
+        bone.PoseInfoOwner = PoseInfo;
+        bone.PoseInfoSlot = slot;
+        bone.CachedPoseInfo = pose;
+        return pose;
+    }
 
-        if(OffHandSkeleton != null && OffHandSkeleton == bone.Skeleton)
-        {
-            return PoseInfo.GetPoseInfo(bone, PoseInfoSlot.OffHand);
-        }
-
-        if(PropSkeleton != null && PropSkeleton == bone.Skeleton)
-        {
-            return PoseInfo.GetPoseInfo(bone, PoseInfoSlot.Prop);
-        }
-
-        if(OrnamentSkeleton != null && OrnamentSkeleton == bone.Skeleton)
-        {
-            return PoseInfo.GetPoseInfo(bone, PoseInfoSlot.Ornament);
-        }
-
-        return PoseInfo.GetPoseInfo(bone, PoseInfoSlot.Unknown);
+    /// <summary>Which of this actor's skeletons this is.</summary>
+    public PoseInfoSlot GetSlot(Skeleton skeleton)
+    {
+        if(ReferenceEquals(skeleton, CharacterSkeleton)) return PoseInfoSlot.Character;
+        if(ReferenceEquals(skeleton, MainHandSkeleton)) return PoseInfoSlot.MainHand;
+        if(ReferenceEquals(skeleton, OffHandSkeleton)) return PoseInfoSlot.OffHand;
+        if(ReferenceEquals(skeleton, PropSkeleton)) return PoseInfoSlot.Prop;
+        if(ReferenceEquals(skeleton, OrnamentSkeleton)) return PoseInfoSlot.Ornament;
+        return PoseInfoSlot.Unknown;
     }
 
     public Bone? GetBone(BonePoseInfoId? id)

@@ -126,11 +126,11 @@ public class LightEditor
         {
             case LightType.SpotLight:
                 ImBrio.CenterNextElementWithPadding(15);
-                ImGui.SliderFloat("###lightAngle"u8, ref light->SpotLightAngleDegrees, 0.0f, 180.0f, "%0.0f Degrees"u8);
+                ImBrio.FillSlider("###lightAngle"u8, ref light->SpotLightAngleDegrees, 0.0f, 180.0f, "%0.0f Degrees"u8);
                 ImBrio.AttachToolTip("Spot Light Angle");
 
                 ImBrio.CenterNextElementWithPadding(15);
-                ImGui.SliderFloat("###lightSmothing"u8, ref light->AngularFalloffDegrees, 0.0f, 180.0f, "%0.0f Degrees"u8);
+                ImBrio.FillSlider("###lightSmothing"u8, ref light->AngularFalloffDegrees, 0.0f, 180.0f, "%0.0f Degrees"u8);
                 ImBrio.AttachToolTip("Spot Light Smoothing");
                 break;
 
@@ -153,7 +153,7 @@ public class LightEditor
                 }
 
                 ImBrio.CenterNextElementWithPadding(15);
-                ImGui.SliderFloat("###lightAngleSlider"u8, ref light->AngularFalloffDegrees, 0.0f, 180.0f, "%0.0f Degrees"u8);
+                ImBrio.FillSlider("###lightAngleSlider"u8, ref light->AngularFalloffDegrees, 0.0f, 180.0f, "%0.0f Degrees"u8);
                 ImBrio.AttachToolTip("Flat Light Falloff");
                 break;
         }
@@ -192,7 +192,7 @@ public class LightEditor
         }
         ImBrio.AttachToolTip("Intensity");
 
-        if(ImGui.Checkbox("Negative fill (takes light away)###light_negative", ref negative))
+        if(ImBrio.Checkbox("Negative fill (takes light away)###light_negative", ref negative))
             light->Intensity = negative ? -MathF.Abs(light->Intensity) : MathF.Abs(light->Intensity);
         ImBrio.AttachToolTip("A film trick: instead of adding light, this light darkens what it reaches,\nlike a black flag next to the face for more shape and contrast.\nExperimental: if the game ignores negative light, nothing changes.");
 
@@ -202,7 +202,7 @@ public class LightEditor
         ImBrio.SeparatorText("Shadows & Reflections");
 
         var flag = light->LightFlags.HasFlag(LightFlags.Reflection);
-        if(ImGui.Checkbox("Enable Material Reflections"u8, ref flag))
+        if(ImBrio.Checkbox("Enable Material Reflections"u8, ref flag))
         {
             light->LightFlags ^= LightFlags.Reflection;
         }
@@ -302,9 +302,9 @@ public class LightEditor
             if(fx.Effect != 0)
             {
                 ImGui.SetNextItemWidth(-1);
-                ImGui.SliderFloat("###light_fx_speed", ref fx.Speed, 0.1f, 4f, "Speed %.2f", ImGuiSliderFlags.Logarithmic);
+                ImBrio.FillSlider("###light_fx_speed", ref fx.Speed, 0.1f, 4f, "Speed %.2f", ImGuiSliderFlags.Logarithmic);
                 ImGui.SetNextItemWidth(-1);
-                ImGui.SliderFloat("###light_fx_amount", ref fx.Amount, 0f, 2f, "Amount %.2f");
+                ImBrio.FillSlider("###light_fx_amount", ref fx.Amount, 0f, 2f, "Amount %.2f");
                 if(LightFx.UsesSecondColor(fx.Effect))
                 {
                     var c2 = Vector3.SquareRoot(fx.Color2 / 6);
@@ -347,12 +347,12 @@ public class LightEditor
             using(ImRaii.Disabled(fx.Target is null && fx.TargetName is null))
             {
                 bool follow = fx.Follow;
-                if(ImGui.Checkbox("Follow###light_follow_on", ref follow))
+                if(ImBrio.Checkbox("Follow###light_follow_on", ref follow))
                     fxService.SetFollow(gameLight, follow, fx.Target, fx.Bone);
                 ImBrio.AttachToolTip("The light keeps its place next to that part of the actor and turns with them.\nMove the light by hand any time: it keeps following from its new spot.");
                 ImGui.SameLine();
                 bool aim = fx.Aim;
-                if(ImGui.Checkbox("Aim at it###light_aim_on", ref aim))
+                if(ImBrio.Checkbox("Aim at it###light_aim_on", ref aim))
                     fx.Aim = aim;
                 ImBrio.AttachToolTip("The light keeps pointing at that part of the actor (best with a spot light),\nhowever you move the light or the actor.");
             }
@@ -369,12 +369,12 @@ public class LightEditor
         bool changed = false;
 
         ImGui.SetNextItemWidth(-1);
-        if(ImGui.SliderFloat("###light_kelvin", ref fx.Kelvin, 1500f, 12000f, $"%.0fK  ({LightCol.KelvinName(fx.Kelvin)})"))
+        if(ImBrio.FillSlider("###light_kelvin", ref fx.Kelvin, 1500f, 12000f, $"%.0fK  ({LightCol.KelvinName(fx.Kelvin)})"))
             changed = true;
         ImBrio.AttachToolTip("Color temperature, like on a real light: 1900K candle, 2700K home lamp, 3200K tungsten,\n4300K golden hour, 5600K daylight, 6500K overcast, 8000K+ shade and blue hour.");
 
         ImGui.SetNextItemWidth(-1);
-        if(ImGui.SliderFloat("###light_tint", ref fx.Tint, -1f, 1f, fx.Tint < -0.01f ? "Tint %.2f (green)" : fx.Tint > 0.01f ? "Tint %.2f (magenta)" : "Tint 0 (neutral)"))
+        if(ImBrio.FillSlider("###light_tint", ref fx.Tint, -1f, 1f, fx.Tint < -0.01f ? "Tint %.2f (green)" : fx.Tint > 0.01f ? "Tint %.2f (magenta)" : "Tint 0 (neutral)"))
             changed = true;
         ImBrio.AttachToolTip("Green to magenta, like Plus Green / Minus Green correction gels.");
 
@@ -416,7 +416,7 @@ public class LightEditor
         if(fx.Gel >= 0)
         {
             ImGui.SetNextItemWidth(-1);
-            if(ImGui.SliderFloat("###light_gel_strength", ref fx.GelStrength, 0.1f, 1f, $"{gels[fx.Gel].Name}: strength %.2f"))
+            if(ImBrio.FillSlider("###light_gel_strength", ref fx.GelStrength, 0.1f, 1f, $"{gels[fx.Gel].Name}: strength %.2f"))
                 changed = true;
             ImBrio.AttachToolTip("1/4, 1/2 or full strength, like stacking real gels.");
         }

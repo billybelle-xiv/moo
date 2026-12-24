@@ -356,7 +356,7 @@ public class TimelineSequencerEditor(TimelineService timelineService, Configurat
     private static bool DrawTransformComponentToggle(List<TrackKeyframe> selected, TrackKeyframe representative, string label, TransformComponents flag)
     {
         var enabled = representative.Components.HasFlag(flag);
-        if(ImGui.Checkbox($"{label}##tcomp_{label}", ref enabled))
+        if(ImBrio.Checkbox($"{label}##tcomp_{label}", ref enabled))
         {
             foreach(var kf in selected)
                 kf.Components = enabled ? kf.Components | flag : kf.Components & ~flag;
@@ -367,7 +367,7 @@ public class TimelineSequencerEditor(TimelineService timelineService, Configurat
     private static bool DrawLightComponentToggle(List<TrackKeyframe> selected, TrackKeyframe representative, string label, LightComponents flag)
     {
         var enabled = representative.LightComponents.HasFlag(flag);
-        if(ImGui.Checkbox($"{label}##lcomp_{label}", ref enabled))
+        if(ImBrio.Checkbox($"{label}##lcomp_{label}", ref enabled))
         {
             foreach(var kf in selected)
                 kf.LightComponents = enabled ? kf.LightComponents | flag : kf.LightComponents & ~flag;
@@ -378,7 +378,7 @@ public class TimelineSequencerEditor(TimelineService timelineService, Configurat
     private static bool DrawWorldObjectComponentToggle(List<TrackKeyframe> selected, TrackKeyframe representative, string label, WorldObjectComponents flag)
     {
         var enabled = representative.WorldObjectComponents.HasFlag(flag);
-        if(ImGui.Checkbox($"{label}##wcomp_{label}", ref enabled))
+        if(ImBrio.Checkbox($"{label}##wcomp_{label}", ref enabled))
         {
             foreach(var kf in selected)
                 kf.WorldObjectComponents = enabled ? kf.WorldObjectComponents | flag : kf.WorldObjectComponents & ~flag;
@@ -389,7 +389,7 @@ public class TimelineSequencerEditor(TimelineService timelineService, Configurat
     private static bool DrawCameraComponentToggle(List<TrackKeyframe> selected, TrackKeyframe representative, string label, CameraComponents flag)
     {
         var enabled = representative.CameraComponents.HasFlag(flag);
-        if(ImGui.Checkbox($"{label}##ccomp_{label}", ref enabled))
+        if(ImBrio.Checkbox($"{label}##ccomp_{label}", ref enabled))
         {
             foreach(var kf in selected)
                 kf.CameraComponents = enabled ? kf.CameraComponents | flag : kf.CameraComponents & ~flag;

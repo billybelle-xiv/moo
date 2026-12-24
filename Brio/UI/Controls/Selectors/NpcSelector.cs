@@ -61,25 +61,25 @@ public class NpcSelector(string id) : Selector<NpcSelectorEntry>(id)
 
     protected override void DrawOptions()
     {
-        if(ImGui.Checkbox("Battle NPCs", ref showBNpcs))
+        if(ImBrio.Checkbox("Battle NPCs", ref showBNpcs))
             UpdateList();
 
         ImGui.SameLine();
 
-        if(ImGui.Checkbox("Event NPCs", ref showENpcs))
+        if(ImBrio.Checkbox("Event NPCs", ref showENpcs))
             UpdateList();
 
         ImGui.SameLine();
 
-        if(ImGui.Checkbox("Mounts", ref showMounts))
+        if(ImBrio.Checkbox("Mounts", ref showMounts))
             UpdateList();
 
-        if(ImGui.Checkbox("Companions", ref showCompanions))
+        if(ImBrio.Checkbox("Companions", ref showCompanions))
             UpdateList();
 
         ImGui.SameLine();
 
-        if(ImGui.Checkbox("Ornaments", ref showOrnaments))
+        if(ImBrio.Checkbox("Ornaments", ref showOrnaments))
             UpdateList();
     }
 

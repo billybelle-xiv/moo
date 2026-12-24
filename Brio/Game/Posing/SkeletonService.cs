@@ -77,31 +77,43 @@ public unsafe class SkeletonService : IDisposable
 
     public Skeleton? GetSkeleton(BrioCharacterBase* charaBase)
     {
-        return _skeletons.FirstOrDefault(x => x!.CharacterBase == charaBase, null);
+        if(charaBase == null)
+            return null;
+        foreach(var skeleton in _skeletons)
+            if(skeleton.CharacterBase == charaBase)
+                return skeleton;
+        return null;
     }
 
     public Skeleton? GetSkeleton(GameSkeleton* skeleton)
     {
-        return _skeletons.FirstOrDefault(x => x!.GameSkeleton == skeleton, null);
+        if(skeleton == null)
+            return null;
+        foreach(var known in _skeletons)
+            if(known.GameSkeleton == skeleton)
+                return known;
+        return null;
     }
 
     private void ApplyBrioTransforms(Skeleton skeleton, SkeletonPosingCapability posingCapability)
     {
+        var slot = posingCapability.GetSlot(skeleton);
         for(int partialIdx = 0; partialIdx < skeleton.Partials.Count; ++partialIdx)
         {
             var partial = skeleton.Partials[partialIdx];
             var pose = partial.GetBestPose();
             if(pose != null)
             {
-                var boneLength = pose->Skeleton->Bones.Length;
+                var bones = partial.BoneArray;
+                var boneLength = Math.Min(pose->Skeleton->Bones.Length, bones.Length);
                 for(int boneIdx = 0; boneIdx < boneLength; ++boneIdx)
                 {
-                    var bone = partial.GetBone(boneIdx);
+                    var bone = bones[boneIdx];
 
                     if(bone == null)
                         continue;
 
-                    var bonePoseInfo = posingCapability.GetBonePose(bone);
+                    var bonePoseInfo = posingCapability.GetBonePose(bone, slot);
 
                     // Apply existing stacks
                     var snapshotCount = bonePoseInfo.Stacks.Count;
@@ -139,24 +151,15 @@ public unsafe class SkeletonService : IDisposable
             if(pose == null)
                 continue;
 
-            var boneLength = pose->Skeleton->Bones.Length;
-            for(int boneIdx = 0; boneIdx < boneLength; ++boneIdx)
+            foreach(var bone in partial.ConnectedRoots)
             {
-                var bone = partial.GetBone(boneIdx);
-
-                if(bone == null)
-                    continue;
-
-                if((bone.IsPartialRoot && !bone.IsSkeletonRoot))
+                var modelSpace = pose->AccessBoneModelSpace(bone.Index, PropagateOrNot.Propagate);
+                if(bone.Parent is not null)
                 {
-                    var modelSpace = pose->AccessBoneModelSpace(boneIdx, PropagateOrNot.Propagate);
-                    if(bone.Parent is not null)
-                    {
-                        var parent = bone.Parent.LastTransform;
-                        modelSpace->Translation = *(hkVector4f*)(&parent.Position);
-                        modelSpace->Rotation = *(hkQuaternionf*)(&parent.Rotation);
-                        modelSpace->Scale = *(hkVector4f*)(&parent.Scale);
-                    }
+                    var parent = bone.Parent.LastTransform;
+                    modelSpace->Translation = *(hkVector4f*)(&parent.Position);
+                    modelSpace->Rotation = *(hkQuaternionf*)(&parent.Rotation);
+                    modelSpace->Scale = *(hkVector4f*)(&parent.Scale);
                 }
             }
         }
@@ -218,6 +221,8 @@ public unsafe class SkeletonService : IDisposable
         if(!_gPoseService.IsGPosing)
             return;
 
+        using var speed = SpeedMeter.Measure(SpeedMeter.Part.Posing);
+
         try { LateFrame?.Invoke(); }
         catch(Exception ex) { Brio.Log.Debug(ex, "[BillyBrio] Late-frame step failed."); }
 
@@ -247,9 +252,18 @@ public unsafe class SkeletonService : IDisposable
 
         foreach(var skeleton in _skeletonsToUpdate)
         {
-            ApplyBrioTransforms(skeleton, _skeletonToPosingCapability[skeleton]);
+            var posing = _skeletonToPosingCapability[skeleton];
+            ApplyBrioTransforms(skeleton, posing);
             skeleton.UpdateCachedTransforms();
             ReparentPartials(skeleton);
+
+            // Most characters use neither Face camera nor the expression sliders: one read of the pose is all they need.
+            if(!FaceCameraAim.HasWork(skeleton) && !ExpressionSliders.HasWork(posing))
+            {
+                skeleton.UpdateCachedTransforms();
+                continue;
+            }
+
             // BillyBrio: "raw" = the pose with only your bone edits. Saving the pose and the
             // clean-up after every gizmo edit read it back in as edits, so the expression sliders,
             // the mixer and Face camera must not be in it (they'd get added again on top, more
@@ -258,7 +272,7 @@ public unsafe class SkeletonService : IDisposable
             FaceCameraAim.ApplyBody(skeleton);   // "Face this camera": waist, chest, head
             skeleton.UpdateCachedTransforms(CacheTypes.LastTransform);
             ReparentPartials(skeleton);          // the face follows the turned head
-            ExpressionSliders.Apply(skeleton, _skeletonToPosingCapability[skeleton]); // Ktisis-style expression sliders
+            ExpressionSliders.Apply(skeleton, posing); // Ktisis-style expression sliders
             FaceCameraAim.ApplyEyes(skeleton);   // "Face this camera": eyes (face skeleton)
             skeleton.UpdateCachedTransforms(CacheTypes.LastTransform);
         }
@@ -273,6 +287,8 @@ public unsafe class SkeletonService : IDisposable
     {
         if(!_gPoseService.IsGPosing)
             return;
+
+        using var speed = SpeedMeter.Measure(SpeedMeter.Part.Posing);
 
         foreach(var skeleton in _skeletonsToUpdate)
         {

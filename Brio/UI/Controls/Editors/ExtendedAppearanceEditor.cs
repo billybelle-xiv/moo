@@ -47,7 +47,7 @@ public class ExtendedAppearanceEditor
         float transparency = appearance.ExtendedAppearance.Transparency;
 
         ImGui.SetNextItemWidth(MaxItemWidth);
-        if(ImGui.SliderFloat("###transparency", ref transparency, 0.0f, 1.0f, "%.2f"))
+        if(ImBrio.FillSlider("###transparency", ref transparency, 0.0f, 1.0f, "%.2f"))
         {
             appearance.ExtendedAppearance.Transparency = transparency;
             didChange = true;
@@ -66,7 +66,7 @@ public class ExtendedAppearanceEditor
         float wetness = appearance.ExtendedAppearance.Wetness;
 
         ImGui.SetNextItemWidth(MaxItemWidth);
-        if(ImGui.SliderFloat("###wetness", ref wetness, 0.0f, 1.0f, "%.2f"))
+        if(ImBrio.FillSlider("###wetness", ref wetness, 0.0f, 1.0f, "%.2f"))
         {
             appearance.ExtendedAppearance.Wetness = wetness;
             didChange = true;
@@ -77,7 +77,7 @@ public class ExtendedAppearanceEditor
 
         wetness = appearance.ExtendedAppearance.WetnessDepth;
         ImGui.SetNextItemWidth(MaxItemWidth);
-        if(ImGui.SliderFloat("###wetnessdepth", ref wetness, 0.0f, 3.0f, "%.2f"))
+        if(ImBrio.FillSlider("###wetnessdepth", ref wetness, 0.0f, 3.0f, "%.2f"))
         {
             appearance.ExtendedAppearance.WetnessDepth = wetness;
             didChange = true;

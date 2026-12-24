@@ -71,6 +71,9 @@ public class InterfaceConfiguration
     public System.Collections.Generic.HashSet<string> ClosedFaceSections { get; set; } = []; // BillyBrio: folded-away expression slider sections
     public System.Collections.Generic.Dictionary<string, string> PaintPicks { get; set; } = []; // BillyBrio Paint: character name -> texture file name you picked
     public BackgroundBloomSettings BackgroundBloom { get; set; } = new(); // BillyBrio: bloom on the background only
+    public global::Brio.Game.World.ParticleSettings Particles { get; set; } = new(); // BillyBrio: snow, petals, sparkles...
+    public bool ParticleLayers { get; set; } = true; // screenshots save the particles as separate transparent PNGs
+    public System.Collections.Generic.List<global::Brio.Game.World.SavedParticleLook> SavedParticleLooks { get; set; } = [];
     public bool HideAllOtherEffects { get; set; } = false; // every effect not clearly your actors' is hidden (world effects too)
     public bool MuteHiddenPeople { get; set; } = true;  // Other PCs sound off while people are hidden in GPose
     public int MutedOtherSoundSaved { get; set; } = -1; // the Other PCs volume to put back (-1 = nothing muted)

@@ -61,7 +61,7 @@ public class EntityHierarchyView(EntityManager entityManager, GPoseService gPose
             unsafe
             {
                 var clipper = new ImGuiListClipperPtr(ImGuiNative.ImGuiListClipper());
-                clipper.Begin(_visibleItems.Count, entityHeight);
+                clipper.Begin(_visibleItems.Count, entityHeight + ImGui.GetStyle().ItemSpacing.Y);
                 while(clipper.Step())
                 {
                     for(int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++)
@@ -157,7 +157,11 @@ public class EntityHierarchyView(EntityManager entityManager, GPoseService gPose
         if(entityManager.SelectedEntities.Contains(entity.Id) && entityAllowsMultiSelect)
             isMutiSelected = true;
 
+        var highlighted = isSelected || isMutiSelected;
+        var rowStart = ImGui.GetCursorScreenPos();
+
         using(ImRaii.PushColor(ImGuiCol.Button, 0))
+        using(ImRaii.PushColor(ImGuiCol.ButtonHovered, 0))
         using(ImRaii.PushColor(ImGuiCol.ButtonActive, 0))
         {
             var invsButtonPos = ImGui.GetCursorPos();
@@ -192,6 +196,8 @@ public class EntityHierarchyView(EntityManager entityManager, GPoseService gPose
                     Select(entity);
                 }
             }
+
+            DrawRowBackground(rowStart, highlighted, ImGui.IsItemHovered());
 
             if(ImGui.IsItemHovered())
             {
@@ -251,7 +257,7 @@ public class EntityHierarchyView(EntityManager entityManager, GPoseService gPose
             ImGui.SetCursorPos(new Vector2(curPos.X + lastOffset, curPos.Y));
         }
 
-        using(ImRaii.PushColor(ImGuiCol.Button, ThemeManager.CurrentTheme.Accent.AccentColor, isSelected || isMutiSelected))
+        using(ImRaii.PushColor(ImGuiCol.Button, 0)) // only keeps the spacing; the row draws its own marker
         {
             using(ImRaii.Disabled(true))
             {
@@ -259,7 +265,7 @@ public class EntityHierarchyView(EntityManager entityManager, GPoseService gPose
             }
         }
 
-        DrawNode(entity);
+        DrawNode(entity, highlighted);
 
         if(entity.Flags.HasFlag(EntityFlags.HasContextButton))
         {
@@ -294,7 +300,10 @@ public class EntityHierarchyView(EntityManager entityManager, GPoseService gPose
         var startPos = ImGui.GetCursorPos();
         float rowHeight = 24 * ImGuiHelpers.GlobalScale;
 
+        var rowStart = ImGui.GetCursorScreenPos();
+
         using(ImRaii.PushColor(ImGuiCol.ButtonActive, 0))
+        using(ImRaii.PushColor(ImGuiCol.ButtonHovered, 0))
         using(ImRaii.PushColor(ImGuiCol.Button, 0))
         {
             float folderBtnWidth = entity.ContextButtonCount >= 1
@@ -303,6 +312,7 @@ public class EntityHierarchyView(EntityManager entityManager, GPoseService gPose
             if(ImGui.Button($"###{entity.Id}_invs_button", new(folderBtnWidth, rowHeight)))
             {
             }
+            DrawRowBackground(rowStart, false, ImGui.IsItemHovered());
         }
 
         if(ImGui.IsItemHovered())
@@ -347,6 +357,7 @@ public class EntityHierarchyView(EntityManager entityManager, GPoseService gPose
 
         ImGui.SetCursorPos(startPos);
 
+        using(ImRaii.PushColor(ImGuiCol.Button, 0))
         using(ImRaii.PushFont(UiBuilder.IconFont))
             ImGui.Button($"{arrow}###{entity.Id}_folder_toggle", new Vector2(24 * ImGuiHelpers.GlobalScale, rowHeight));
 
@@ -392,7 +403,29 @@ public class EntityHierarchyView(EntityManager entityManager, GPoseService gPose
         }
     }
 
-    private static void DrawNode(Entity entity)
+    // The rounded bar behind a row: soft when you point at it, tinted with a small marker when it's selected.
+    private static void DrawRowBackground(Vector2 start, bool selected, bool hovered)
+    {
+        if(!selected && !hovered)
+            return;
+
+        float scale = ImGuiHelpers.GlobalScale;
+        var end = start + new Vector2(ImGui.GetWindowContentRegionMax().X - ImGui.GetWindowContentRegionMin().X, 24 * scale);
+        var drawList = ImGui.GetWindowDrawList();
+        float rounding = ImGui.GetStyle().FrameRounding;
+
+        if(!selected)
+        {
+            drawList.AddRectFilled(start, end, ImGui.GetColorU32(ImGuiCol.FrameBg), rounding);
+            return;
+        }
+
+        uint accent = ThemeManager.CurrentTheme.Accent.AccentColor;
+        drawList.AddRectFilled(start, end, (accent & 0x00FFFFFF) | (hovered ? 0x70000000u : 0x58000000u), rounding);
+        drawList.AddRectFilled(start + (new Vector2(3, 6) * scale), new Vector2(start.X + (6 * scale), end.Y - (6 * scale)), ImGui.GetColorU32(ImGuiCol.CheckMark), 2 * scale);
+    }
+
+    private static void DrawNode(Entity entity, bool highlighted = false)
     {
         var nodeStartPos = ImGui.GetCursorPos();
 
@@ -401,7 +434,8 @@ public class EntityHierarchyView(EntityManager entityManager, GPoseService gPose
 
         ImGui.SameLine();
 
-        ImBrio.Icon(entity.Icon);
+        using(ImRaii.PushColor(ImGuiCol.Text, ImGui.GetStyle().Colors[(int)(highlighted ? ImGuiCol.CheckMark : ImGuiCol.TextDisabled)]))
+            ImBrio.Icon(entity.Icon);
 
         ImGui.SameLine();
 

@@ -49,7 +49,7 @@ public unsafe class ActorAPI(ActorSpawnService actorSpawnService, MCDFService mC
         {
             if(entity.TryGetCapability<ActorAppearanceCapability>(out var actorAppearanceCapability))
             {
-                return actorAppearanceCapability.LoadMCDF(path).Result;
+                return actorAppearanceCapability.LoadMCDF(path, newActorIfSelf: false).Result;
             }
         }
 

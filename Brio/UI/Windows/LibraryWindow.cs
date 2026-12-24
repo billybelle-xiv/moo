@@ -101,7 +101,7 @@ public class LibraryWindow : Window, IDisposable
         PosingService posingService,
         IFramework frameworkService,
         SettingsWindow settingsWindow)
-        : base($"{Brio.Name} LIBRARY###brio_library_window")
+        : base($"{Brio.Name} Library###brio_library_window")
     {
         this.Namespace = "brio_library_namespace";
 
@@ -440,7 +440,7 @@ public class LibraryWindow : Window, IDisposable
                             var config = ConfigurationService.Instance.Configuration;
                             bool isFavorite = config.Library.Favorites.Contains(ieb.Identifier);
 
-                            using(ImRaii.PushColor(ImGuiCol.Text, isFavorite ? ThemeManager.CurrentTheme.Accent.AccentColor : ThemeManager.CurrentTheme.Text.Text))
+                            using(ImRaii.PushColor(ImGuiCol.Text, isFavorite ? ThemeManager.CurrentTheme.Accent.AccentColorLight : ThemeManager.CurrentTheme.Text.Text))
                             {
                                 if(ImBrio.FontIconButton(FontAwesomeIcon.Heart))
                                 {
@@ -1075,7 +1075,7 @@ public class LibraryWindow : Window, IDisposable
 
         int size = (int)_configurationService.Configuration.Library.IconSize;
         ImGui.SetNextItemWidth(FooterScaleSliderWidth);
-        if(ImGui.SliderInt("###library_scale_slider", ref size, MinEntrySize, MaxEntrySize, ""))
+        if(ImBrio.FillSlider("###library_scale_slider", ref size, MinEntrySize, MaxEntrySize, ""))
         {
             _configurationService.Configuration.Library.IconSize = size;
         }

@@ -63,10 +63,10 @@ public class FileUIHelpers
 
         ImBrio.SeparatorText("Scene");
 
-        ImGui.Checkbox("Override Current Scene###opt_override", ref overrideCurrentScene);
+        ImBrio.Checkbox("Override Current Scene###opt_override", ref overrideCurrentScene);
 
         bool onlySceneEntities = ConfigurationService.Instance.Configuration.Import.OnlyLoadSceneEntities;
-        if(ImGui.Checkbox("Only Load Scene Entities###opt_only_scene", ref onlySceneEntities))
+        if(ImBrio.Checkbox("Only Load Scene Entities###opt_only_scene", ref onlySceneEntities))
         {
             ConfigurationService.Instance.Configuration.Import.OnlyLoadSceneEntities = onlySceneEntities;
             ConfigurationService.Instance.ApplyChange();
@@ -78,7 +78,7 @@ public class FileUIHelpers
         ImBrio.SeparatorText("Positions");
 
         bool exactPositions = ConfigurationService.Instance.Configuration.Import.UseExactWorldPositions;
-        if(ImGui.Checkbox("Exact World Positions (same zone)###opt_exact_pos", ref exactPositions))
+        if(ImBrio.Checkbox("Exact World Positions (same zone)###opt_exact_pos", ref exactPositions))
         {
             ConfigurationService.Instance.Configuration.Import.UseExactWorldPositions = exactPositions;
             ConfigurationService.Instance.ApplyChange();
@@ -87,19 +87,19 @@ public class FileUIHelpers
         if(ImGui.IsItemHovered())
             ImGui.SetTooltip("If the scene was saved in the zone you're in now, everything is put back\nexactly where it was saved, no matter where your character is standing.\nIn a different zone (or for older scenes) it falls back to the options below.");
 
-        ImGui.Checkbox("Relative Light Positions###opt_rel_light", ref relativeLightPositions);
-        ImGui.Checkbox("Relative Object Positions###opt_rel_obj", ref relativeObjectPositions);
+        ImBrio.Checkbox("Relative Light Positions###opt_rel_light", ref relativeLightPositions);
+        ImBrio.Checkbox("Relative Object Positions###opt_rel_obj", ref relativeObjectPositions);
 
         ImBrio.SeparatorText("Categories");
 
         bool all = (options & _allCategories) == _allCategories;
-        if(ImGui.Checkbox("All###cat_all", ref all))
+        if(ImBrio.Checkbox("All###cat_all", ref all))
             options = all ? options | _allCategories : options & ~_allCategories;
 
         foreach(var (flag, label) in _importCategories)
         {
             bool on = options.HasFlag(flag);
-            if(ImGui.Checkbox($"{label}###cat_{flag}", ref on))
+            if(ImBrio.Checkbox($"{label}###cat_{flag}", ref on))
                 options = on ? options | flag : options & ~flag;
         }
     }
@@ -225,7 +225,7 @@ public class FileUIHelpers
                         state.Selection.TryAdd(loadedEntity.Id, false);
                         bool isChecked = state.Selection[loadedEntity.Id];
 
-                        if(ImGui.Checkbox($"{loadedEntity.FriendlyName}###preset_{loadedEntity.Id}", ref isChecked))
+                        if(ImBrio.Checkbox($"{loadedEntity.FriendlyName}###preset_{loadedEntity.Id}", ref isChecked))
                             state.Selection[loadedEntity.Id] = isChecked;
                     }
                 }
@@ -272,11 +272,11 @@ public class FileUIHelpers
             }
 
             if(state.Selected is not null && state.Selected.EntryCount > 1)
-                ImGui.Checkbox($"Group into a new folder", ref state.GroupInFolder);
+                ImBrio.Checkbox($"Group into a new folder", ref state.GroupInFolder);
 
             bool isLegacyPreset = state.Selected is not null && !state.Selected.SupportsRelativePositions;
             using(ImRaii.Disabled(isLegacyPreset))
-                ImGui.Checkbox("Load relative positions", ref state.LoadRelativePositions);
+                ImBrio.Checkbox("Load relative positions", ref state.LoadRelativePositions);
 
             if(isLegacyPreset)
                 ImBrio.AttachToolTip("This preset does not contain relative position data and will load at its saved world position.");
@@ -502,10 +502,10 @@ public class FileUIHelpers
 
             ImBrio.SeparatorText($"Import Pose [{capability.Entity.FriendlyName}]");
 
-            ImGui.Checkbox("Freeze Actor", ref freezeOnLoad);
+            ImBrio.Checkbox("Freeze Actor", ref freezeOnLoad);
             ImBrio.AttachToolTip("Freeze the actor on import");
 
-            ImGui.Checkbox("Smart Import", ref smartDefaults);
+            ImBrio.Checkbox("Smart Import", ref smartDefaults);
             ImBrio.AttachToolTip("""
 
                 Smart Import will adapt the loading process based on the pose being imported.

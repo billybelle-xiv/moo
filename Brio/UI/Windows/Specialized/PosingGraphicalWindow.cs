@@ -49,7 +49,7 @@ public class PosingGraphicalWindow : Window, IDisposable
     int _selectedPane = 0;
     private bool _hideControlPane = false;
 
-    public PosingGraphicalWindow(EntityManager entityManager, CameraService cameraService, PhysicsService physicsService, ConfigurationService configurationService, PosingService posingService, GPoseService gPoseService) : base($"{Brio.Name} - POSING###brio_posing_graphical_window")
+    public PosingGraphicalWindow(EntityManager entityManager, CameraService cameraService, PhysicsService physicsService, ConfigurationService configurationService, PosingService posingService, GPoseService gPoseService) : base($"{Brio.Name} - Posing###brio_posing_graphical_window")
     {
         Namespace = "brio_posing_graphical_namespace";
 
@@ -323,14 +323,14 @@ public class PosingGraphicalWindow : Window, IDisposable
         if(posing.SkeletonPosing.CharacterIsIVCS)
         {
             bool showGenitalia = _configurationService.Configuration.Posing.ShowGenitaliaInAdvancedPoseWindow;
-            if(ImGui.Checkbox("Show Genitalia", ref showGenitalia))
+            if(ImBrio.Checkbox("Show Genitalia", ref showGenitalia))
             {
                 _configurationService.Configuration.Posing.ShowGenitaliaInAdvancedPoseWindow = showGenitalia;
             }
         }
 
         var swapped = _configurationService.Configuration.Posing.GraphicalSidesSwapped;
-        if(ImGui.Checkbox("Swap Sides", ref swapped))
+        if(ImBrio.Checkbox("Swap Sides", ref swapped))
         {
             _configurationService.Configuration.Posing.GraphicalSidesSwapped = swapped;
         }

@@ -17,7 +17,8 @@ public class Bone(int index, Skeleton skeleton, PartialSkeleton partial)
     public PartialSkeleton Partial = partial;
     public int PartialId => Partial.Id;
 
-    public string FriendlyName => Localize.Get($"bones.{Name}", Name);
+    private string? _friendlyName;
+    public string FriendlyName => _friendlyName ??= Localize.Get($"bones.{Name}", Name);
 
     public string FriendlyDescriptor
     {
@@ -42,6 +43,11 @@ public class Bone(int index, Skeleton skeleton, PartialSkeleton partial)
 
     public List<Bone> Children = [];
     public List<Skeleton> Attachments = [];
+
+    // This bone's edits, remembered so they don't have to be looked up by name for every bone, every frame.
+    internal PoseInfo? PoseInfoOwner;
+    internal PoseInfoSlot PoseInfoSlot;
+    internal BonePoseInfo? CachedPoseInfo;
 
     public Transform LastTransform = Transform.Identity;
     public Transform LastRawTransform = Transform.Identity;

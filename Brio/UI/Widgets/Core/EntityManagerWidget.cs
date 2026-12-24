@@ -24,7 +24,7 @@ public class EntityManagerWidget(EntitManagerCapability capability) : Widget<Ent
             ImBrio.VerticalPadding(3);
 
             ImGui.AlignTextToFramePadding();
-            using(ImRaii.PushColor(ImGuiCol.Text, ThemeManager.CurrentTheme.Accent.AccentColor))
+            using(ImRaii.PushColor(ImGuiCol.Text, ThemeManager.CurrentTheme.Accent.AccentColorLight))
                 ImGui.Text($"{Capability.Entity.EntityManager.SelectedEntities.Count} Selected");
 
             ImBrio.VerticalPadding(7);

@@ -1,4 +1,5 @@
 ﻿using Brio.Game.Posing.Skeletons;
+using System;
 using System.Collections.Generic;
 using static Brio.Game.Posing.BoneCategories;
 
@@ -22,6 +23,8 @@ public class BoneFilter
 
     private readonly Dictionary<(string boneName, PoseInfoSlot slot, bool considerHidden), bool> _cache = [];
     private readonly Dictionary<string, List<string>> _bonePrefixToCategories = [];
+
+    private readonly Dictionary<string, string> _categoryByBone = []; // which category a bone is in never changes
 
     private bool _weaponsAllowed;
     private bool _otherAllowed;
@@ -111,7 +114,7 @@ public class BoneFilter
         // Look for excludes 
         foreach(var excluded in _excludedPrefixes)
         {
-            if(bone.Name.StartsWith(excluded))
+            if(bone.Name.StartsWith(excluded, StringComparison.Ordinal))
                 return false;
         }
 
@@ -128,7 +131,7 @@ public class BoneFilter
 
         foreach(var (bonePrefix, categoryIds) in _bonePrefixToCategories)
         {
-            if(bone.Name.StartsWith(bonePrefix))
+            if(bone.Name.StartsWith(bonePrefix, StringComparison.Ordinal))
             {
                 foundBone = true;
 
@@ -168,9 +171,17 @@ public class BoneFilter
         if(slot is PoseInfoSlot.Prop)
             return "prop";
 
+        if(_categoryByBone.TryGetValue(bone.Name, out var known))
+            return known;
+
+        return _categoryByBone[bone.Name] = FindCategory(bone.Name);
+    }
+
+    private string FindCategory(string boneName)
+    {
         foreach(var (bonePrefix, categoryIds) in _bonePrefixToCategories)
         {
-            if(bone.Name.StartsWith(bonePrefix) && categoryIds.Count > 0)
+            if(boneName.StartsWith(bonePrefix, StringComparison.Ordinal) && categoryIds.Count > 0)
                 return categoryIds[0];
         }
 

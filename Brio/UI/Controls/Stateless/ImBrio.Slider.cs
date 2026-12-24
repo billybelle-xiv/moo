@@ -86,7 +86,7 @@ public static partial class ImBrio
         if(isAngle)
             changed |= ImGui.SliderAngle($"##{label}_slider", ref value, min, max, format, flags);
         else
-            changed |= ImGui.SliderFloat($"##{label}_slider", ref value, min, max, format, flags);
+            changed |= ImBrio.FillSlider($"##{label}_slider", ref value, min, max, format, flags);
 
         active |= ImGui.IsItemActive();
 

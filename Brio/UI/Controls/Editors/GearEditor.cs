@@ -70,7 +70,7 @@ public class GearEditor()
         {
             if(leftGearGroup.Success)
             {
-                if(ImGui.Checkbox("Replaces Main Hand with a Prop###weaponsprops", ref _mainProp))
+                if(ImBrio.Checkbox("Replaces Main Hand with a Prop###weaponsprops", ref _mainProp))
                 {
                     if(_mainProp == false)
                         currentAppearance.Weapons.MainHand = originalAppearance.Weapons.MainHand;
@@ -102,7 +102,7 @@ public class GearEditor()
         {
             if(rightGearGroup.Success)
             {
-                if(ImGui.Checkbox("Replaces Off-Hand with a Prop###offweaponsprops", ref _offHandProp))
+                if(ImBrio.Checkbox("Replaces Off-Hand with a Prop###offweaponsprops", ref _offHandProp))
                 {
                     if(_offHandProp == false)
                         currentAppearance.Weapons.OffHand = originalAppearance.Weapons.OffHand;

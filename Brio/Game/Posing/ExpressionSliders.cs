@@ -647,6 +647,10 @@ public static unsafe class ExpressionSliders
     // ---------- Applying ----------
 
     /// <summary>Runs every frame, after Brio's pose and after the face is attached to the head.</summary>
+    /// <summary>Does this actor use the sliders or the mixer (or is a face about to be saved)?</summary>
+    public static bool HasWork(SkeletonPosingCapability posing)
+        => _weights.ContainsKey(posing) || _mix.ContainsKey(posing) || _pendingCapture.ContainsKey(posing);
+
     public static void Apply(Skeleton skeleton, SkeletonPosingCapability posing)
     {
         // "Save face as slider": read the face as the game and Brio posed it, before the mixer and sliders.

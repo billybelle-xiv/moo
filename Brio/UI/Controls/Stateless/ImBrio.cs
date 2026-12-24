@@ -45,6 +45,7 @@ public static partial class ImBrio
         bool clicked = false;
 
         using(ImRaii.PushFont(UiBuilder.IconFont))
+        using(ImRaii.PushStyle(ImGuiStyleVar.FramePadding, new Vector2(0, ImGui.GetStyle().FramePadding.Y))) // wide icons stay centered
         {
             clicked = ImGui.Button(icon.ToIconString(), new(25 * ImGuiHelpers.GlobalScale));
         }
@@ -58,6 +59,7 @@ public static partial class ImBrio
         bool clicked = false;
 
         using(ImRaii.PushFont(UiBuilder.IconFont))
+        using(ImRaii.PushStyle(ImGuiStyleVar.FramePadding, new Vector2(0, ImGui.GetStyle().FramePadding.Y))) // wide icons stay centered
         {
             clicked = ImGui.Button(icon.ToIconString(), size * ImGuiHelpers.GlobalScale);
         }
@@ -118,6 +120,7 @@ public static partial class ImBrio
             ImGui.PushStyleColor(ImGuiCol.Text, textColor.Value);
 
         using(ImRaii.PushFont(UiBuilder.IconFont))
+        using(ImRaii.PushStyle(ImGuiStyleVar.FramePadding, new Vector2(0, ImGui.GetStyle().FramePadding.Y))) // wide icons stay centered
         {
             if(ImGui.Button($"{icon.ToIconString()}###{id}", size.Value * ImGuiHelpers.GlobalScale))
                 wasClicked = true;
@@ -167,6 +170,7 @@ public static partial class ImBrio
             ImGui.PushStyleColor(ImGuiCol.Text, textColor.Value);
 
         using(ImRaii.PushFont(UiBuilder.IconFont))
+        using(ImRaii.PushStyle(ImGuiStyleVar.FramePadding, new Vector2(0, ImGui.GetStyle().FramePadding.Y))) // wide icons stay centered
         {
             if(ImGui.Button($"{icon.ToIconString()}###{id}", size.Value * ImGuiHelpers.GlobalScale))
                 wasClicked = true;
@@ -230,8 +234,8 @@ public static partial class ImBrio
             {
                 ImGui.SetCursorPos(startPos + ImGui.GetStyle().FramePadding);
                 using(ImRaii.PushFont(UiBuilder.IconFont))
+                using(ImRaii.PushColor(ImGuiCol.Text, ImGui.GetStyle().Colors[(int)ImGuiCol.CheckMark]))
                 {
-
                     ImGui.Text(icon.ToIconString());
                 }
             }
@@ -292,6 +296,7 @@ public static partial class ImBrio
         }
 
         using(ImRaii.PushFont(UiBuilder.IconFont))
+        using(ImRaii.PushStyle(ImGuiStyleVar.FramePadding, new Vector2(0, ImGui.GetStyle().FramePadding.Y))) // wide icons stay centered
         {
             if(ImGui.Button($"{icon.ToIconString()}###{id}", size * ImGuiHelpers.GlobalScale))
                 clicked = true;
@@ -342,6 +347,7 @@ public static partial class ImBrio
             ImGui.PushStyleColor(ImGuiCol.Text, textColor.Value);
 
         using(ImRaii.PushFont(UiBuilder.IconFont))
+        using(ImRaii.PushStyle(ImGuiStyleVar.FramePadding, new Vector2(0, ImGui.GetStyle().FramePadding.Y))) // wide icons stay centered
         {
             if(ImGui.Button($"{icon.ToIconString()}###{id}", size.Value * ImGuiHelpers.GlobalScale))
                 wasClicked = true;
@@ -502,42 +508,13 @@ public static partial class ImBrio
         if(availWidth <= 0) return false;
 
         float buttonSize = 25 * ImGuiHelpers.GlobalScale;
-        float lineThickness = ImGuiHelpers.GlobalScale;
-        float innerSpacing = style.ItemInnerSpacing.X;
-
-        float textWidth = ImGui.CalcTextSize(label).X;
-        float lineHeight = ImGui.GetTextLineHeight();
-
-        float rowHeight = MathF.Max(lineHeight, buttonSize);
-        float lineY_offset = rowHeight * 0.5f;
+        float rowHeight = MathF.Max(ImGui.GetTextLineHeight(), buttonSize);
 
         var cursorPos = ImGui.GetCursorPos();
         var screenPos = ImGui.GetCursorScreenPos();
 
-        float lineY = screenPos.Y + lineY_offset;
-
-        float leftArmEnd = screenPos.X + innerSpacing * 2f;
-        float textStartX = leftArmEnd + innerSpacing;
-        float textEndX = textStartX + textWidth;
-        float rightArmStart = textEndX + innerSpacing;
-
-        float buttonScreenX = screenPos.X + availWidth - buttonSize;
-        float rightArmEnd = buttonScreenX - innerSpacing;
-
-        uint lineColor = ImGui.GetColorU32(ImGuiCol.Separator);
-        uint textColor = ImGui.GetColorU32(ImGuiCol.Text);
-
         ImGui.Dummy(new Vector2(availWidth, rowHeight));
-
-        var drawList = ImGui.GetWindowDrawList();
-
-        drawList.AddLine(new Vector2(screenPos.X, lineY), new Vector2(leftArmEnd, lineY), lineColor, lineThickness);
-
-        if(rightArmStart < rightArmEnd)
-            drawList.AddLine(new Vector2(rightArmStart, lineY), new Vector2(rightArmEnd, lineY), lineColor, lineThickness);
-
-        float textY = screenPos.Y + (rowHeight - lineHeight) * 0.5f;
-        drawList.AddText(new Vector2(textStartX, textY), textColor, label);
+        DrawSectionTitle(screenPos, availWidth - buttonSize - style.ItemInnerSpacing.X, rowHeight, label);
 
         float buttonY = cursorPos.Y + (rowHeight - buttonSize) * 0.5f;
         ImGui.SetCursorPos(new Vector2(cursorPos.X + availWidth - buttonSize, buttonY));
@@ -552,37 +529,13 @@ public static partial class ImBrio
     [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
     public static void SeparatorText(string label)
     {
-        var style = ImGui.GetStyle();
-        var drawList = ImGui.GetWindowDrawList();
         var screenPos = ImGui.GetCursorScreenPos();
-        float availWidth = ImGui.GetContentRegionAvail().X;
-        float lineHeight = ImGui.GetTextLineHeight();
+        var size = new Vector2(ImGui.GetContentRegionAvail().X, ImGui.GetTextLineHeight());
 
-        ImGui.Dummy(new Vector2(availWidth, lineHeight));
+        ImGui.Dummy(size);
 
-        if(!ImGui.IsItemVisible())
-            return;
-
-        float innerSpacing = style.ItemInnerSpacing.X;
-        float lineY = (screenPos.Y + (lineHeight * 0.5f));
-
-        float leftArmEnd = screenPos.X + (innerSpacing * 2f);
-        float textStartX = leftArmEnd + innerSpacing;
-        float textEndX = textStartX + ImGui.CalcTextSize(label).X;
-        float rightArmStart = textEndX + innerSpacing;
-        float rightArmEnd = screenPos.X + availWidth;
-
-        uint lineColor = ImGui.GetColorU32(ImGuiCol.Separator);
-        uint textColor = ImGui.GetColorU32(ImGuiCol.Text);
-
-        float lineThickness = ImGuiHelpers.GlobalScale;
-
-        drawList.AddLine(new Vector2(screenPos.X, lineY), new Vector2(leftArmEnd, lineY), lineColor, lineThickness);
-
-        if(rightArmStart < rightArmEnd)
-            drawList.AddLine(new Vector2(rightArmStart, lineY), new Vector2(rightArmEnd, lineY), lineColor, lineThickness);
-
-        drawList.AddText(new Vector2(textStartX, screenPos.Y), textColor, label);
+        if(ImGui.IsItemVisible())
+            DrawSectionTitle(screenPos, size.X, size.Y, label);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
@@ -718,7 +671,7 @@ public static partial class ImBrio
             foreach(var opt in options)
             {
                 bool on = selected.Contains(opt);
-                if(ImGui.Checkbox($"{opt}###{id}_{opt}", ref on))
+                if(ImBrio.Checkbox($"{opt}###{id}_{opt}", ref on))
                 {
                     if(on) selected.Add(opt);
                     else selected.Remove(opt);
@@ -841,7 +794,7 @@ public static partial class ImBrio
             uint accent = ThemeManager.CurrentTheme.Accent.AccentColor;
             uint progressColor = (accent & 0x00FFFFFF) | 0xA0000000;
 
-            ImGui.GetWindowDrawList().AddRectFilled(buttonMin, new Vector2(buttonMin.X + (buttonMax.X - buttonMin.X) * progress, buttonMax.Y), progressColor);
+            ImGui.GetWindowDrawList().AddRectFilled(buttonMin, new Vector2(buttonMin.X + (buttonMax.X - buttonMin.X) * progress, buttonMax.Y), progressColor, style.FrameRounding);
 
             if(progress >= 1.0f && !state.WasTriggered)
             {

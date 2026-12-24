@@ -1,3 +1,4 @@
+using Brio.UI.Controls.Stateless;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
@@ -1273,6 +1274,7 @@ float4 PSMain(VSOut i) : SV_Target
         PortraitPreviewRenderer.Instance?.QueueFirst();
         // Background bloom: gets ready for the game's next frame (it's drawn inside it).
         BackgroundBloom.Instance?.Prepare();
+        ParticleRenderer.Instance?.Prepare();
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         try
         {
@@ -1282,6 +1284,8 @@ float4 PSMain(VSOut i) : SV_Target
         {
             Perf.AddCpu(System.Diagnostics.Stopwatch.GetTimestamp() - t0);
         }
+        // Particles: normally already in the game's picture, but BillyDrop just painted over that.
+        ParticleRenderer.Instance?.QueueAfterBillyDrop();
         // BillyBrio camera filter: drawn after BillyDrop (and after the screenshot reads the picture).
         // BillyBrio's own portrait previewer (no ReShade needed), then the camera filter over it,
         // then the post frame on top.
@@ -1573,13 +1577,21 @@ float4 PSMain(VSOut i) : SV_Target
             if(ImGui.IsItemHovered())
                 ImGui.SetTooltip("Your characters and props with no background at all, ready for Photoshop.");
             bool confirm = modeCfg.Configuration.Interface.ConfirmScreenshots;
-            if(ImGui.Checkbox("Click twice to take a screenshot###billydrop_confirm", ref confirm))
+            if(ImBrio.Checkbox("Click twice to take a screenshot###billydrop_confirm", ref confirm))
             {
                 modeCfg.Configuration.Interface.ConfirmScreenshots = confirm;
                 modeCfg.ApplyChange();
             }
             if(ImGui.IsItemHovered())
                 ImGui.SetTooltip("The first click (or hotkey press) only asks; click again within 3 seconds to take it.\nStops accidental shots. A screenshot in progress can always be cancelled (button or Esc).");
+            bool layers = modeCfg.Configuration.Interface.ParticleLayers;
+            if(ImBrio.Checkbox("Particles as separate layers###billydrop_layers", ref layers))
+            {
+                modeCfg.Configuration.Interface.ParticleLayers = layers;
+                modeCfg.ApplyChange();
+            }
+            if(ImGui.IsItemHovered())
+                ImGui.SetTooltip(global::Brio.UI.Widgets.World.ParticlesWidget.LayersTip);
             ImGui.Spacing();
         }
 
@@ -1623,7 +1635,7 @@ float4 PSMain(VSOut i) : SV_Target
             if(choice > 0 && hasCres)
             {
                 bool dbl = cfg.Configuration.Interface.SupersampleTransparentPngs;
-                if(ImGui.Checkbox("Render at double size (smoothest, needs a strong PC)###billydrop_pngdouble", ref dbl))
+                if(ImBrio.Checkbox("Render at double size (smoothest, needs a strong PC)###billydrop_pngdouble", ref dbl))
                 {
                     cfg.Configuration.Interface.SupersampleTransparentPngs = dbl;
                     cfg.ApplyChange();
@@ -1633,7 +1645,7 @@ float4 PSMain(VSOut i) : SV_Target
             }
 
             bool autoCrop = cfg.Configuration.Interface.TransparentAutoCrop;
-            if(ImGui.Checkbox("Trim the empty space around you###billydrop_autocrop", ref autoCrop))
+            if(ImBrio.Checkbox("Trim the empty space around you###billydrop_autocrop", ref autoCrop))
             {
                 cfg.Configuration.Interface.TransparentAutoCrop = autoCrop;
                 cfg.ApplyChange();
@@ -1642,7 +1654,7 @@ float4 PSMain(VSOut i) : SV_Target
                 ImGui.SetTooltip("Transparent shots: cut off the empty see-through space around your character (keeping a small margin),\nso the PNG is ready to post or edit. Off: the PNG keeps the full screen size.");
 
             bool matchHair = cfg.Configuration.Interface.TransparentMatchHair;
-            if(ImGui.Checkbox("Match the backdrop to your hair (cleanest strands)###billydrop_matchhair", ref matchHair))
+            if(ImBrio.Checkbox("Match the backdrop to your hair (cleanest strands)###billydrop_matchhair", ref matchHair))
             {
                 cfg.Configuration.Interface.TransparentMatchHair = matchHair;
                 cfg.ApplyChange();
@@ -1651,7 +1663,7 @@ float4 PSMain(VSOut i) : SV_Target
                 ImGui.SetTooltip("On: right before the shot, BillyDrop measures the color along your character's edges (mostly hair)\nand uses backdrop colors just as bright, so the thinnest strands come out cleanest whatever color you had on.\nOff: the backdrop colors follow the brightness of your current BillyDrop color.");
 
             bool allColors = cfg.Configuration.Interface.TransparentAllColors;
-            if(ImGui.Checkbox("Smoothest hair (always use all 12 colors)###billydrop_allcolors", ref allColors))
+            if(ImBrio.Checkbox("Smoothest hair (always use all 12 colors)###billydrop_allcolors", ref allColors))
             {
                 cfg.Configuration.Interface.TransparentAllColors = allColors;
                 cfg.ApplyChange();
@@ -2974,6 +2986,9 @@ float4 PSMain(VSOut i) : SV_Target
                 clear0[0] = 0; clear0[1] = 0; clear0[2] = 0; clear0[3] = 0;
                 _context->ClearRenderTargetView(_capAvg.Rtv, clear0);
             }
+            // With BillyDrop on, particles go onto the finished average (they aren't in the game's picture).
+            if(_capFrames == normalFrames)
+                ParticleRenderer.Instance?.ApplyToScreenshot(_capAvg.Rtv);
             if(_capFrames < normalFrames)
                 DrawCapturePass(_psAccum, _capAvg.Rtv, null, null, 0, 1, matte: false, sceneInput: true);
             else
@@ -3261,6 +3276,10 @@ float4 PSMain(VSOut i) : SV_Target
             global::Brio.Game.GPose.GameWindowHider.CaptureHideAll = false;
             ReleaseCaptureTextures();
 
+            // The particles as their own transparent pictures, the same size as the shot.
+            var layers = ParticleRenderer.Instance?.RenderLayers(w, h, uncut: !s_normalShot) ?? [];
+            int fullW = w, fullH = h;
+
             var folder = TransparentPngFolder;
             var path = System.IO.Path.Combine(folder, $"BillyBrio_{(s_normalShot ? "Screenshot" : "Transparent")}_{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.png");
             // The camera filter is drawn after the shot is taken: put it on normal screenshots here.
@@ -3290,7 +3309,8 @@ float4 PSMain(VSOut i) : SV_Target
                         w = fw;
                         h = fh;
                     }
-                    bool crop = !framed && !s_normalShot && (global::Brio.Config.ConfigurationService.Instance?.Configuration.Interface.TransparentAutoCrop ?? false);
+                    bool crop = layers.Count == 0 && !framed && !s_normalShot && // layers have to line up: no trimming
+                        (global::Brio.Config.ConfigurationService.Instance?.Configuration.Interface.TransparentAutoCrop ?? false);
                     if(crop && TryAutoCrop(pixels, w, h, out var cropped, out int cw, out int ch))
                     {
                         Brio.Log.Info($"[FlatBG] Trimmed the empty space: {w}x{h} -> {cw}x{ch}.");
@@ -3300,6 +3320,30 @@ float4 PSMain(VSOut i) : SV_Target
                     {
                         PngWriter.Write(path, w, h, pixels);
                     }
+                    int saved = 0;
+                    foreach(var layer in layers)
+                    {
+                        // Turned and cut exactly like the shot.
+                        if(ParticleRenderer.ToPicture(layer) is not { } picture)
+                            continue;
+                        int lw = fullW, lh = fullH;
+                        if(framed && frameTurn != 0)
+                        {
+                            picture = TurnUpright(picture, lw, lh, frameTurn, out int tw, out int th);
+                            lw = tw;
+                            lh = th;
+                        }
+                        if(framed && CropToFrame(picture, lw, lh, frameMin, frameMax, out var cutPicture, out int cw2, out int ch2))
+                        {
+                            picture = cutPicture;
+                            lw = cw2;
+                            lh = ch2;
+                        }
+                        PngWriter.Write(System.IO.Path.Combine(folder, $"{System.IO.Path.GetFileNameWithoutExtension(path)}_{layer.Name}.png"), lw, lh, picture);
+                        saved++;
+                    }
+                    if(saved > 0)
+                        s_partialNote = (s_partialNote is null ? "" : s_partialNote + "; ") + $"plus {saved} particle layer{(saved == 1 ? "" : "s")} next to it";
                     s_lastSavedPath = path;
                     Brio.Log.Info($"[FlatBG] Transparent screenshot saved: {path}");
                     var note = s_partialNote is not null ? $"\n({s_partialNote}.)" : string.Empty;

@@ -193,6 +193,19 @@ public unsafe class PosingOverlayWindow : MediatorWindow
                     if(posing.Selected.Value is BonePoseInfoId boneId)
                         selectedBoneId = boneId;
 
+                    // One for the whole actor, not a new one for every bone, every frame.
+                    Action<OverlayItem, bool> selectBone = (oi, isMulti) =>
+                    {
+                        if(!isMulti)
+                            ClearAllPosingSelections(oi.Entity);
+
+                        _entityManager.SetSelectedEntity(oi.Entity?.Id);
+
+                        posing.SetBoneSelection((BonePoseInfoId)oi.BoneOrModelItem!.Value, isMulti);
+
+                        _lastSelected = oi;
+                    };
+
                     foreach(var (skeleton, poseSlot) in posing.SkeletonPosing.Skeletons)
                     {
                         if(!skeleton.IsValid) continue;
@@ -220,7 +233,7 @@ public unsafe class PosingOverlayWindow : MediatorWindow
                                 boneWorldPosition += Vector3.TransformNormal(
                                     Vector3.Transform(boneLocalOffset, bone.LastTransform.Rotation), modelMatrix);
 
-                            var bonePoseId = posing.SkeletonPosing.GetBonePose(bone).Id;
+                            var bonePoseId = posing.SkeletonPosing.GetBonePose(bone, poseSlot).Id;
                             bool isSelected = selectedBoneId != null && selectedBoneId.Value.Equals(bonePoseId);
                             bool isMultiSel = posing.IsBoneSelected(bonePoseId);
 
@@ -253,17 +266,7 @@ public unsafe class PosingOverlayWindow : MediatorWindow
                                 NormalColor = config.BoneCircleNormalColor,
                                 HoveredColor = config.BoneCircleHoveredColor,
                                 SelectedColor = config.BoneCircleSelectedColor,
-                                OnClick = (oi, isMulti) =>
-                                {
-                                    if(!isMulti)
-                                        ClearAllPosingSelections(oi.Entity);
-
-                                    _entityManager.SetSelectedEntity(oi.Entity?.Id);
-
-                                    posing.SetBoneSelection((BonePoseInfoId)oi.BoneOrModelItem!.Value, isMulti);
-
-                                    _lastSelected = oi;
-                                }
+                                OnClick = selectBone,
                             });
 
                             if(bone.Parent == null) continue;

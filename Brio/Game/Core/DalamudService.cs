@@ -24,20 +24,18 @@ public class DalamudService : MediatorSubscriberBase
     private readonly ICondition _condition;
     private readonly IFramework _framework;
     private readonly IClientState _clientState;
-    private readonly IGameConfig _gameConfig;
     private readonly IDataManager _dataManager;
     private readonly IObjectTable _objectTable;
     private readonly GPoseService _gPoseService;
 
     private uint? _classJobId = 0;
 
-    public DalamudService(ICondition condition, IObjectTable gameObjects, IClientState clientState, GPoseService gPoseService, IGameConfig gameConfig, IDataManager dataManager, IFramework framework, Mediator mediator)
+    public DalamudService(ICondition condition, IObjectTable gameObjects, IClientState clientState, GPoseService gPoseService, IDataManager dataManager, IFramework framework, Mediator mediator)
         : base(mediator)
     {
         _condition = condition;
         _gPoseService = gPoseService;
         _framework = framework;
-        _gameConfig = gameConfig;
         _dataManager = dataManager;
         _objectTable = gameObjects;
         _clientState = clientState;
@@ -54,11 +52,12 @@ public class DalamudService : MediatorSubscriberBase
     public bool IsZoning => _condition[ConditionFlag.BetweenAreas] || _condition[ConditionFlag.BetweenAreas51];
 
     public bool HasModifiedGameFiles => _dataManager.HasModifiedGameDataFiles;
-    public bool IsLodEnabled { get; private set; }
     public uint ClassJobId => _classJobId!.Value;
 
     private void FrameworkUpdate(IFramework framework)
     {
+        using var speed = global::Brio.Core.SpeedMeter.Measure(global::Brio.Core.SpeedMeter.Part.Upkeep);
+
         Mediator.Publish(new PriorityFrameworkUpdateMessage(framework));
 
         if(_condition[ConditionFlag.WatchingCutscene] && !IsInCutscene)
@@ -76,12 +75,6 @@ public class DalamudService : MediatorSubscriberBase
         if(localPlayer != null)
         {
             _classJobId = localPlayer.ClassJob.RowId;
-        }
-
-        if(_gameConfig != null
-            && _gameConfig.TryGet(Dalamud.Game.Config.SystemConfigOption.LodType_DX11, out bool lodEnabled))
-        {
-            IsLodEnabled = lodEnabled;
         }
 
         Mediator.Publish(new DelayedFrameworkUpdateMessage(framework));

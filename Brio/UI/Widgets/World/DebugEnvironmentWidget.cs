@@ -28,27 +28,27 @@ public class DebugEnvironmentWidget(DebugEnvironmentCapability capability) : Wid
 
         ImBrio.VerticalPadding(5);
 
-        ImGui.SliderFloat("###11"u8, ref env->EnvState.EnvironmentLighting.Unknown1, 0.0f, 100f);
+        ImBrio.FillSlider("###11"u8, ref env->EnvState.EnvironmentLighting.Unknown1, 0.0f, 100f);
         ImBrio.AttachToolTip("EnvironmentLighting.Unknown1");
-        ImGui.SliderFloat("###21"u8, ref env->EnvState.EnvironmentLighting.Unknown2, 0.0f, 100f);
+        ImBrio.FillSlider("###21"u8, ref env->EnvState.EnvironmentLighting.Unknown2, 0.0f, 100f);
         ImBrio.AttachToolTip("EnvironmentLighting.Unknown2");
-        ImGui.SliderFloat("###31"u8, ref env->EnvState.EnvironmentLighting.LightDistance, 0.0f, 100f);
+        ImBrio.FillSlider("###31"u8, ref env->EnvState.EnvironmentLighting.LightDistance, 0.0f, 100f);
         ImBrio.AttachToolTip("EnvironmentLighting.LightDistance");
-        ImGui.SliderFloat("###41"u8, ref env->EnvState.EnvironmentLighting.Unknown4, 0.0f, 100f);
+        ImBrio.FillSlider("###41"u8, ref env->EnvState.EnvironmentLighting.Unknown4, 0.0f, 100f);
         ImBrio.AttachToolTip("EnvironmentLighting.Unknown4");
 
         ImBrio.VerticalPadding(3);
 
-        ImGui.SliderFloat("###13"u8, ref env->EnvState.Rain.Unknown1, 0.0f, 100f);
+        ImBrio.FillSlider("###13"u8, ref env->EnvState.Rain.Unknown1, 0.0f, 100f);
         ImBrio.AttachToolTip("Rain.Unknown1");
-        ImGui.SliderFloat("###23"u8, ref env->EnvState.Rain.Unknown2, 0.0f, 100f);
+        ImBrio.FillSlider("###23"u8, ref env->EnvState.Rain.Unknown2, 0.0f, 100f);
         ImBrio.AttachToolTip("Rain.Unknown2");
-        ImGui.SliderFloat("###33"u8, ref env->EnvState.Rain.Unknown3, 0.0f, 100f);
+        ImBrio.FillSlider("###33"u8, ref env->EnvState.Rain.Unknown3, 0.0f, 100f);
         ImBrio.AttachToolTip("Rain.LightDistance");
 
         ImBrio.VerticalPadding(3);
 
-        ImGui.SliderFloat("###14"u8, ref env->EnvState.Particles.Unknown1, 0.0f, 100f);
+        ImBrio.FillSlider("###14"u8, ref env->EnvState.Particles.Unknown1, 0.0f, 100f);
         ImBrio.AttachToolTip("Particles.Unknown1");
 
         ImBrio.VerticalPadding(5);

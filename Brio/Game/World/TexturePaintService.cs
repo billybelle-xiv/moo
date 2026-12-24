@@ -1,3 +1,4 @@
+using Brio.UI.Controls.Stateless;
 using Brio.Entities;
 using Brio.Entities.Actor;
 using Brio.Game.Actor.Extensions;
@@ -758,8 +759,9 @@ public unsafe class TexturePaintService : IDisposable
                 return;
             }
 
-            foreach(var s in new List<Session>(_sessions.Values))
-                FinishLoading(s);
+            if(_sessions.Count > 0)
+                foreach(var s in new List<Session>(_sessions.Values))
+                    FinishLoading(s);
             Reattach();
 
             if(_screenPick is { IsCompleted: true } pick)
@@ -996,19 +998,19 @@ public unsafe class TexturePaintService : IDisposable
         ImGui.SameLine();
         if(ImGui.RadioButton("Erase (back to original)", _erase)) _erase = true;
         ImGui.SameLine();
-        ImGui.Checkbox("Show where on the character", ref _showMarker);
+        ImBrio.Checkbox("Show where on the character", ref _showMarker);
         if(ImGui.IsItemHovered())
             ImGui.SetTooltip("While your mouse is over the picture, a cyan ring shows on the character\nwhere the brush is. It isn't painted in.");
 
         float third = (ImGui.GetContentRegionAvail().X - (ImGui.GetStyle().ItemSpacing.X * 2)) / 3f;
         ImGui.SetNextItemWidth(third);
-        ImGui.SliderFloat("###paint_size", ref _size, 1f, 256f, "Size %.0f", ImGuiSliderFlags.Logarithmic);
+        ImBrio.FillSlider("###paint_size", ref _size, 1f, 256f, "Size %.0f", ImGuiSliderFlags.Logarithmic);
         ImGui.SameLine();
         ImGui.SetNextItemWidth(third);
-        ImGui.SliderFloat("###paint_soft", ref _softness, 0f, 1f, "Softness %.2f");
+        ImBrio.FillSlider("###paint_soft", ref _softness, 0f, 1f, "Softness %.2f");
         ImGui.SameLine();
         ImGui.SetNextItemWidth(third);
-        ImGui.SliderFloat("###paint_strength", ref _strength, 0.02f, 1f, "Strength %.2f");
+        ImBrio.FillSlider("###paint_strength", ref _strength, 0.02f, 1f, "Strength %.2f");
 
         using(Dalamud.Interface.Utility.Raii.ImRaii.Disabled(s.Undo.Count == 0))
             if(ImGui.Button("Undo"))

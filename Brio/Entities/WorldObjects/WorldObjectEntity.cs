@@ -50,7 +50,7 @@ public class WorldObjectEntity(IWorldObject worldObject, IServiceProvider provid
 
     public override void DrawContextButton()
     {
-        using(ImRaii.PushColor(ImGuiCol.Button, ThemeManager.CurrentTheme.Accent.AccentColor, !worldObject.IsVisible))
+        using(ImRaii.PushColor(ImGuiCol.Text, worldObject.IsVisible ? ThemeManager.CurrentTheme.Accent.AccentColorLight : ThemeManager.CurrentTheme.Text.TextDisabled))
         {
             string toolTip = worldObject.IsVisible ? $"Hide {FriendlyName}" : $"Show {FriendlyName}";
             if(ImBrio.FontIconButtonRight($"###{Id}_hideObj", worldObject.IsVisible ? FontAwesomeIcon.Eye : FontAwesomeIcon.EyeSlash, 1f, toolTip, bordered: false))

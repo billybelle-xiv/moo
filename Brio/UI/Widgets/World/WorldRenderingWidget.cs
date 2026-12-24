@@ -1,4 +1,5 @@
-﻿using Brio.Capabilities.World;
+﻿using Brio.UI.Controls.Stateless;
+using Brio.Capabilities.World;
 using Brio.UI.Widgets.Core;
 using Dalamud.Bindings.ImGui;
 
@@ -13,7 +14,7 @@ public class WorldRenderingWidget(WorldRenderingCapability worldRenderingCapabil
     {
         var isWaterFrozen = Capability.WorldRenderingService.IsWaterFrozen;
 
-        if(ImGui.Checkbox("Freeze Water", ref isWaterFrozen))
+        if(ImBrio.Checkbox("Freeze Water", ref isWaterFrozen))
         {
             Capability.WorldRenderingService.IsWaterFrozen = isWaterFrozen;
         }

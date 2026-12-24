@@ -13,7 +13,7 @@ public static class ThemeManager
 
     static ThemeManager()
     {
-        CurrentTheme = BrioDark;
+        CurrentTheme = Colorways.Midnight;
     }
 
     public static Theme BrioDark { get; } = new Theme
@@ -1852,6 +1852,7 @@ public static class ThemeManager
         },
     };
 
+    /// <summary>Brio's own themes. BillyBrio's colorways are in <see cref="Colorways"/>.</summary>
     public static Theme[] Themes { get; } =
     [
         BrioDark,
@@ -1876,14 +1877,9 @@ public static class ThemeManager
 
     public static void SetThemeByName(string name)
     {
-        foreach(var theme in Themes)
-        {
-            if(theme.Name == name)
-            {
-                CurrentTheme = theme;
-                return;
-            }
-        }
+        CurrentTheme = System.Array.Find(Colorways.All, theme => theme.Name == name)
+            ?? System.Array.Find(Themes, theme => theme.Name == name)
+            ?? Colorways.Midnight;
     }
 
     static uint SetColor(Vector4 colorVector)
@@ -1901,6 +1897,9 @@ public record class Theme
 {
     public required string Name;
 
+    /// <summary>The colors for its card in the settings. Only BillyBrio's colorways have one.</summary>
+    public ThemePreview? Preview;
+
     public required ThemeAccent Accent;
     public required ThemeText Text;
     public required ThemeWindow Window;
@@ -1915,6 +1914,8 @@ public record class Theme
     public required ThemeTable Table;
     public required ThemeMisc Misc;
 }
+
+public record class ThemePreview(uint Window, uint Text, uint Accent, uint Soft, uint Line);
 
 public record class ThemeAccent
 {

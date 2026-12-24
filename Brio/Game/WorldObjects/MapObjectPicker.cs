@@ -1,3 +1,4 @@
+using Brio.UI.Controls.Stateless;
 using Brio.Game.Camera;
 using Brio.Game.GPose;
 using Brio.Game.WorldObjects.Objects;
@@ -723,14 +724,14 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
             ImGui.TextUnformatted("Point at anything on the map (or a dot) and click to add it to your scene.");
             ImGui.TextDisabled("Shift+click hides it right away. Pieces already in your scene get selected.\nThings overlapping? Hold Alt and scroll to step through them.\nEverything goes back when you leave GPose.");
             bool dots = ShowDots;
-            if(ImGui.Checkbox("Show dots###map_pick_dots", ref dots))
+            if(ImBrio.Checkbox("Show dots###map_pick_dots", ref dots))
                 ShowDots = dots;
             if(ImGui.IsItemHovered())
                 ImGui.SetTooltip("A dot on every piece near you. Handy for small or hidden things the mouse can't easily point at.");
             ImGui.SameLine();
             float range = Range;
             ImGui.SetNextItemWidth(200);
-            if(ImGui.SliderFloat("How far###map_pick_range", ref range, 5f, 100f, "%.0f y"))
+            if(ImBrio.FillSlider("How far###map_pick_range", ref range, 5f, 100f, "%.0f y"))
                 Range = range;
             if(ImGui.IsItemHovered())
                 ImGui.SetTooltip("Only pieces within this distance of your camera (where you're looking from right now) can be picked.\nMove the camera closer to narrow it down.");

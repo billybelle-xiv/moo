@@ -87,6 +87,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 
     // What the game has bound right now (tracked through the hooks).
     private nint _boundTarget;
+    private bool _watchDraws; // the bound picture is one we're waiting for: look at the draws into it
     private nint _currentBlend;
     private readonly System.Collections.Generic.Dictionary<nint, bool> _blendIsAlpha = [];
 
@@ -145,7 +146,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
     // The game's windows are drawn blended into the screen picture, after the scene is put there.
     private void CheckBeforeWindows(nint ctx)
     {
-        bool bloom = WantBloom && !BloomDone;
+        bool bloom = WantFinishing && !BloomDone;
         bool preview = WantBeforeWindows && !BeforeWindowsDone;
         if(t_busy || (!bloom && !preview) || InImGui || _presenting)
             return;
@@ -175,7 +176,9 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 
     // ---------- BillyBrio background bloom ----------
     public volatile bool WantBloom;     // on this frame
-    public volatile bool BloomDone;     // already drawn this frame
+    public volatile bool WantParticles; // on this frame (drawn right after the bloom)
+    private bool WantFinishing => WantBloom || WantParticles;
+    public volatile bool BloomDone;     // already drawn this frame (both)
     public bool SeesFrameEnd => _present != null;
     private bool _presenting;           // the game is showing the frame (ReShade and Dalamud draw in here)
 
@@ -188,12 +191,23 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
         t_busy = true;
         try
         {
-            BackgroundBloom.Instance?.Apply((ID3D11DeviceContext*)ctx, screenPicture);
+            if(WantBloom)
+                BackgroundBloom.Instance?.Apply((ID3D11DeviceContext*)ctx, screenPicture);
         }
         catch(Exception ex)
         {
             WantBloom = false;
             BackgroundBloom.Instance?.Stop(ex);
+        }
+        try
+        {
+            if(WantParticles)
+                ParticleRenderer.Instance?.Apply((ID3D11DeviceContext*)ctx, screenPicture);
+        }
+        catch(Exception ex)
+        {
+            WantParticles = false;
+            ParticleRenderer.Instance?.Stop(ex);
         }
         finally
         {
@@ -205,7 +219,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
     // windows on screen (hidden, or during a screenshot) the bloom hasn't been drawn yet: last chance.
     private void PresentDetour(FFXIVClientStructs.FFXIV.Client.Graphics.Kernel.SwapChain* swapChain)
     {
-        if(WantBloom && !BloomDone && swapChain != null)
+        if(WantFinishing && !BloomDone && swapChain != null)
         {
             var kernel = FFXIVClientStructs.FFXIV.Client.Graphics.Kernel.Device.Instance();
             if(kernel != null && kernel->SwapChain == swapChain && kernel->D3D11DeviceContext != null && swapChain->BackBuffer != null)
@@ -239,8 +253,13 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
     {
         if(_failed)
             return false;
+        _lastNeeded = System.Diagnostics.Stopwatch.GetTimestamp();
         if(_omSetRenderTargets != null)
+        {
+            if(!_hooksOn)
+                SwitchHooks(true);
             return true;
+        }
 
         try
         {
@@ -266,15 +285,10 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
             _omSetBlendState = _interop.HookFromAddress<OMSetBlendStateDelegate>(vtable[35], OMSetBlendStateDetour);
             _omSetRenderTargets = _interop.HookFromAddress<OMSetRenderTargetsDelegate>(vtable[33], OMSetRenderTargetsDetour);
             _omSetDepthStencilState = _interop.HookFromAddress<OMSetDepthStencilStateDelegate>(vtable[36], OMSetDepthStencilStateDetour);
-            _omSetDepthStencilState.Enable();
-
-            _drawIndexed.Enable(); _draw.Enable(); _drawIndexedInstanced.Enable(); _drawInstanced.Enable();
-            _omSetBlendState.Enable(); _omSetRenderTargets.Enable();
 
             try
             {
                 _present = _interop.HookFromAddress<PresentDelegate>((nint)FFXIVClientStructs.FFXIV.Client.Graphics.Kernel.SwapChain.Addresses.Present.Value, PresentDetour);
-                _present.Enable();
             }
             catch(Exception ex)
             {
@@ -283,6 +297,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
                 Brio.Log.Warning(ex, "[Bloom] Couldn't watch for the end of the frame: background bloom only shows while a game window is on screen.");
             }
 
+            SwitchHooks(true);
             Status = "Ready.";
             Brio.Log.Info("[FlatBG] In-game background painting is ready.");
             return true;
@@ -291,6 +306,47 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
         {
             Brio.Log.Error(ex, "[FlatBG] Couldn't set up in-game background painting.");
             return Fail(ex.Message);
+        }
+    }
+
+    // ---------- Stepping out of the way ----------
+    // With BillyDrop, BillyBloom, the particles and the previewer all off, the hooks come off the game's
+    // drawing entirely, so the game runs exactly like it would without them.
+    private bool _hooksOn;
+    private long _lastNeeded;
+    private const double UnhookAfterSeconds = 5;
+
+    /// <summary>Call every frame (from the game's update, not while a frame is being shown).</summary>
+    public void RestWhenIdle()
+    {
+        if(!_hooksOn || Enabled || WantFinishing || WantBeforeWindows)
+            return;
+        if(System.Diagnostics.Stopwatch.GetElapsedTime(_lastNeeded).TotalSeconds < UnhookAfterSeconds)
+            return;
+        SwitchHooks(false);
+    }
+
+    private void SwitchHooks(bool on)
+    {
+        // What the game had bound while we weren't looking is unknown.
+        _boundTarget = 0;
+        _watchDraws = false;
+        _currentBlend = 0;
+        _currentDss = 0;
+        BloomDone = false;
+        _hooksOn = on;
+
+        if(on)
+        {
+            _omSetDepthStencilState?.Enable(); _omSetBlendState?.Enable(); _omSetRenderTargets?.Enable();
+            _drawIndexed?.Enable(); _draw?.Enable(); _drawIndexedInstanced?.Enable(); _drawInstanced?.Enable();
+            _present?.Enable();
+        }
+        else
+        {
+            _drawIndexed?.Disable(); _draw?.Disable(); _drawIndexedInstanced?.Disable(); _drawInstanced?.Disable();
+            _omSetDepthStencilState?.Disable(); _omSetBlendState?.Disable(); _omSetRenderTargets?.Disable();
+            _present?.Disable();
         }
     }
 
@@ -449,15 +505,17 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
         // Only needed until the background is painted for this frame (or not at all when off),
         // and while the portrait previewer is waiting for the game's windows.
         bool forBillyDrop = Enabled && !InjectedThisFrame && MainPicture != 0;
-        bool forPreview = ((WantBeforeWindows && !BeforeWindowsDone) || (WantBloom && !BloomDone)) && !InImGui && !_presenting;
+        bool forPreview = ((WantBeforeWindows && !BeforeWindowsDone) || (WantFinishing && !BloomDone)) && !InImGui && !_presenting;
         if(!forBillyDrop && !forPreview)
         {
             _boundTarget = 0;
+            _watchDraws = false;
             return;
         }
         try
         {
             _boundTarget = 0;
+            _watchDraws = false;
             if(num > 0 && ppRtv != 0)
             {
                 var rtv = ((nint*)ppRtv)[0];
@@ -469,11 +527,12 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
                     {
                         _boundTarget = (nint)res;
                         res->Release();
+                        _watchDraws = (forBillyDrop && _boundTarget == MainPicture) || (forPreview && IsScreenPicture(_boundTarget));
                     }
                 }
             }
         }
-        catch { _boundTarget = 0; }
+        catch { _boundTarget = 0; _watchDraws = false; }
     }
 
     private void OMSetDepthStencilStateDetour(nint ctx, nint dss, uint stencilRef)
@@ -554,7 +613,8 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
         }
     }
 
-    // Each draw the game makes passes through here: kept as short as possible (and measured).
+    // Every single thing the game draws passes through the four hooks below (thousands per frame), so all
+    // they do is look at one flag. Only draws into a picture we're waiting for get here.
     private void TimedBeforeDraw(nint ctx)
     {
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -564,10 +624,10 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
         FlatBackgroundRenderer.Perf.AddPart(FlatBackgroundRenderer.Perf.PartHooks, System.Diagnostics.Stopwatch.GetTimestamp() - t0);
     }
 
-    private void DrawIndexedDetour(nint ctx, uint count, uint start, int baseVertex) { TimedBeforeDraw(ctx); _drawIndexed!.Original(ctx, count, start, baseVertex); }
-    private void DrawDetour(nint ctx, uint count, uint start) { TimedBeforeDraw(ctx); _draw!.Original(ctx, count, start); }
-    private void DrawIndexedInstancedDetour(nint ctx, uint a, uint b, uint c, int d, uint e) { TimedBeforeDraw(ctx); _drawIndexedInstanced!.Original(ctx, a, b, c, d, e); }
-    private void DrawInstancedDetour(nint ctx, uint a, uint b, uint c, uint d) { TimedBeforeDraw(ctx); _drawInstanced!.Original(ctx, a, b, c, d); }
+    private void DrawIndexedDetour(nint ctx, uint count, uint start, int baseVertex) { if(_watchDraws) TimedBeforeDraw(ctx); _drawIndexed!.Original(ctx, count, start, baseVertex); }
+    private void DrawDetour(nint ctx, uint count, uint start) { if(_watchDraws) TimedBeforeDraw(ctx); _draw!.Original(ctx, count, start); }
+    private void DrawIndexedInstancedDetour(nint ctx, uint a, uint b, uint c, int d, uint e) { if(_watchDraws) TimedBeforeDraw(ctx); _drawIndexedInstanced!.Original(ctx, a, b, c, d, e); }
+    private void DrawInstancedDetour(nint ctx, uint a, uint b, uint c, uint d) { if(_watchDraws) TimedBeforeDraw(ctx); _drawInstanced!.Original(ctx, a, b, c, d); }
 
     // ---------- Painting ----------
 
@@ -686,6 +746,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
         _omSetBlendState?.Dispose(); _omSetRenderTargets?.Dispose(); _omSetDepthStencilState?.Dispose();
         _present?.Dispose();
         _present = null;
+        _hooksOn = false;
         _omSetDepthStencilState = null;
         _drawIndexed = null; _draw = null; _drawIndexedInstanced = null; _drawInstanced = null;
         _omSetBlendState = null; _omSetRenderTargets = null;

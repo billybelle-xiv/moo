@@ -517,7 +517,7 @@ float4 PSHqOut(VSOut i) : SV_Target
     }
 
     // The game's drawing state that the passes above change: kept and put back exactly.
-    private struct SavedState
+    internal struct SavedState
     {
         private fixed ulong _rtvs[8];
         private fixed ulong _srvs[4];

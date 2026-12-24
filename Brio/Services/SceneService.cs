@@ -265,6 +265,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
             DefaultCameraState = defaultCamera?.VirtualCamera,
             PhysicsFrozen = _physicsService.IsFreezeEnabled,
             FlatBackground = global::Brio.Game.World.FlatBackgroundService.Instance?.Settings.Clone(),
+            Particles = global::Brio.Game.World.ParticleRenderer.Instance?.Settings.Clone(),
             VanillaGPose = ConfigurationService.Instance.Configuration.Interface.SaveVanillaGPoseSettings
                 ? global::Brio.Game.GPose.VanillaGPoseSettings.Capture()
                 : null,
@@ -574,6 +575,8 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
             // Flat color background (only scenes saved with this build have it).
             if(savedMeta?.FlatBackground is not null && global::Brio.Game.World.FlatBackgroundService.Instance is { } flatBackground)
                 flatBackground.Settings = savedMeta.FlatBackground.Clone();
+            if(savedMeta?.Particles is not null && global::Brio.Game.World.ParticleRenderer.Instance is { } particles)
+                particles.Settings = savedMeta.Particles.Clone();
 
             // The game's own GPose settings.
             if(savedMeta?.VanillaGPose is not null && ConfigurationService.Instance.Configuration.Interface.SaveVanillaGPoseSettings)
@@ -857,7 +860,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
                         while(global::Brio.MCDF.Game.Services.MCDFService.Instance?.IsApplyingMCDF == true && DateTime.UtcNow < deadline)
                             await Task.Delay(250);
 
-                        var result = await appearanceCapability.LoadMCDF(actorFile.McdfPath);
+                        var result = await appearanceCapability.LoadMCDF(actorFile.McdfPath, newActorIfSelf: false);
                         mcdfReloaded = result == global::Brio.API.BrioApiResult.Success;
                         if(mcdfReloaded)
                         {

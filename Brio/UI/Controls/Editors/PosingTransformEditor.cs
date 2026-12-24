@@ -310,7 +310,7 @@ public class PosingTransformEditor
         var didChange = false;
 
         bool propBool = propagate.HasFlag(TransformComponents.Position);
-        if(ImGui.Checkbox("P###propagate_position", ref propBool))
+        if(ImBrio.Checkbox("P###propagate_position", ref propBool))
         {
             didChange |= true;
             propagate = propBool ? propagate | TransformComponents.Position : propagate & ~TransformComponents.Position;
@@ -320,7 +320,7 @@ public class PosingTransformEditor
 
         ImGui.SameLine();
         propBool = propagate.HasFlag(TransformComponents.Rotation);
-        if(ImGui.Checkbox("R###propagate_rotation", ref propBool))
+        if(ImBrio.Checkbox("R###propagate_rotation", ref propBool))
         {
             didChange |= true;
             propagate = propBool ? propagate | TransformComponents.Rotation : propagate & ~TransformComponents.Rotation;
@@ -331,7 +331,7 @@ public class PosingTransformEditor
         ImGui.SameLine();
 
         propBool = propagate.HasFlag(TransformComponents.Scale);
-        if(ImGui.Checkbox("S###propagate_scale", ref propBool))
+        if(ImBrio.Checkbox("S###propagate_scale", ref propBool))
         {
             didChange |= true;
             propagate = propBool ? propagate | TransformComponents.Scale : propagate & ~TransformComponents.Scale;
