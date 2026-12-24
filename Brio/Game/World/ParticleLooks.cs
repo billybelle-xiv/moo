@@ -51,6 +51,10 @@ public class ParticleSettings
 
     public List<string>? Coins { get; set; }          // the ticked coins (null = not chosen yet)
 
+    public bool? StayPut { get; set; }                // everywhere: hung around your character for good (null = only lanterns do)
+    public float StayDistance { get; set; }           // the camera distance their size was made for (0 = not hung up yet)
+    public bool Stays() => Source == 0 && (StayPut ?? Shape is >= 33 and <= 37);
+
     public bool KeepFacesClear { get; set; } = true;
     public float FaceSize { get; set; } = 1f;
     public bool Frozen { get; set; }

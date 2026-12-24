@@ -378,6 +378,17 @@ public class ParticlesWidget(ParticlesCapability capability) : Widget<ParticlesC
             if(way == 0)
                 Slider("together", s.Together, 0f, 1f, s.Together <= 0f ? "Close together: off" : "Close together %.2f", "How close together they are. 0 = each on its own.\nHigher gathers them into little groups, tighter and tighter.\nWant more room between them? Lower the amount.", x => s.Together = x);
             if(way == 0)
+            {
+                bool stays = s.Stays();
+                if(ImBrio.Checkbox("Stay in one place###pt_stay", ref stays))
+                {
+                    s.StayPut = stays;
+                    s.StayDistance = 0f;
+                    s_changed = true;
+                }
+                Tip("On: they hang around your character for good, like real objects, however you move the camera.\nBest for big things you'd notice, like lanterns. (Lanterns do this by themselves.)\nOff: they fill the air wherever the camera goes. Best for snow, rain and dust.");
+            }
+            if(way == 0 && !s.Stays())
                 Slider("front", s.Front, 0f, 1f, "Behind you  <  %.2f  >  In front", "How many are between the camera and your characters.\n0 = all behind them, 1 = all in front.", x => s.Front = x);
             if(way is 0 or 6)
                 Slider("depth", s.Depth, 0.5f, 40f, "Reach %.1f m behind you", "How far back they go.\nWalls and scenery hide the ones behind them.", x => s.Depth = x, log: true);

@@ -133,6 +133,7 @@ guide:
       - "Where they are: more behind or more in front of your characters, how far back they go, and Blur up close for big soft ones by the camera."
       - "Come from (under Where they are): everywhere, bursting from a spot, around your character, swirling up around you, along the floor, on the camera lens, or fireworks in the sky. Sliders for the spot, strength, spread and waves show up when that one uses them. Any shape works with any of them: try hearts in a burst."
       - "Lanterns: Paper lanterns mixes round red ones with tassels, tall festival ones and plain round ones. Pick just one kind in the Shape list. The two colors are the paper, so pastel lanterns work too, and Glow is the light around them."
+      - "Stay in one place (under Where they are): particles hang around your character like real objects, however you move the camera. Lanterns do this by themselves. Off, they fill the air wherever the camera goes, which suits snow and rain."
       - "Money: Falling money uses US $1 and $100 bills. Pick just one kind, both, or cow money in the Shape list."
       - "Coins: pick Gil rain and tick the coins you want under How they look. The gil icon from the game is always there. To add your own, press Open coins folder, add two pictures named Name_front.png and Name_back.png, then Refresh. See-through parts give a coin its shape. Your pictures stay on your PC, so friends only see coins they have too."
       - "Type a name and press Save look to keep your own. Particles are saved with your scenes too."
@@ -358,6 +359,14 @@ guide:
       - "Test builds: to try new things before everyone else, turn on Get plugin testing builds in Dalamud's settings (Experimental tab), then in the plugin installer, open BillyBrio and tick Receive plugin testing versions. Test builds are marked (test build) here."
 
 changelog:
+  - version: "1.0.78"
+    date: "December 24th 2026"
+    tagline: "Hung with care"
+    items:
+      - "Lanterns now hang in fixed spots around your character. Fly between them, circle around or zoom, and they stay right there instead of appearing and disappearing as the camera moves."
+      - "New: Stay in one place (under Where they are) does the same for any look that comes from Everywhere. It's best for big things like hearts, stars or bubbles. Leave it off for snow and rain."
+      - "Particles now get bigger and smaller with the camera's zoom, like everything else in the scene."
+
   - version: "1.0.77"
     date: "December 24th 2026"
     tagline: "Right through the snow"
