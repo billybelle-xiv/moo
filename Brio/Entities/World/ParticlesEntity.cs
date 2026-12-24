@@ -23,7 +23,7 @@ public class ParticlesEntity(IServiceProvider provider) : Entity(FixedId, provid
     public override string FriendlyName => "Particles";
     public override FontAwesomeIcon Icon => FontAwesomeIcon.Snowflake;
 
-    public override int ContextButtonCount => 1;
+    public override int ContextButtonCount => 2;
     public override EntityFlags Flags => EntityFlags.HasContextButton | EntityFlags.DefaultOpen;
 
     public override void DrawContextButton()
@@ -32,6 +32,15 @@ public class ParticlesEntity(IServiceProvider provider) : Entity(FixedId, provid
         if(renderer is null)
             return;
         bool on = renderer.Settings.Enabled;
+        bool paused = renderer.Settings.Frozen;
+
+        using(ImRaii.Disabled(!on))
+        using(ImRaii.PushColor(ImGuiCol.Text, paused ? ThemeManager.CurrentTheme.Accent.AccentColorLight : ThemeManager.CurrentTheme.Text.TextDisabled))
+            if(ImBrio.FontIconButtonRight($"###{Id}_pause", paused ? FontAwesomeIcon.Play : FontAwesomeIcon.Pause, 2f,
+                paused ? "Let the particles move again" : "Pause the particles", bordered: false))
+                renderer.TogglePause();
+
+        ImGui.SameLine();
         using(ImRaii.PushColor(ImGuiCol.Text, on ? ThemeManager.CurrentTheme.Accent.AccentColorLight : ThemeManager.CurrentTheme.Text.TextDisabled))
         {
             if(ImBrio.FontIconButtonRight($"###{Id}_toggle", on ? FontAwesomeIcon.Eye : FontAwesomeIcon.EyeSlash, 1f,

@@ -53,6 +53,9 @@ public class ParticleSettings
     public bool KeepFacesClear { get; set; } = true;
     public float FaceSize { get; set; } = 1f;
     public bool Frozen { get; set; }
+    public float Speed { get; set; } = 1f;            // how fast time goes for them (1 = normal)
+    public float HeldTime { get; set; }               // the paused moment, so a saved scene comes back to it (0 = none)
+    public Vector3 HeldDrift { get; set; }
     public int Seed { get; set; } = 24;
 
     public ParticleSettings Clone() => (ParticleSettings)MemberwiseClone();
@@ -70,7 +73,8 @@ public static class ParticleLooks
     public static readonly string[] ShapeNames =
         ["Soft flake", "Snow crystal (cute)", "Sparkle", "Petal (cute)", "Leaf (cute)", "Raindrop", "Ember", "Firefly", "Bubble", "Heart", "Star", "Confetti (cute)", "Dust", "Light circle",
          "Snow crystal (3D)", "Petal (3D)", "Leaf (3D)", "Confetti (3D)", "Water drop", "Fire spark", "Lightning",
-         "Smoke", "Underwater", "Drop on the lens", "Firework", "Feather (3D)", "Butterfly (3D)", "Cow money (3D)", "$1 bill (3D)", "$100 bill (3D)", "$1 and $100 bills (3D)", "Coins (3D)"];
+         "Smoke", "Underwater", "Drop on the lens", "Firework", "Feather (3D)", "Butterfly (3D)", "Cow money (3D)", "$1 bill (3D)", "$100 bill (3D)", "$1 and $100 bills (3D)", "Coins (3D)",
+         "Rose petal (3D)", "Red lantern (3D)", "Festival lantern (3D)", "Plain paper lantern (3D)", "Lanterns, all three (3D)", "Sky lantern (3D)"];
 
     public static readonly string[] SourceNames =
         ["Everywhere", "Bursting from a spot", "Around your character", "Swirling up around you", "Along the floor", "On the camera lens", "Fireworks in the sky"];
@@ -85,7 +89,7 @@ public static class ParticleLooks
         {
             Amount = 3200, Size = 1.15f, Fall = 0.45f, Wind = -0.75f, Sway = 0.5f, Streak = 2.2f, Front = 0.22f, Blur = 0.8f, Opacity = 0.8f,
         }),
-        new("Snowflakes", "Real ice crystals in 3D, turning slowly and catching the light.", new()
+        new("Snowflakes", "24 different ice crystals in 3D, turning slowly and catching the light.", new()
         {
             Shape = 14, Amount = 260, Size = 5.5f, Variety = 0.7f, Fall = 0.07f, Wind = -0.02f, Streak = 0, Spin = 0.5f, Opacity = 1f, Glow = 0, SceneLight = 0.8f, Front = 0.2f, Blur = 0.5f,
         }),
@@ -103,6 +107,11 @@ public static class ParticleLooks
         {
             Shape = 15, Amount = 230, Size = 5f, Variety = 0.5f, SceneLight = 0.8f, Fall = 0.12f, Wind = -0.12f, Sway = 0.8f, Streak = 0, Spin = 0.9f, Opacity = 1, Glow = 0,
             Front = 0.22f, Blur = 0.7f, Color = new(1f, 0.72f, 0.81f), Color2 = new(1f, 0.92f, 0.95f),
+        }),
+        new("Rose petals", "Velvety red petals in 3D, falling slowly.\nTry other colors: white, blush, or black with red.", new()
+        {
+            Shape = 32, Amount = 150, Size = 6.5f, Variety = 0.45f, SceneLight = 0.7f, Fall = 0.12f, Wind = -0.05f, Sway = 0.7f, Streak = 0, Spin = 0.7f, Opacity = 1, Glow = 0,
+            Front = 0.22f, Blur = 0.7f, Color = new(0.82f, 0.02f, 0.07f), Color2 = new(0.46f, 0f, 0.04f),
         }),
         new("Autumn leaves", "Maple, oak and beech leaves in 3D, coming down.", new()
         {
@@ -169,6 +178,16 @@ public static class ParticleLooks
             Shape = 23, Source = 5, Amount = 70, Size = 7f, Variety = 1f, Softness = 0.2f, Fall = 0, Wind = 0, Sway = 0, Streak = 0, Spin = 0, Opacity = 1, Glow = 0, SceneLight = 0.2f,
             Power = 0.6f, Blur = 0, Color = new(1f, 1f, 1f), Color2 = new(1f, 1f, 1f),
         }),
+        new("Paper lanterns", "Glowing Chinese and Japanese lanterns hanging in the air around you.\nPick just one kind in the Shape list. The two colors are the paper.", new()
+        {
+            Shape = 36, Amount = 26, Size = 46f, Variety = 0.3f, SceneLight = 0.6f, Fall = -0.006f, Wind = 0.004f, Sway = 0.25f, Streak = 0, Spin = 0.5f, Opacity = 1, Glow = 0.45f, Brightness = 1.05f,
+            Front = 0.10f, Depth = 7f, Blur = 0.35f, Color = new(0.90f, 0.05f, 0.03f), Color2 = new(1f, 0.84f, 0.58f),
+        }),
+        new("Sky lanterns", "Paper sky lanterns drifting up into the night.", new()
+        {
+            Shape = 37, Amount = 60, Size = 24f, Variety = 0.7f, SceneLight = 0.5f, Fall = -0.035f, Wind = 0.015f, Sway = 0.3f, Streak = 0, Spin = 0.4f, Opacity = 1, Glow = 0.5f, Brightness = 1.05f,
+            Front = 0.08f, Depth = 22f, Blur = 0.35f, Color = new(1f, 0.52f, 0.16f), Color2 = new(1f, 0.66f, 0.30f),
+        }),
         new("Falling money", "Real US $1 and $100 bills raining down.\nPick only one kind, or the Bank of Moo's cow money, in the Shape list.", new()
         {
             Shape = 30, Amount = 130, Size = 11f, Variety = 0.25f, Fall = 0.16f, Wind = 0, Sway = 0.8f, Streak = 0, Spin = 0.9f, Opacity = 1, Glow = 0, SceneLight = 0.7f,
@@ -233,6 +252,8 @@ public static class ParticleLooks
         s.Coins = look.Coins ?? old.Coins;
         s.ShowBehind = old.ShowBehind;
         s.Frozen = old.Frozen;
+        s.Speed = old.Speed;
+        s.HeldTime = 0f; // a look never jumps in time: it goes on from the moment you're at
         s.Seed = old.Seed;
         return s;
     }

@@ -48,6 +48,13 @@ public class BillyBrioHotkeys : IDisposable
             if(InputManagerService.ActionKeysPressedLastFrame(InputAction.BillyBrio_Screenshot))
                 global::Brio.Game.World.FlatBackgroundRenderer.RequestCaptureConfirmed();
 
+            if(InputManagerService.ActionKeysPressedLastFrame(InputAction.BillyBrio_PauseParticles)
+                && global::Brio.Game.World.ParticleRenderer.Instance is { Settings.Enabled: true } particles)
+            {
+                particles.TogglePause();
+                Brio.PopToast(particles.Settings.Frozen ? "Particles paused" : "Particles playing", "BillyBrio");
+            }
+
             if(InputManagerService.ActionKeysPressedLastFrame(InputAction.BillyBrio_SnapToGround))
             {
                 var targets = _entityManager.GetAllSelectedTransformables();

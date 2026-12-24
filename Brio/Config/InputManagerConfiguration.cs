@@ -51,6 +51,7 @@ public class InputManagerConfiguration
         { InputAction.BillyBrio_PauseAll, new KeyConfig(VirtualKey.P, requireCtrl: true) },
         { InputAction.BillyBrio_Screenshot, new KeyConfig(VirtualKey.NO_KEY) },
         { InputAction.BillyBrio_SnapToGround, new KeyConfig(VirtualKey.NO_KEY) },
+        { InputAction.BillyBrio_PauseParticles, new KeyConfig(VirtualKey.NO_KEY) },
     };
 
     public Dictionary<InputAction, KeyConfig> KeyBindings { get; set; } = new()
@@ -98,6 +99,7 @@ public class InputManagerConfiguration
         { InputAction.BillyBrio_PauseAll, new KeyConfig(VirtualKey.P, requireCtrl: true) },
         { InputAction.BillyBrio_Screenshot, new KeyConfig(VirtualKey.NO_KEY) },
         { InputAction.BillyBrio_SnapToGround, new KeyConfig(VirtualKey.NO_KEY) },
+        { InputAction.BillyBrio_PauseParticles, new KeyConfig(VirtualKey.NO_KEY) },
     };
 
     public bool Enable { get; set; } = true;

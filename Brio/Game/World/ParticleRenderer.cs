@@ -820,6 +820,11 @@ float3 Bend(float2 p, int kind, float3 a, float3 e)
         float cup = 0.24 + 0.34 * a.x;
         v.z = cup * p.x * p.x + (0.10 + 0.30 * e.y) * p.y * p.y + 0.05 * sin(p.y * 3.0 + e.z * 6.0) * p.x;
         v.x *= 1.0 - 0.22 * cup;
+        if (Mode.w > 31.5) // rose: a deeper bowl, with the lip rolling back
+        {
+            float far1 = length(float2(p.x, (p.y + 0.9) * 0.55));
+            v.z += 0.22 * p.x * p.x + 0.16 * p.y * p.y - (0.55 + 0.5 * a.y) * pow(saturate(far1 - 0.52), 2.0) * 2.2 + 0.07 * sin(p.x * 7.0 + e.z * 6.28) * saturate(p.y);
+        }
     }
     else if (kind == 2) // leaf: folded along the middle, curling, wavy edges
     {
@@ -877,7 +882,11 @@ float3 Bend(float2 p, int kind, float3 a, float3 e)
 int SheetKind()
 {
     int shape = (int)(Mode.w + 0.5);
-    if (shape >= 31)
+    if (shape >= 33)
+        return 8; // lanterns
+    if (shape == 32)
+        return 1; // rose petals bend like the others, just more
+    if (shape == 31)
         return 7;
     if (shape >= 27)
         return 6;
@@ -958,7 +967,7 @@ SIn VSSheet(uint vid : SV_VertexID, uint nr : SV_InstanceID)
     float lean = ph.y;
     float3 hinge = float3(cos(lean), sin(lean), 0);
     float tilt = kind == 0 ? 0.95 * sin(ph.z + t * rate) : ph.z + t * rate * (kind == 3 ? 2.6 : kind == 7 ? 3.2 : 1.5);
-    if (s.blurred > 0.4 && kind != 0 && kind != 7)
+    if (s.blurred > 0.4 && kind != 0 && kind != 7 && kind != 8)
         tilt = lerp(tilt, 0.5 * sin(tilt), smoothstep(0.4, 0.8, s.blurred)); // big blurry ones aren't seen edge-on
     if (kind == 4) // feathers rock from side to side
     {
@@ -971,6 +980,11 @@ SIn VSSheet(uint vid : SV_VertexID, uint nr : SV_InstanceID)
         own = dot(go, go) > 0.000001 ? atan2(-go.x, go.y) * 0.8 : ph.x;
         hinge = normalize(float3(0.75, 0.5 * (s.c.x - 0.5), 0));
         tilt = -0.75 - 0.35 * s.c.z;
+    }
+    else if (kind == 8) // lanterns hang upright and swing a little
+    {
+        own = atan2(-Upright.x, Upright.y) + 0.10 * sin(t * (0.5 + 0.5 * s.e.z) * Fx.w * 2.0 + ph.x);
+        tilt = 0;
     }
     float3 z1 = float3(0, 0, 1);
     v = Spin3(Spin3(v, z1, own), hinge, tilt);
@@ -998,10 +1012,22 @@ SIn VSSheet(uint vid : SV_VertexID, uint nr : SV_InstanceID)
     o.lamp = float4(normalize(float3(slope * saturate(Mode.z) + Upright.xy * 0.55, 0.62)), max(here.r, max(here.g, here.b)));
 
     float4 light = SceneTint(s.px);
-    if (kind == 1 || kind == 2 || kind >= 5)
+    if (kind == 1 || kind == 2 || (kind >= 5 && kind < 8))
         light.rgb = lerp(light.rgb, max(light.r, max(light.g, light.b)).xxx, 0.5); // keeps their own color
     o.tint = float4(light.rgb * Color2.w, saturate(s.alpha * light.a * (kind == 0 ? 1.25 : 1.7))); // solid things aren't see-through
-    float layer = kind == 0 ? 7.0 + floor(s.a.z * 3.999) : kind == 1 ? 4.0 + floor(s.a.z * 2.999) : kind == 4 ? 11.0 + floor(s.a.z * 1.999) : kind == 5 ? 13.0 + floor(s.a.z * 2.999) : kind == 6 ? BillLayer(s.a.z) : kind == 7 ? coin : floor(s.a.z * 3.999);
+    // Snowflakes: 4 big ones, and 20 more that share a layer four by four.
+    float cell2 = 0;
+    float layer;
+    if (kind == 0)
+    {
+        float which = floor(s.a.z * 23.999);
+        layer = which < 4.0 ? 7.0 + which : 29.0 + floor((which - 4.0) / 4.0);
+        cell2 = which < 4.0 ? 0.0 : 1.0 + fmod(which - 4.0, 4.0);
+    }
+    else if (kind == 1)
+        layer = (Mode.w > 31.5 ? 26.0 : 4.0) + floor(s.a.z * 2.999);
+    else
+        layer = kind == 4 ? 11.0 + floor(s.a.z * 1.999) : kind == 5 ? 13.0 + floor(s.a.z * 2.999) : kind == 6 ? BillLayer(s.a.z) : kind == 7 ? coin : floor(s.a.z * 3.999);
     float shift = s.c.x;
     float3 c1 = lerp(Color1.rgb, Color2.rgb, shift * 0.45), c2 = lerp(Color1.rgb, Color2.rgb, 0.55 + 0.45 * shift);
     if (kind == 3)
@@ -1011,7 +1037,19 @@ SIn VSSheet(uint vid : SV_VertexID, uint nr : SV_InstanceID)
     }
     o.color1 = float4(c1, layer);
     o.color2 = float4(c2, s.blurred * 0.62);
-    o.rnd = float4(s.c.x, s.c.y, s.e.x, part);
+    o.rnd = float4(s.c.x, s.c.y, s.e.x, kind == 0 ? cell2 : part);
+    if (kind == 8)
+    {
+        int shape = (int)(Mode.w + 0.5);
+        float style = shape == 36 ? floor(s.a.z * 2.999) : shape == 37 ? 3.0 : float(shape - 33); // round red, tall, plain, sky
+        float3 paper = shift < 0.5 ? Color1.rgb : Color2.rgb; // one color or the other, never muddy in between
+        o.color1 = float4(paper, style);
+        // Which way it's turned, how much we look up at it, its flicker, and which letter it has.
+        float3 to = normalize(s.rel);
+        float flicker = 0.93 + 0.07 * sin(t * (5.0 + 4.0 * s.c.y) + ph.x) * sin(t * 3.1 + ph.z);
+        o.rnd = float4(0.95 * sin(ph.y + t * 0.30 * Fx.w * (0.5 + s.c.z)), clamp(to.y, -0.7, 0.7), flicker, floor(s.e.y * 3.999));
+        o.lamp.w = Color2.w;
+    }
     return o;
 }
 
@@ -1027,6 +1065,30 @@ float4 ReadSheet(float2 p, float layer, float blur, float2 dx, float2 dy)
     {
         float r = sqrt((k + 0.5) / 20.0), a = k * 2.39996;
         float4 one = Surface.SampleLevel(Clamped, float3(uv + float2(cos(a), sin(a)) * r * blur * 0.5, layer), level);
+        sum += float4(one.rgb * one.a, one.a);
+    }
+    return float4(sum.rgb / max(sum.a, 0.001), sum.a / 20.0);
+}
+
+// The same for a picture that only fills a quarter of its layer.
+float4 ReadQuarter(float2 uv, float2 cell, float layer, float blur, float2 dx, float2 dy)
+{
+    if (blur < 0.03)
+    {
+        float4 one = Surface.SampleGrad(Fine, float3((cell + clamp(uv, 0.01, 0.99)) * 0.5, layer), dx * 0.5, dy * 0.5);
+        one.a *= step(max(abs(uv.x - 0.5), abs(uv.y - 0.5)), 0.5);
+        return one;
+    }
+    float level = min(log2(max(blur * 0.5 * 256.0 * 0.42, 1.0)), 6.0);
+    float4 sum = 0;
+    [loop] for (int k = 0; k < 20; k++)
+    {
+        float r = sqrt((k + 0.5) / 20.0), a = k * 2.39996;
+        float2 at = uv + float2(cos(a), sin(a)) * r * blur * 0.5;
+        float2 inset = exp2(level) / 512.0;
+        float4 one = Surface.SampleLevel(Clamped, float3((cell + clamp(at, inset, 1.0 - inset)) * 0.5, layer), level);
+        float2 past = max(abs(at - 0.5) - 0.5, 0.0) * 256.0 / exp2(level);
+        one.a *= saturate(1.0 - max(past.x, past.y));
         sum += float4(one.rgb * one.a, one.a);
     }
     return float4(sum.rgb / max(sum.a, 0.001), sum.a / 20.0);
@@ -1051,6 +1113,150 @@ float4 ReadCoin(float2 p, float layer, float blur, float2 dx, float2 dy)
     return float4(sum.rgb / max(sum.a, 0.001), sum.a / 20.0);
 }
 
+// ---------- Paper lanterns ----------
+// Worked out per pixel, so they stay smooth at any size: a round paper body with ribs that curve
+// the way you look at it, lettering that turns with it, a light inside, caps, and a tassel.
+float4 Lantern(SIn i, float blur, float seen)
+{
+    int style = (int)(i.color1.w + 0.5); // 0 round with a tassel, 1 tall festival one, 2 plain round, 3 sky lantern
+    float2 q = i.q / 0.70;               // room around it for the glow
+    float px = max(length(ddx(q)), length(ddy(q)));
+    float soft = max(px, blur * 1.3);
+    float3 paper = i.color1.rgb;
+    float tilt = i.rnd.y;                // above 0: seen from below
+    bool pale = dot(paper, float3(0.3, 0.6, 0.1)) > 0.45;
+
+    float2 mid = float2(0, style == 0 ? 0.20 : style == 3 ? 0.06 : 0.10);
+    float H = style == 0 ? 0.56 : style == 1 ? 0.76 : style == 3 ? 0.84 : 0.68;
+    float W = style == 0 ? 0.76 : style == 1 ? 0.52 : style == 3 ? 0.62 : 0.76;
+    float2 p = q - mid;
+    float h = clamp(p.y / H, -1.0, 1.0);
+    float neck = style == 0 ? 0.40 : style == 1 ? 0.56 : 0.34;   // how wide the ends are
+    float wide;
+    if (style == 3) // a tall paper balloon, open at the bottom
+        wide = W * (0.70 + 0.30 * smoothstep(-1.0, 0.35, h)) * sqrt(saturate(1.0 - pow(saturate((h - 0.30) / 0.72), 2.6)));
+    else
+        wide = W * lerp(neck, 1.0, pow(saturate(1.0 - pow(abs(h), style == 1 ? 3.6 : 2.4)), style == 1 ? 0.62 : 0.60));
+
+    // The bamboo hoops bulge the paper a little.
+    float x1 = clamp(p.x / max(wide, 0.01), -1.0, 1.0);
+    float front = sqrt(saturate(1.0 - x1 * x1));
+    float hoops = style == 1 ? 13.0 : style == 2 ? 11.0 : 0.0;
+    float onIt = h + front * tilt * wide / H * 0.9;               // the height on the lantern this pixel shows
+    float bulge = hoops > 0.0 ? abs(sin(onIt * hoops * 1.5707963)) : 1.0;
+    float fine = saturate(1.0 - soft * hoops * 0.8);              // too small or blurred to see the hoops
+    wide *= hoops > 0.0 ? lerp(1.0, 0.972 + 0.028 * abs(sin(h * hoops * 1.5707963)), fine) : 1.0;
+
+    float side = (abs(p.x) - wide) * 0.92;
+    float body = max(side, abs(p.y) - H);
+    float inBody = smoothstep(soft, -soft, body);
+
+    // ---- the paper, lit from inside ----
+    float around = asin(clamp(x1, -0.999, 0.999)) + i.rnd.x;
+    float3 N = normalize(float3(x1, -h * 0.45, front + 0.15));
+    float heart = exp(-(p.x * p.x / (W * W) + (p.y + (style == 3 ? 0.55 : 0.12) * H) * (p.y + (style == 3 ? 0.55 : 0.12) * H) / (H * H)) * (style == 3 ? 1.5 : 1.9));
+    float lit = (0.16 + 0.34 * front + 0.62 * heart) * i.rnd.z;
+    float rib = 1.0;
+    if (hoops > 0.0)
+        rib = lerp(0.93, 0.62 + 0.38 * smoothstep(0.0, 0.42, bulge), fine);
+    else
+    {
+        float ribs = style == 0 ? 9.0 : 2.0;
+        float line2 = abs(sin(around * ribs * 0.5));
+        float thin = saturate(1.0 - soft * ribs * 0.5 / max(front, 0.15));
+        rib = lerp(0.95, 0.66 + 0.34 * smoothstep(0.0, style == 0 ? 0.30 : 0.06, line2), thin);
+    }
+    float grain = 0.96 + 0.08 * frac(sin(dot(floor(float2(around * 40.0, onIt * 60.0)), float2(12.98, 78.23))) * 43758.5);
+    // Light coming through paper gets warmer and richer; near the flame it nearly burns out.
+    float3 through = pow(max(paper, 0.004), 1.0 + 0.35 * (1.0 - saturate(lit)));
+    float3 hot = lerp(paper, float3(1.0, 0.80, 0.45), pale ? 0.55 : 0.30);
+    float3 glow = (through * lit + hot * pow(heart, 2.2) * (style == 3 ? 0.60 : 0.26)) * 1.10 * i.lamp.w;
+    float day = 0.30 + 0.30 * saturate(dot(N, i.lamp.xyz));
+    float3 col = (glow + paper * i.tint.rgb * day) * rib * lerp(1.0, grain, 0.5);
+    col = 1.10 * (1.0 - exp(-col * 1.15)); // bright paper rolls off instead of burning out
+
+    // ---- lettering: twice around, so one side always shows ----
+    if (style < 2)
+    {
+        float turn = frac(around / 3.14159265 + 0.5) - 0.5;
+        float big = style == 0 ? 0.46 : 0.42;
+        float2 at = float2(turn * 3.14159265 * W, onIt * H) / big;
+        float2 tuv = float2(at.x, -at.y) * 0.5 + 0.5;
+        if (max(abs(at.x), abs(at.y)) < 0.98)
+        {
+            float level = log2(max(soft / big * 256.0 / max(front, 0.3), 1.0));
+            float4 four = Surface.SampleLevel(Clamped, float3(tuv, style == 0 ? 68.0 : 69.0), level);
+            float ink = i.rnd.w < 0.5 ? four.r : i.rnd.w < 1.5 ? four.g : i.rnd.w < 2.5 ? four.b : four.a;
+            float3 inkCol = pale ? (style == 0 ? float3(0.62, 0.04, 0.03) : float3(0.05, 0.03, 0.03)) * (0.5 + 0.5 * lit) * i.lamp.w
+                                 : float3(1.0, 0.72, 0.26) * (0.55 + 0.65 * lit) * i.lamp.w;
+            col = lerp(col, inkCol * lerp(1.0, rib, 0.5), ink * 0.94);
+        }
+        // a painted band at both ends
+        float band = smoothstep(0.70 - soft, 0.70 + soft, abs(onIt)) * (style == 1 ? 1.0 : 0.0);
+        float3 bandCol = pale ? float3(0.72, 0.05, 0.04) : float3(0.06, 0.04, 0.04);
+        col = lerp(col, (bandCol * lit * 1.1 * i.lamp.w + bandCol * i.tint.rgb * day) * rib, band * 0.92);
+    }
+
+    float a = inBody;
+    float3 sum = col * inBody;
+
+    // ---- the ends, string and tassel ----
+    float3 trim = style == 1 ? float3(0.045, 0.035, 0.035) : float3(0.86, 0.58, 0.20);
+    float3 trimLit = trim * (i.tint.rgb * 0.45 + 0.42 * i.lamp.w);
+    if (style < 3)
+    {
+        float capW = W * neck * 1.02, capH = style == 1 ? 0.060 : 0.045;
+        float bow = sqrt(saturate(1.0 - pow(p.x / capW, 2.0))) * capW * tilt;
+        [loop] for (int e = 0; e < 2; e++)
+        {
+            float2 c = float2(p.x, p.y + bow * 0.9 - (e == 0 ? 1.0 : -1.0) * (H + capH * 0.55));
+            float cap = smoothstep(soft, -soft, max(abs(c.x) - capW, abs(c.y) - capH));
+            float shine = 0.55 + 0.9 * pow(saturate(1.0 - abs(p.x / capW + 0.35)), 2.0);
+            sum = lerp(sum, trimLit * shine, cap);
+            a = max(a, cap);
+        }
+        float cord = smoothstep(soft, -soft, abs(p.x) - 0.010) * step(H, p.y) * step(p.y, H + 0.24);
+        sum = lerp(sum, trimLit * 0.8, cord * (1.0 - a));
+        a = max(a, cord);
+        if (style == 0)
+        {
+            // a knot, then silk threads that fan out and sway
+            float2 k = float2(p.x, p.y + H + 0.13);
+            float knot = smoothstep(soft, -soft, length(k) - 0.055);
+            float down = saturate((-p.y - H - 0.17) / 0.46);
+            float bend = 0.10 * down * down * sin(i.rnd.x * 3.0 + Cam.w * 1.3 * Fx.w);
+            float fan = 0.045 + 0.055 * sqrt(down);
+            float silk = smoothstep(soft, -soft, abs(p.x - bend) - fan) * step(0.001, down) * smoothstep(1.0, 0.93, down);
+            float strand = lerp(0.8, 0.62 + 0.38 * sin((p.x - bend) / fan * 16.0), saturate(1.0 - soft * 40.0));
+            float3 silkCol = float3(0.80, 0.07, 0.05) * (i.tint.rgb * 0.45 + 0.5 * i.lamp.w * (1.1 - 0.7 * down)) * strand;
+            sum = lerp(sum, silkCol, silk);
+            a = max(a, silk);
+            sum = lerp(sum, trimLit * 1.1, knot);
+            a = max(a, knot);
+        }
+    }
+    else
+    {
+        // the open bottom: a dark rim, and the flame's light inside when seen from below
+        float rimW = W * 0.70;
+        float2 c = float2(p.x / rimW, (p.y + H) / max(rimW * abs(tilt), 0.018));
+        float ring = length(c);
+        float open = smoothstep(1.0 + soft * 3.0, 1.0 - soft * 3.0, ring);
+        float3 inside = tilt > 0.0 ? float3(1.0, 0.62, 0.22) * (0.7 + 1.1 * exp(-ring * ring * 5.0)) * i.lamp.w * i.rnd.z : float3(0.25, 0.10, 0.03);
+        sum = lerp(sum, inside, open);
+        a = max(a, open);
+        float edge = smoothstep(0.12 + soft * 3.0, 0.02, abs(ring - 1.0)) * 0.7;
+        sum = lerp(sum, float3(0.16, 0.08, 0.03) * i.lamp.w, edge * a);
+    }
+
+    // The air around it catches the light.
+    float reach = length(float2(q.x, (q.y - mid.y) * 0.92)) * 0.70;
+    float air = pow(saturate(1.0 - reach / 0.98), 2.4) * Fx.y * 1.5 * i.rnd.z * i.lamp.w;
+    float3 halo = lerp(paper, float3(1.0, 0.70, 0.35), 0.45) * air * (1.0 - a);
+    float k2 = i.tint.a * seen;
+    return float4((sum + halo) * k2, a * k2 * (1.0 - Mode.y));
+}
+
 float4 PSSheet(SIn i) : SV_Target
 {
     float2 uv = float2(i.q.x, -i.q.y) * 0.5 + 0.5;
@@ -1060,6 +1266,8 @@ float4 PSSheet(SIn i) : SV_Target
         discard;
     int kind = SheetKind();
     float blur = i.color2.w;
+    if (kind == 8)
+        return Lantern(i, blur, seen);
 
     float4 skin;
     float4 relief = float4(0.5, 0.5, 0.5, 0.5);
@@ -1108,8 +1316,17 @@ float4 PSSheet(SIn i) : SV_Target
             dx.x = -dx.x;
             dy.x = -dy.x;
         }
-        skin = ReadSheet(i.q, layer * 2.0, blur, dx, dy);
-        relief = Surface.SampleGrad(Fine, float3(uv, layer * 2.0 + 1.0), dx * (1.0 + blur * 40.0), dy * (1.0 + blur * 40.0));
+        if (kind == 0 && i.rnd.w > 0.5) // one of the snowflakes that share a layer
+        {
+            float2 cell = float2(fmod(i.rnd.w - 1.0, 2.0), floor((i.rnd.w - 1.0) / 2.0));
+            skin = ReadQuarter(uv, cell, layer * 2.0, blur, dx, dy);
+            relief = Surface.SampleGrad(Fine, float3((cell + clamp(uv, 0.01, 0.99)) * 0.5, layer * 2.0 + 1.0), dx * 0.5 * (1.0 + blur * 40.0), dy * 0.5 * (1.0 + blur * 40.0));
+        }
+        else
+        {
+            skin = ReadSheet(i.q, layer * 2.0, blur, dx, dy);
+            relief = Surface.SampleGrad(Fine, float3(uv, layer * 2.0 + 1.0), dx * (1.0 + blur * 40.0), dy * (1.0 + blur * 40.0));
+        }
     }
     if (skin.a <= 0.004)
         discard;
@@ -1183,7 +1400,10 @@ float4 PSSheet(SIn i) : SV_Target
     else
     {
         float3 albedo = lerp(i.color1.rgb, i.color2.rgb, skin.g);
-        if (kind == 1)
+        bool rose = kind == 1 && Mode.w > 31.5;
+        if (rose)
+            albedo = lerp(albedo, float3(0.86, 0.72, 0.42), skin.b * 0.55); // the pale foot of the petal
+        else if (kind == 1)
             albedo = lerp(albedo, albedo * float3(0.93, 0.52, 0.62), skin.b * 0.75); // deeper pink at the base
         else
             albedo = lerp(albedo, albedo * 0.35 + float3(0.10, 0.055, 0.02), skin.b * 0.5); // dry, brown edges and spots
@@ -1192,11 +1412,14 @@ float4 PSSheet(SIn i) : SV_Target
             albedo = lerp(albedo, dot(albedo, float3(0.3, 0.6, 0.1)).xxx, 0.10) * (kind == 1 ? 0.98 : 0.94) + 0.01;
         // Thin things glow a little when the light is behind them.
         float glow = saturate(-lit) * (1.0 - 0.6 * relief.z);
-        float soft2 = kind == 1 ? 0.80 : 0.66;
+        float soft2 = rose ? 0.50 : kind == 1 ? 0.80 : 0.66;
         float3 shade = soft2 + (1.20 - soft2) * saturate(lit * 0.85 + 0.15);
         col = albedo * shade;
         col += albedo * albedo * glow * (kind == 1 ? 0.55 : 0.85);
-        col += (kind == 1 ? 0.06 * pow(ndh, 10.0) + 0.10 * edgeOn : 0.13 * pow(ndh, 26.0) + 0.03 * edgeOn) * (0.4 + around);
+        if (rose) // velvet: it lights up where it curves away
+            col += (albedo * 1.3 + 0.03) * pow(1.0 - saturate(N.z), 1.6) * (0.35 + around) + 0.05 * pow(ndh, 6.0) * around;
+        else
+            col += (kind == 1 ? 0.06 * pow(ndh, 10.0) + 0.10 * edgeOn : 0.13 * pow(ndh, 26.0) + 0.03 * edgeOn) * (0.4 + around);
         col *= i.tint.rgb;
     }
 
@@ -1256,7 +1479,7 @@ float4 PSMirror(FullOut i) : SV_Target
     private const int MaxDrawn = 40000;
     private const int MaxSheets = 6000;      // real 3D pieces have 128 triangles each
     private const uint SheetVertices = 8 * 8 * 6;
-    private const int SurfaceSize = 512, SurfaceLayers = 52;
+    private const int SurfaceSize = 512, SurfaceLayers = 70;
     private const uint LightW = 48, LightH = 27, MirrorW = 640, MirrorH = 360;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -1319,6 +1542,8 @@ float4 PSMirror(FullOut i) : SV_Target
     private long _lastTick;
     private float _clock;
     private Vector3 _drift;
+    private Vector3 _velocity;                 // how fast they're drifting right now
+    private ParticleSettings? _timeOf;         // whose paused moment we're at
     private float _layoutDistance, _layoutView; // what the boxes are sized for (changed in steps, so they don't reshuffle all the time)
     private float _fade;
 
@@ -1346,6 +1571,41 @@ float4 PSMirror(FullOut i) : SV_Target
     private bool ShouldRun => !_failed && Settings.Enabled && FilmLook.InGPose;
 
     public CoinPurse Coins => _coins;
+
+    /// <summary>Holds all of them still, or lets them go on from there.</summary>
+    public void TogglePause()
+    {
+        Settings.Frozen = !Settings.Frozen;
+        KeepMoment();
+        _config.ApplyChange();
+    }
+
+    // ---------- The scrubber ----------
+    /// <summary>How many seconds the scrubber covers. Playing on past the end starts it over from the left.</summary>
+    public const float ScrubLength = 60f;
+
+    /// <summary>Where the scrubber is, in seconds.</summary>
+    public float ScrubTime => _clock % ScrubLength;
+
+    /// <summary>Holds them still and moves them to another moment on the scrubber.</summary>
+    public void ScrubTo(float time) => ScrubBy(Math.Clamp(time, 0f, ScrubLength - 0.01f) - ScrubTime);
+
+    /// <summary>Holds them still and moves them a bit back or forward in time.</summary>
+    public void ScrubBy(float seconds)
+    {
+        Settings.Frozen = true;
+        float to = Math.Clamp(_clock + seconds, 0f, 3600f);
+        _drift += _velocity * (to - _clock); // the wind and the fall go back and forth with it
+        _clock = to;
+        KeepMoment();
+    }
+
+    private void KeepMoment()
+    {
+        Settings.HeldTime = Settings.Frozen ? MathF.Max(_clock, 0.001f) : 0f;
+        Settings.HeldDrift = _drift;
+        _timeOf = Settings;
+    }
 
     /// <summary>BillyDrop paints over the background after the scene is done, so the particles go on after it.</summary>
     private static bool AfterBillyDrop => FlatBackgroundService.Instance is { IsActive: true } flat && flat.Settings.ExactColor
@@ -1793,12 +2053,26 @@ float4 PSMirror(FullOut i) : SV_Target
         var level = Vector3.Cross(forward, Vector3.UnitY);
         level = level.LengthSquared() < 1e-3f ? right : Vector3.Normalize(level);
         var velocity = ((Vector3.UnitY * -s.Fall) + (level * s.Wind)) * frame;
+        _velocity = velocity;
+        if(!ReferenceEquals(_timeOf, s))
+        {
+            // A scene or another look was loaded: go to its paused moment, or stay at this one.
+            _timeOf = s;
+            if(s.Frozen && s.HeldTime > 0f)
+            {
+                _clock = Math.Clamp(s.HeldTime, 0f, 3600f);
+                _drift = s.HeldDrift;
+            }
+            else if(s.Frozen)
+                KeepMoment();
+        }
         if(!s.Frozen && !capturing)
         {
-            _clock += dt;
+            float passed = dt * Math.Clamp(s.Speed, 0.05f, 4f); // slow motion or fast forward
+            _clock += passed;
             if(_clock > 3600f)
                 _clock = 0f; // stays exact however long GPose is open
-            _drift += velocity * dt;
+            _drift += velocity * passed;
         }
 
         var flow = new Vector2(Vector3.Dot(velocity, right), Vector3.Dot(velocity, up));
@@ -1851,8 +2125,8 @@ float4 PSMirror(FullOut i) : SV_Target
 
     // ---------- Order, and the 3D surfaces ----------
 
-    private static bool IsSheet(int shape) => shape is (>= 14 and <= 17) or (>= 25 and <= 31);
-    private bool NeedsSurface => Settings.Shape is (>= 14 and <= 16) or 21 or (>= 25 and <= 30);
+    private static bool IsSheet(int shape) => shape is (>= 14 and <= 17) or (>= 25 and <= 37);
+    private bool NeedsSurface => Settings.Shape is (>= 14 and <= 16) or 21 or (>= 25 and <= 30) or (>= 32 and <= 37);
     private bool NeedsCoins => Settings.Shape == 31;
 
     // The same random numbers as the shader's Rand(id, 1).

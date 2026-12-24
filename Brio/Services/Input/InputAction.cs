@@ -50,6 +50,7 @@ public enum InputAction
     BillyBrio_PauseAll,
     BillyBrio_Screenshot,
     BillyBrio_SnapToGround,
+    BillyBrio_PauseParticles,
 }
 
 public enum InputOverlayAction

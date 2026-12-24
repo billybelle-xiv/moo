@@ -39,13 +39,12 @@ public class ParticlesWidget(ParticlesCapability capability) : Widget<ParticlesC
             s_changed = true;
         }
         ImGui.SameLine();
-        bool frozen = s.Frozen;
-        if(ImBrio.Checkbox("Freeze###pt_freeze", ref frozen))
-        {
-            s.Frozen = frozen;
-            s_changed = true;
-        }
-        Tip("Stops them in the air so you can frame your shot.\nScreenshots always freeze them by themselves.");
+        // Sized for the longer word, so nothing next to it jumps when it changes.
+        float pauseWidth = ImGui.CalcTextSize("Pause").X + (44f * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale);
+        using(ImRaii.PushColor(ImGuiCol.Button, UI.Theming.ThemeManager.CurrentTheme.Accent.AccentColor, s.Frozen))
+            if(ImBrio.Button($"{(s.Frozen ? "Play" : "Pause")}###pt_pause", s.Frozen ? Dalamud.Interface.FontAwesomeIcon.Play : Dalamud.Interface.FontAwesomeIcon.Pause, new Vector2(pauseWidth, 0), s.Frozen ? "They're holding still, right where they are. Click to let them move again."
+                     : "Holds every particle exactly where it is: falling, spinning, glowing, everything.\nThe pause button next to Particles in the list does the same, and you can set a hotkey for it.\nScreenshots always hold them still by themselves."))
+                renderer.TogglePause();
         ImGui.SameLine();
         if(ImGui.Button("Shuffle###pt_shuffle"))
         {
@@ -57,6 +56,9 @@ public class ParticlesWidget(ParticlesCapability capability) : Widget<ParticlesC
         if(renderer.Status.Length > 0 && s.Enabled)
             ImGui.TextColored(new Vector4(1f, 0.6f, 0.6f, 1f), renderer.Status);
 
+        using(ImRaii.Disabled(!s.Enabled))
+            DrawScrubber(renderer, s);
+
         DrawLooks(renderer, config);
         s = renderer.Settings; // picking a look replaces it
 
@@ -65,6 +67,48 @@ public class ParticlesWidget(ParticlesCapability capability) : Widget<ParticlesC
 
         if(s_changed)
             config.ApplyChange();
+    }
+
+    // Like the animation scrubber: drag to any moment and they stay there until you press Play.
+    private static void DrawScrubber(ParticleRenderer renderer, ParticleSettings s)
+    {
+        ImBrio.SeparatorText("Particle Scrubber");
+
+        float step = 25f * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale;
+        float spacing = ImGui.GetStyle().ItemSpacing.X;
+        const string tip = "Holds them still and moves them a tenth of a second.\nKeep it pressed to keep going.";
+
+        ImGui.PushButtonRepeat(true);
+        if(ImBrio.FontIconButton("pt_scrub_back", Dalamud.Interface.FontAwesomeIcon.StepBackward, tip))
+            renderer.ScrubBy(-0.1f);
+        s_changed |= ImGui.IsItemDeactivated();
+        ImGui.PopButtonRepeat();
+
+        ImGui.SameLine();
+        float time = renderer.ScrubTime;
+        ImGui.SetNextItemWidth(MathF.Max(60f, ImGui.GetContentRegionAvail().X - step - spacing));
+        bool moved = ImBrio.FillSlider("###pt_scrub", ref time, 0f, ParticleRenderer.ScrubLength, "%.2f s", ImGuiSliderFlags.AlwaysClamp);
+        // Holding it pauses them, even before it moves (otherwise they'd run away from the handle).
+        if(moved)
+            renderer.ScrubTo(time);
+        else if(ImGui.IsItemActive())
+            renderer.ScrubBy(0f);
+        s_changed |= ImGui.IsItemDeactivated();
+        Tip("Drag to any moment: the snow falls or rises, petals turn, lanterns swing, fireworks go off.\nThey stay there until you press Play. Ctrl+click to type a time.\nIt covers a minute, then starts over from the left.");
+
+        ImGui.SameLine();
+        ImGui.PushButtonRepeat(true);
+        if(ImBrio.FontIconButton("pt_scrub_forward", Dalamud.Interface.FontAwesomeIcon.StepForward, tip))
+            renderer.ScrubBy(0.1f);
+        s_changed |= ImGui.IsItemDeactivated();
+        ImGui.PopButtonRepeat();
+
+        Slider("speed", s.Speed, 0.05f, 4f, "Speed %.2fx", "Slow motion on the left, fast forward on the right. Great for videos and gifs.\nEverything follows: falling, spinning, swinging, twinkling.\nRight-click: back to normal speed (1x).", x => s.Speed = x, log: true);
+        if(ImGui.IsItemClicked(ImGuiMouseButton.Right))
+        {
+            s.Speed = 1f;
+            s_changed = true;
+        }
     }
 
     private static void DrawLooks(ParticleRenderer renderer, ConfigurationService config)

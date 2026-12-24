@@ -26,12 +26,16 @@ guide:
   - title: "Particles (snow, petals, sparkles...)"
     icon: "Snowflake"
     items:
-      - "Click Particles in the list (right under BillyDrop) and pick one of the 29 looks: snow, cherry blossoms, rain, beach splash, fire sparks, electricity, smoke, floor fog, magic swirl, butterflies, fireworks, falling money and more. The eye turns them on and off, and clicking a look again puts its sliders back."
+      - "Click Particles in the list (right under BillyDrop) and pick one of the 32 looks: snow, cherry blossoms, rose petals, paper lanterns, sky lanterns, rain, beach splash, fire sparks, electricity, smoke, floor fog, magic swirl, butterflies, fireworks, falling money and more. The eye turns them on and off, and clicking a look again puts its sliders back."
       - "They're really in the scene: some go behind your characters and some in front, and Keep faces clear (on by default) stops anything drifting over a face. In front of you and Behind you turn each side on or off."
       - "How they look: shape, two colors that mix, how many, size, softness, brightness, glow and twinkle. Match scene light makes them pick up the color and brightness around them. Shapes marked (3D) turn in the air and catch the light; the ones marked (cute) are the simple drawn versions."
-      - "How they move: rise or fall, wind, sway, spin, and Streak for a slow shutter look. Freeze stops them in the air when you like where they are, and Shuffle gives you a new arrangement."
+      - "How they move: rise or fall, wind, sway, spin, and Streak for a slow shutter look. Shuffle gives you a new arrangement."
+      - "Pause holds every particle exactly where it is (falling, spinning, glowing, everything) until you press Play. It's at the top of the settings and next to Particles in the list, and you can give it a hotkey in Settings > Input > BillyBrio."
+      - "Particle Scrubber: works like the animation scrubber. Drag it to any moment of a minute and they stay there until you press Play, so you can catch the perfect splash or firework. The step buttons move a tenth of a second at a time. The moment you paused at is saved with your scenes."
+      - "Speed (under the scrubber): from dreamy slow motion to 4x fast forward, handy for videos and gifs. Everything follows it, and right-clicking it goes back to normal."
       - "Where they are: more behind or more in front of your characters, how far back they go, and Blur up close for big soft ones by the camera."
       - "Come from (under Where they are): everywhere, bursting from a spot, around your character, swirling up around you, along the floor, on the camera lens, or fireworks in the sky. Sliders for the spot, strength, spread and waves show up when that one uses them. Any shape works with any of them: try hearts in a burst."
+      - "Lanterns: Paper lanterns mixes round red ones with tassels, tall festival ones and plain round ones. Pick just one kind in the Shape list. The two colors are the paper, so pastel lanterns work too, and Glow is the light around them."
       - "Money: Falling money uses US $1 and $100 bills. Pick just one kind, both, or cow money in the Shape list."
       - "Coins: pick Gil rain and tick the coins you want under How they look. The gil icon from the game is always there. To add your own, press Open coins folder, add two pictures named Name_front.png and Name_back.png, then Refresh. See-through parts give a coin its shape. Your pictures stay on your PC, so friends only see coins they have too."
       - "Type a name and press Save look to keep your own. Particles are saved with your scenes too."
@@ -139,7 +143,7 @@ guide:
       - "Two styles: one where only things brighter than the Threshold glow, and a very wide, soft glow over the whole background."
       - "Strength is how much glow you get, and Width (or Size) is how far it spreads."
       - "Spill onto characters lets a little of the glow reach them: 0 keeps them completely clean, and a little helps them sit in the scene. Soft edge is how gently the glow fades at their outlines."
-      - "It works together with ReShade. Turn the same bloom off there, so you don't get it twice (and on your characters)."
+      - "It works together with ReShade. Turn the same bloom off there, so you don't get it twice (and on your characters). The Effect Shader Toggler add-on (REST) works too."
       - "It pauses while BillyDrop is on, because there's no background to glow."
 
   - title: "Lights like a film set"
@@ -202,13 +206,29 @@ guide:
     icon: "Keyboard"
     items:
       - "Speed readout (Settings > Advanced): how much of your PC's time BillyBrio takes each frame, and on what. BillyDrop, BillyBloom, particles and the portrait previewer cost next to nothing while they're all off."
-      - "Hotkeys (Settings > Input > BillyBrio): Grab tool on/off (Ctrl+G), Pause / play all actors (Ctrl+P), plus Take screenshot and Snap to ground (set your own keys)."
+      - "Hotkeys (Settings > Input > BillyBrio): Grab tool on/off (Ctrl+G), Pause / play all actors (Ctrl+P), plus Take screenshot, Snap to ground and Pause / play the particles (set your own keys)."
       - "Hide the game's windows in GPose: only BillyBrio's windows stay on screen (the game's questions, like End group pose?, always stay)."
       - "Save power when nothing moves (on by default): GPose draws fewer frames while the camera is still and you're not touching anything, so your PC runs cooler. Full speed the moment you move."
       - "This guide is always here in the Guide tab of the What's New window."
       - "Test builds: to try new things before everyone else, turn on Get plugin testing builds in Dalamud's settings (Experimental tab), then in the plugin installer, open BillyBrio and tick Receive plugin testing versions. Test builds are marked (test build) here."
 
 changelog:
+  - version: "1.0.74"
+    date: "December 24th 2026"
+    tagline: "Light the lanterns"
+    testing: true
+    items:
+      - "Fix: BillyBloom (and the particles) could make ReShade look switched off if you use its Effect Shader Toggler add-on (REST). ReShade was running its effects on one of BillyBrio's work pictures instead of your screen."
+      - "New: Pause button for the particles. It holds every one of them exactly where it is. It's at the top of the Particles settings, next to Particles in the list, and can have a hotkey (Settings > Input > BillyBrio)."
+      - "New: Particle Scrubber, just like the animation scrubber. Drag back and forth to find the exact moment you want, or use the step buttons. The paused moment is saved with your scenes."
+      - "New: Speed slider for the particles, from slow motion to 4x, for videos and gifs."
+      - "New look: Paper lanterns. Glowing Chinese and Japanese lanterns with ribs, tassels and lettering that turns with them. Pick just one kind in the Shape list."
+      - "New look: Sky lanterns, drifting up into the night."
+      - "New look: Rose petals, velvety and curling in 3D."
+      - "Snowflakes now have 24 different designs instead of 4."
+      - "Test this: with ReShade and REST on, turn on BillyBloom, then particles, then both. Your ReShade effects should stay on the whole time."
+      - "Test this too: hang some lanterns behind your character at night, look up at them, and try Pause while the camera moves. Then scrub through Fireworks or Beach splash, save the scene and load it again: they should be at the same moment."
+
   - version: "1.0.73"
     date: "December 24th 2026"
     tagline: "Fresh paint"

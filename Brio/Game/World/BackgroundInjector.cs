@@ -189,10 +189,14 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
     {
         BloomDone = true; // once per frame, whatever happens
         t_busy = true;
+        var c = (ID3D11DeviceContext*)ctx;
+        ID3D11PixelShader* gameShader = null;
+        bool stoodBy = false;
         try
         {
+            stoodBy = StandBy(c, &gameShader);
             if(WantBloom)
-                BackgroundBloom.Instance?.Apply((ID3D11DeviceContext*)ctx, screenPicture);
+                BackgroundBloom.Instance?.Apply(c, screenPicture);
         }
         catch(Exception ex)
         {
@@ -202,7 +206,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
         try
         {
             if(WantParticles)
-                ParticleRenderer.Instance?.Apply((ID3D11DeviceContext*)ctx, screenPicture);
+                ParticleRenderer.Instance?.Apply(c, screenPicture);
         }
         catch(Exception ex)
         {
@@ -211,8 +215,53 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
         }
         finally
         {
+            if(stoodBy)
+            {
+                // The game's own shader again: this is what makes ReShade's add-on get ready for the game's draw.
+                c->PSSetShader(gameShader, null, 0);
+                if(gameShader != null)
+                    gameShader->Release();
+            }
             t_busy = false;
         }
+    }
+
+    // ReShade can run before the game's windows with its Effect Shader Toggler add-on (REST). It waits for the
+    // shader the windows use, then runs every effect on the next draw, into whatever picture is bound. That's
+    // the very moment we draw at, so it ran ReShade on one of our small work pictures instead of the screen, and
+    // ReShade looked switched off. It lets go of the next draw as soon as it sees another shader it knows. It only
+    // knows shaders made on the game's own device (ours are made on Dalamud's), so one of those goes first.
+    private ID3D11PixelShader* _standBy;
+    private bool _standByFailed;
+
+    private bool StandBy(ID3D11DeviceContext* c, ID3D11PixelShader** gameShader)
+    {
+        if(_standBy == null)
+        {
+            if(_standByFailed)
+                return false;
+            ID3D11Device* device = null;
+            c->GetDevice(&device); // from the game's drawing itself, so ReShade is told about the new shader
+            var code = device == null ? null : Compile("PSMain", "ps_5_0");
+            if(code != null)
+            {
+                ID3D11PixelShader* made;
+                if(device->CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), null, &made).SUCCEEDED)
+                    _standBy = made;
+                code->Release();
+            }
+            if(device != null)
+                device->Release();
+            if(_standBy == null)
+            {
+                _standByFailed = true;
+                Brio.Log.Warning("[Bloom] Couldn't make the stand-by shader: ReShade's Effect Shader Toggler may skip its effects.");
+                return false;
+            }
+        }
+        c->PSGetShader(gameShader, null, null);
+        c->PSSetShader(_standBy, null, 0);
+        return true;
     }
 
     // The game is about to show the frame, with ReShade and Dalamud drawing inside this call. With no game
@@ -763,6 +812,8 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
         if(_rasterizer != null) _rasterizer->Release();
         if(_cb != null) _cb->Release();
         if(_ps != null) _ps->Release();
+        if(_standBy != null) _standBy->Release();
+        _standBy = null;
         if(_vs != null) _vs->Release();
         if(_device != null) _device->Release();
         _depthMode = null; _stencilMode = null; _rasterizer = null; _cb = null; _ps = null; _vs = null; _device = null;

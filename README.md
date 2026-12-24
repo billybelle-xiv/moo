@@ -14,7 +14,7 @@
 - Screenshots at 1080p, 1440p or 4K, optionally rendered at double size and shrunk, using the free [Custom Resolution](https://gitea.0x0a.de/0x0ade/DP-CustomResolution) plugin (optional). BillyBrio hides the HUD, waits for ReShade to catch up and freezes motion and physics for you.
 
 **Particles** *(in test builds for now)*
-- 29 looks that sit in your scene, some behind your characters and some in front: snow, cherry blossoms, rain, beach splash, fire sparks, electricity, smoke, floor fog, butterflies, fireworks, falling money, spinning coins and more.
+- 32 looks that sit in your scene, some behind your characters and some in front: snow, cherry blossoms, rose petals, glowing paper lanterns, rain, beach splash, fire sparks, electricity, smoke, floor fog, butterflies, fireworks, falling money, spinning coins and more.
 - Sliders for how they look, how they move and where they come from. Save your own looks, and add your own coin pictures.
 - Screenshots save them as separate transparent layers (in front and behind), ready for Photoshop.
 
