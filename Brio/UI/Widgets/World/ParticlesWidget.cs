@@ -4,6 +4,7 @@ using Brio.Config;
 using Brio.Game.World;
 using Brio.UI.Widgets.Core;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface;
 using Dalamud.Interface.Utility.Raii;
 using System;
 using System.Linq;
@@ -22,6 +23,7 @@ public class ParticlesWidget(ParticlesCapability capability) : Widget<ParticlesC
         + "Off: the particles are simply part of a normal screenshot, ReShade included.\nTransparent screenshots leave them out then.";
     private static string s_newName = "";
     private static bool s_changed;
+    private static ParticleSettings? s_before; // how it was before you picked the current look
 
     public override void DrawBody()
     {
@@ -111,62 +113,149 @@ public class ParticlesWidget(ParticlesCapability capability) : Widget<ParticlesC
         }
     }
 
+    // What each look gets in the dropdown: a picture and its color, sorted so they're easy to find.
+    private static readonly (string Group, (string Look, FontAwesomeIcon Icon, Vector3 Color)[] Looks)[] s_groups =
+    [
+        ("Winter", [
+            ("Soft snow", FontAwesomeIcon.Snowflake, new(0.62f, 0.82f, 1f)), ("Blizzard", FontAwesomeIcon.Wind, new(0.55f, 0.72f, 0.95f)),
+            ("Snowflakes", FontAwesomeIcon.Icicles, new(0.45f, 0.78f, 1f))]),
+        ("Petals, leaves and wings", [
+            ("Cherry blossoms", FontAwesomeIcon.Fan, new(1f, 0.62f, 0.80f)), ("Rose petals", FontAwesomeIcon.Spa, new(0.93f, 0.22f, 0.34f)),
+            ("Autumn leaves", FontAwesomeIcon.Leaf, new(0.95f, 0.50f, 0.18f)), ("Butterflies", FontAwesomeIcon.Bug, new(0.72f, 0.55f, 1f)),
+            ("Feathers", FontAwesomeIcon.Feather, new(0.80f, 0.80f, 0.92f))]),
+        ("Water and weather", [
+            ("Rain", FontAwesomeIcon.CloudRain, new(0.45f, 0.65f, 0.95f)), ("Beach splash", FontAwesomeIcon.Water, new(0.25f, 0.70f, 0.92f)),
+            ("Water on the lens", FontAwesomeIcon.Tint, new(0.40f, 0.72f, 1f)), ("Underwater", FontAwesomeIcon.Fish, new(0.20f, 0.68f, 0.80f)),
+            ("Bubbles", FontAwesomeIcon.Soap, new(0.70f, 0.75f, 1f)), ("Floor fog", FontAwesomeIcon.Smog, new(0.66f, 0.70f, 0.78f)),
+            ("Smoke", FontAwesomeIcon.Smoking, new(0.60f, 0.60f, 0.66f))]),
+        ("Fire and light", [
+            ("Fire sparks", FontAwesomeIcon.Fire, new(1f, 0.50f, 0.15f)), ("Embers", FontAwesomeIcon.Burn, new(0.98f, 0.36f, 0.18f)),
+            ("Electricity", FontAwesomeIcon.Bolt, new(0.98f, 0.80f, 0.20f)), ("Fireflies", FontAwesomeIcon.Lightbulb, new(0.66f, 0.85f, 0.25f)),
+            ("Paper lanterns", FontAwesomeIcon.ToriiGate, new(0.93f, 0.25f, 0.20f)), ("Sky lanterns", FontAwesomeIcon.Moon, new(0.98f, 0.72f, 0.32f)),
+            ("Dust in the light", FontAwesomeIcon.Sun, new(0.96f, 0.78f, 0.40f)), ("Bokeh lights", FontAwesomeIcon.DotCircle, new(1f, 0.70f, 0.50f))]),
+        ("Magic", [
+            ("Sparkles", FontAwesomeIcon.HandSparkles, new(0.98f, 0.76f, 0.30f)), ("Fairy dust", FontAwesomeIcon.Magic, new(0.95f, 0.58f, 0.92f)),
+            ("Magic swirl", FontAwesomeIcon.HatWizard, new(0.60f, 0.48f, 0.98f))]),
+        ("Party and money", [
+            ("Hearts", FontAwesomeIcon.Heart, new(1f, 0.42f, 0.62f)), ("Stars", FontAwesomeIcon.Star, new(1f, 0.78f, 0.25f)),
+            ("Confetti", FontAwesomeIcon.BirthdayCake, new(0.98f, 0.55f, 0.72f)), ("Fireworks", FontAwesomeIcon.Rocket, new(0.95f, 0.40f, 0.55f)),
+            ("Falling money", FontAwesomeIcon.MoneyBillWave, new(0.38f, 0.72f, 0.42f)), ("Gil rain", FontAwesomeIcon.Coins, new(0.92f, 0.70f, 0.22f))]),
+    ];
+
+    private static (FontAwesomeIcon Icon, Vector3 Color) IconOf(string look)
+    {
+        foreach(var (_, looks) in s_groups)
+            foreach(var entry in looks)
+                if(entry.Look == look)
+                    return (entry.Icon, entry.Color);
+        return (FontAwesomeIcon.PaintBrush, new(0.80f, 0.70f, 0.90f));
+    }
+
+    // A small colored picture, then the name, over the last item (left empty for it).
+    private static void DrawIconAndName(Vector2 at, FontAwesomeIcon icon, Vector3 color, string name)
+    {
+        var dl = ImGui.GetWindowDrawList();
+        float line = ImGui.GetTextLineHeight(), box = line * 1.35f;
+        // Bright colors get lost on a light window: darker there.
+        var back = ImGui.GetStyle().Colors[(int)ImGuiCol.Text];
+        if((back.X + back.Y + back.Z) < 1.4f)
+            color *= 0.78f;
+        using(ImRaii.PushFont(UiBuilder.IconFont))
+        {
+            var text = icon.ToIconString();
+            var size = ImGui.CalcTextSize(text);
+            float scale = MathF.Min(1f, box / MathF.Max(1f, size.X));
+            dl.AddText(ImGui.GetFont(), ImGui.GetFontSize() * scale, new Vector2(at.X + ((box - (size.X * scale)) * 0.5f), at.Y + ((line - (size.Y * scale)) * 0.5f)),
+                ImGui.GetColorU32(new Vector4(color, 1f)), text);
+        }
+        dl.AddText(new Vector2(at.X + box + ImGui.GetStyle().ItemInnerSpacing.X, at.Y), ImGui.GetColorU32(ImGuiCol.Text), name);
+    }
+
+    private static bool LookRow(string id, string name, FontAwesomeIcon icon, Vector3 color, bool selected)
+    {
+        var at = ImGui.GetCursorScreenPos();
+        bool picked = ImGui.Selectable($"###{id}", selected, ImGuiSelectableFlags.None, new Vector2(0, ImGui.GetTextLineHeight()));
+        if(selected && ImGui.IsWindowAppearing())
+            ImGui.SetScrollHereY();
+        DrawIconAndName(at + new Vector2(ImGui.GetStyle().FramePadding.X, 0), icon, color, name);
+        return picked;
+    }
+
     private static void DrawLooks(ParticleRenderer renderer, ConfigurationService config)
     {
         ImGui.Spacing();
-        ImGui.TextUnformatted("Looks");
+        ImGui.TextUnformatted("Look");
         var s = renderer.Settings;
-        float right = ImGui.GetCursorPosX() + ImGui.GetContentRegionAvail().X;
-        bool first = true;
-
-        // Buttons that wrap to the next line when the window is narrow.
-        void Flow(string label)
-        {
-            float w = ImGui.CalcTextSize(label).X + (ImGui.GetStyle().FramePadding.X * 2);
-            if(!first)
-            {
-                ImGui.SameLine();
-                if(ImGui.GetCursorPosX() + w > right)
-                    ImGui.NewLine();
-            }
-            first = false;
-        }
-
-        foreach(var look in ParticleLooks.All)
-        {
-            Flow(look.Name);
-            using(ImRaii.PushColor(ImGuiCol.Button, UI.Theming.ThemeManager.CurrentTheme.Accent.AccentColor, s.Enabled && s.Look == look.Name))
-            {
-                if(ImGui.Button($"{look.Name}###pt_look_{look.Name}"))
-                {
-                    renderer.Settings = ParticleLooks.Apply(look.Name, look.Settings, s);
-                    s_changed = true;
-                }
-            }
-            Tip(look.Tip + "\nClick again to put its sliders back.");
-        }
-
         var saved = config.Configuration.Interface.SavedParticleLooks;
-        if(saved.Count > 0)
+
+        void Pick(ParticleLooks.Look look)
         {
-            ImGui.TextUnformatted("My looks");
-            first = true;
-            for(int i = 0; i < saved.Count; i++)
+            var (icon, color) = IconOf(look.Name);
+            if(LookRow($"pt_look_{look.Name}", look.Name, icon, color, s.Look == look.Name))
             {
-                Flow(saved[i].Name);
-                if(ImGui.Button($"{saved[i].Name}###pt_mine_{i}"))
+                s_before = s.Clone();
+                renderer.Settings = ParticleLooks.Apply(look.Name, look.Settings, s);
+                s_changed = true;
+            }
+            Tip(look.Tip + (s.Look == look.Name ? "\nClick again to put its sliders back." : ""));
+        }
+
+        var corner = ImGui.GetCursorScreenPos() + ImGui.GetStyle().FramePadding;
+        bool known = ParticleLooks.All.Any(x => x.Name == s.Look);
+        ImGui.SetNextItemWidth(MathF.Max(80f, ImGui.GetContentRegionAvail().X - ImGui.GetStyle().ItemSpacing.X - (25f * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale)));
+        ImGui.SetNextWindowSizeConstraints(Vector2.Zero, new Vector2(float.MaxValue, ImGui.GetTextLineHeightWithSpacing() * 20f));
+        bool open = ImGui.BeginCombo("###pt_looks", "", ImGuiComboFlags.HeightLargest);
+        if(open)
+        {
+            if(saved.Count > 0)
+            {
+                ImGui.TextDisabled("My looks");
+                for(int i = 0; i < saved.Count; i++)
                 {
-                    renderer.Settings = ParticleLooks.Apply("", saved[i].Settings, s);
-                    s_changed = true;
-                }
-                Tip("Click to use it. Right-click to remove it.");
-                if(ImGui.IsItemClicked(ImGuiMouseButton.Right))
-                {
-                    saved.RemoveAt(i);
-                    s_changed = true;
-                    break;
+                    if(LookRow($"pt_mine_{i}", saved[i].Name, FontAwesomeIcon.PaintBrush, new(0.98f, 0.55f, 0.78f), false))
+                    {
+                        s_before = s.Clone();
+                        renderer.Settings = ParticleLooks.Apply("", saved[i].Settings, s);
+                        s_changed = true;
+                    }
+                    Tip("Click to use it. Right-click to remove it.");
+                    if(ImGui.IsItemClicked(ImGuiMouseButton.Right))
+                    {
+                        saved.RemoveAt(i);
+                        s_changed = true;
+                        break;
+                    }
                 }
             }
+            foreach(var (group, looks) in s_groups)
+            {
+                ImGui.TextDisabled(group);
+                foreach(var entry in looks)
+                    foreach(var look in ParticleLooks.All)
+                        if(look.Name == entry.Look)
+                            Pick(look);
+            }
+            // Anything new that isn't sorted in yet.
+            foreach(var look in ParticleLooks.All)
+                if(!s_groups.Any(g => g.Looks.Any(x => x.Look == look.Name)))
+                    Pick(look);
+            ImGui.EndCombo();
+        }
+        else
+            Tip("32 looks to pick from, and your own.\nPick the same one again to put its sliders back.");
+        var (nowIcon, nowColor) = IconOf(known ? s.Look : "");
+        DrawIconAndName(corner, nowIcon, nowColor, known ? s.Look : "Your own look");
+
+        ImGui.SameLine();
+        if(ImBrio.FontIconButton("pt_look_undo", FontAwesomeIcon.Undo, "Undo the last pick\nBrings back the look you had before, with all the sliders the way you set them.\nClick again to swap back.", s_before is not null) && s_before is { } before)
+        {
+            var now = renderer.Settings;
+            before.Enabled = now.Enabled;
+            before.Frozen = now.Frozen;
+            before.HeldTime = 0f; // stay at this moment
+            s_before = now.Clone();
+            renderer.Settings = before;
+            s_changed = true;
         }
 
         float saveWidth = ImGui.CalcTextSize("Save look").X + (ImGui.GetStyle().FramePadding.X * 2) + ImGui.GetStyle().ItemSpacing.X;
@@ -266,6 +355,7 @@ public class ParticlesWidget(ParticlesCapability capability) : Widget<ParticlesC
                     if(ImGui.Selectable($"{ways[i]}###pt_source_{i}", i == way))
                     {
                         s.Source = i;
+                        WakeUp(s);
                         s_changed = true;
                     }
                 ImGui.EndCombo();
@@ -285,6 +375,8 @@ public class ParticlesWidget(ParticlesCapability capability) : Widget<ParticlesC
             if(way is 3 or 4 or 5)
                 Slider("power2", s.Power, 0f, 5f, way switch { 3 => "Swirl speed %.2f", 4 => "Height %.2f", _ => "Running down %.2f" },
                     way switch { 3 => "How fast the ribbons turn. Rise / Fall sets how fast they climb.", 4 => "How high it reaches off the floor.", _ => "How far some of the drops run down the lens." }, x => s.Power = x);
+            if(way == 0)
+                Slider("together", s.Together, 0f, 1f, s.Together <= 0f ? "Close together: off" : "Close together %.2f", "How close together they are. 0 = each on its own.\nHigher gathers them into little groups, tighter and tighter.\nWant more room between them? Lower the amount.", x => s.Together = x);
             if(way == 0)
                 Slider("front", s.Front, 0f, 1f, "Behind you  <  %.2f  >  In front", "How many are between the camera and your characters.\n0 = all behind them, 1 = all in front.", x => s.Front = x);
             if(way is 0 or 6)
@@ -310,6 +402,18 @@ public class ParticlesWidget(ParticlesCapability capability) : Widget<ParticlesC
         }
         Tip(LayersTip);
         ImGui.TextDisabled("Saved with your scenes.");
+    }
+
+    // Some looks only move because of where they come from (fireworks, butterflies...). Anywhere else they'd
+    // just hang there, so they get a gentle drift.
+    private static void WakeUp(ParticleSettings s)
+    {
+        if(s.Source is not (0 or 4) || MathF.Abs(s.Fall) + MathF.Abs(s.Wind) > 0.015f || s.Sway > 0.15f)
+            return;
+        if(s.Source == 0)
+            s.Fall = 0.05f;
+        s.Wind = 0.025f;
+        s.Sway = 0.5f;
     }
 
     private static void DrawCoins(CoinPurse purse, ParticleSettings s)

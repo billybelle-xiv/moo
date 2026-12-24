@@ -42,6 +42,7 @@ public class UIManager : IDisposable
     private readonly LightWindow _lightWindow;
     private readonly EntitySectionWindow _entitySectionWindow;
     private readonly TimelineWindow _timelineWindow;
+    private readonly ClipWindow _clipWindow;
 
     private readonly CatalogWindow _catalogWindow;
     private readonly ReferenceImageService _referenceImageService;
@@ -106,6 +107,7 @@ public class UIManager : IDisposable
             LightWindow lightWindow,
             EntitySectionWindow entitySectionWindow,
             TimelineWindow timelineWindow,
+            ClipWindow clipWindow,
             CatalogWindow furnitureCatalogWindow,
             ReferenceImageService referenceImageService,
 
@@ -142,6 +144,7 @@ public class UIManager : IDisposable
         _lightWindow = lightWindow;
         _entitySectionWindow = entitySectionWindow;
         _timelineWindow = timelineWindow;
+        _clipWindow = clipWindow;
         _catalogWindow = furnitureCatalogWindow;
         _referenceImageService = referenceImageService;
 
@@ -173,6 +176,7 @@ public class UIManager : IDisposable
         _windowSystem.AddWindow(_lightWindow);
         _windowSystem.AddWindow(_entitySectionWindow);
         _windowSystem.AddWindow(_timelineWindow);
+        _windowSystem.AddWindow(_clipWindow);
         _windowSystem.AddWindow(_catalogWindow);
 
         _gPoseService.OnGPoseStateChange += OnGPoseStateChange;
@@ -205,6 +209,8 @@ public class UIManager : IDisposable
         _entitySectionWindow.IsOpen = !_entitySectionWindow.IsOpen;
     }
 
+    public void ToggleClipWindow() => _clipWindow.IsOpen = !_clipWindow.IsOpen;
+
     public void ToggleTimelineWindow()
     {
         _timelineWindow.IsOpen = !_timelineWindow.IsOpen;
@@ -228,6 +234,18 @@ public class UIManager : IDisposable
     public void ToggleAutoSaveWindow()
     {
         _autoSaveWindow.IsOpen = !_autoSaveWindow.IsOpen;
+    }
+
+    public void ShowSettingsWindow(int tab) => _settingsWindow.OpenOn(tab);
+
+    public void ShowClipWindow() => Show(_clipWindow);
+    public void ShowActionTimelineWindow() => Show(_actionTimelineWindow);
+    public void ShowAutoSaveWindow() => Show(_autoSaveWindow);
+
+    private static void Show(Dalamud.Interface.Windowing.Window window)
+    {
+        window.IsOpen = true;
+        window.BringToFront();
     }
 
     public void ShowSettingsWindow()

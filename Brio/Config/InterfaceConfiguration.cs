@@ -72,6 +72,10 @@ public class InterfaceConfiguration
     public System.Collections.Generic.Dictionary<string, string> PaintPicks { get; set; } = []; // BillyBrio Paint: character name -> texture file name you picked
     public BackgroundBloomSettings BackgroundBloom { get; set; } = new(); // BillyBrio: bloom on the background only
     public global::Brio.Game.World.ParticleSettings Particles { get; set; } = new(); // BillyBrio: snow, petals, sparkles...
+    public ClipSettings Clips { get; set; } = new(); // BillyBrio: videos and GIFs
+    public System.Collections.Generic.List<string> PinnedTools { get; set; } = []; // BillyBrio: buttons on the main window
+    public int ScreenshotTimer { get; set; } = 0; // seconds to wait before a screenshot
+    public bool ShutterSound { get; set; } = true; // a soft click when a screenshot or clip is saved
     public bool ParticleLayers { get; set; } = true; // screenshots save the particles as separate transparent PNGs
     public System.Collections.Generic.List<global::Brio.Game.World.SavedParticleLook> SavedParticleLooks { get; set; } = [];
     public bool HideAllOtherEffects { get; set; } = false; // every effect not clearly your actors' is hidden (world effects too)

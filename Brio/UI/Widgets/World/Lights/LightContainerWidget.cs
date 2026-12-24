@@ -20,6 +20,20 @@ public class LightContainerWidget(LightContainerCapability capability) : Widget<
     // BillyBrio: scene-wide film looks
     public override void DrawBody()
     {
+        float level = global::Brio.Game.World.LightTools.AllLights * 100f;
+        ImGui.SetNextItemWidth(-1);
+        if(ImBrio.FillSlider("###all_lights", ref level, 10f, 300f, "All lights %.0f%%", ImGuiSliderFlags.Logarithmic | ImGuiSliderFlags.AlwaysClamp))
+            global::Brio.Game.World.LightTools.SetAllLights(level / 100f);
+        if(ImGui.IsItemHovered())
+            ImGui.SetTooltip("Makes every light brighter or dimmer together, and keeps the balance between them.\nRight-click to go back to 100%.");
+        if(ImGui.IsItemClicked(ImGuiMouseButton.Right))
+            global::Brio.Game.World.LightTools.SetAllLights(1f);
+
+        ImGui.Button("Before / after (hold)###cf_compare", new System.Numerics.Vector2(-1, 0));
+        if(ImGui.IsItemActive())
+            global::Brio.Game.World.CameraFilter.Compare();
+        if(ImGui.IsItemHovered())
+            ImGui.SetTooltip("Hold it to see the picture without your camera filter and BillyBloom.");
         DrawColorSchemes();
         ImGui.Spacing();
         DrawCameraFilter();
@@ -63,6 +77,19 @@ public class LightContainerWidget(LightContainerCapability capability) : Widget<
             ImBrio.FillSlider("###film_night_amount", ref global::Brio.Game.World.FilmLook.NightAmount, 0f, 1f, "Amount %.2f");
             ImGui.Unindent();
         }
+    }
+
+    // A folding header the guide can open and point at.
+    private static bool Header(string label, string spotlight)
+    {
+        if(Spotlight.Opening(spotlight))
+        {
+            ImGui.SetNextItemOpen(true);
+            ImGui.SetScrollHereY(0.3f);
+        }
+        bool open = ImGui.CollapsingHeader(label);
+        Spotlight.Mark(spotlight);
+        return open;
     }
 
     private void DrawColorSchemes()
@@ -117,7 +144,7 @@ public class LightContainerWidget(LightContainerCapability capability) : Widget<
     // BillyBrio: bloom on the background only
     private static void DrawBackgroundBloom()
     {
-        if(!ImGui.CollapsingHeader("BillyBloom (background only)###background_bloom"))
+        if(!Header("BillyBloom (background only)###background_bloom", "bloom"))
             return;
         var config = global::Brio.Config.ConfigurationService.Instance;
         var s = config.Configuration.Interface.BackgroundBloom;
@@ -201,7 +228,7 @@ public class LightContainerWidget(LightContainerCapability capability) : Widget<
 
     private static void DrawCameraFilter()
     {
-        if(!ImGui.CollapsingHeader("Camera filter (whole picture)###camera_filter"))
+        if(!Header("Camera filter (whole picture)###camera_filter", "filter"))
             return;
         ImGui.TextDisabled("Like a filter on the lens: shown live in GPose and in normal screenshots.\nTransparent screenshots are left as they are.");
         ImBrio.Checkbox("On###cf_on", ref global::Brio.Game.World.CameraFilter.Enabled);

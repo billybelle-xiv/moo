@@ -36,6 +36,11 @@ public class LightFxDTO
     public float Tint { get; set; }
     public int Gel { get; set; } = -1;
     public float GelStrength { get; set; } = 1f;
+    public int Motion { get; set; }
+    public float MotionTime { get; set; } = 4f;
+    public float MotionSize { get; set; } = 0.5f;
+    public bool MotionBack { get; set; }
+    public Vector3 MotionMoved { get; set; } // how far the motion had carried it when it was saved
 }
 
 /// <summary>
@@ -62,6 +67,66 @@ public unsafe class LightFxService : IDisposable
         "Glides back and forth between the light's color and a second color.",
         "Jumps between bright party colors to the beat.",
     ];
+    // ---------- Motion ----------
+    public static readonly string[] MotionNames = ["Stays put", "Circle around", "Side to side", "Up and down", "Drive past", "Swinging lamp", "Drifting", "Figure eight"];
+    public static readonly string[] MotionTips =
+    [
+        "The light stays where you put it.",
+        "Goes all the way around your character, at the height and distance you put it.",
+        "Glides left and right of where you put it, seen from the character it lights.",
+        "Glides up and down from where you put it.",
+        "Sweeps across and fades out at the ends, like headlights or a passing train. Then it comes again.",
+        "Swings like a lamp hanging from the ceiling.",
+        "Wanders slowly and softly, like someone carrying a candle.",
+        "A lying figure eight, for restless, dreamy light.",
+    ];
+
+    /// <summary>
+    /// Where a moving light is: from where you put it (at), around the middle of what it lights. Only math.
+    /// turn goes from 0 to 1 for every round; dim is how bright it is there.
+    /// </summary>
+    public static Vector3 MotionAt(int motion, float turn, float size, Vector3 at, Vector3 middle, out float dim)
+    {
+        dim = 1f;
+        float a = turn * MathF.Tau;
+        var to = new Vector3(middle.X - at.X, 0, middle.Z - at.Z);
+        var ahead = to.LengthSquared() > 1e-5f ? Vector3.Normalize(to) : Vector3.UnitZ;
+        var side = Vector3.Cross(ahead, Vector3.UnitY);
+        switch(motion)
+        {
+            case 1:
+            {
+                var out2 = new Vector3(at.X - middle.X, 0, at.Z - middle.Z);
+                if(out2.LengthSquared() < 1e-4f)
+                    out2 = Vector3.UnitZ * MathF.Max(0.1f, size); // right on top of them: a circle this big
+                return new Vector3(middle.X, at.Y, middle.Z) + Vector3.Transform(out2, Quaternion.CreateFromAxisAngle(Vector3.UnitY, a));
+            }
+            case 2:
+                return at + (side * (MathF.Sin(a) * size));
+            case 3:
+                return at + (Vector3.UnitY * (MathF.Sin(a) * size));
+            case 4:
+            {
+                float edge = MathF.Min(turn, 1f - turn) / 0.18f;
+                edge = Math.Clamp(edge, 0f, 1f);
+                dim = edge * edge * (3f - (2f * edge));
+                return at + (side * (((turn * 2f) - 1f) * size * 2f));
+            }
+            case 5:
+            {
+                float swing = MathF.Sin(a) * size, across = MathF.Sin(a * 2f) * size * 0.12f;
+                return at + (side * swing) + (ahead * across) + (Vector3.UnitY * (swing * swing * 0.35f / MathF.Max(size, 0.3f)));
+            }
+            case 6:
+                return at + ((side * ((MathF.Sin(a) * 0.6f) + (MathF.Sin((a * 3f) + 1.3f) * 0.22f) - 0.212f)) + (Vector3.UnitY * ((MathF.Sin(a * 2f) * 0.3f) + (MathF.Sin((a * 3f) + 0.7f) * 0.12f) - 0.077f))
+                    + (ahead * ((MathF.Sin((a * 2f) + 2.1f) * 0.25f) - 0.216f))) * size;
+            case 7:
+                return at + (side * (MathF.Sin(a) * size)) + (Vector3.UnitY * (MathF.Sin(a * 2f) * size * 0.4f));
+            default:
+                return at;
+        }
+    }
+
     public static bool UsesSecondColor(int effect) => effect is 6 or 9;
 
     public static readonly string[] RoleNames = ["Not set", "Key", "Fill", "Rim", "Background", "Practical"];
@@ -76,6 +141,15 @@ public unsafe class LightFxService : IDisposable
         public float Speed = 1f;
         public float Amount = 1f;
         public Vector3 Color2 = new(0.05f, 0.2f, 6f);
+
+        public int Motion;
+        public float MotionTime = 4f;   // seconds for one round
+        public float MotionSize = 0.5f; // metres
+        public bool MotionBack;         // the other way around
+        public Vector3 Home;            // where you put it (the motion goes from here)
+        public bool HasHome;
+        public Vector3? MovedWhenSaved;
+        public float Dim = 1f;
 
         public bool Follow;
         public bool Aim;
@@ -113,7 +187,7 @@ public unsafe class LightFxService : IDisposable
     private readonly LightingService _lighting;
     private readonly EntityManager _entityManager;
     private readonly Dictionary<nint, Fx> _fx = [];
-    private readonly Random _random = new();
+    private static readonly Random s_random = new();
     private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
 
     public static LightFxService? Instance { get; private set; }
@@ -178,7 +252,7 @@ public unsafe class LightFxService : IDisposable
 
     public LightFxDTO? ToDTO(IGameLight light)
     {
-        if(!TryGet(light, out var fx) || (fx.Effect == 0 && !fx.Follow && !fx.Aim && fx.Role == 0 && fx.Gel < 0))
+        if(!TryGet(light, out var fx) || (fx.Effect == 0 && fx.Motion == 0 && !fx.Follow && !fx.Aim && fx.Role == 0 && fx.Gel < 0))
             return null;
         return new LightFxDTO
         {
@@ -188,6 +262,8 @@ public unsafe class LightFxService : IDisposable
             Follow = fx.Follow, Aim = fx.Aim, TargetName = fx.Target?.FriendlyName ?? fx.TargetName,
             Bone = fx.Bone, Offset = fx.Offset, HasOffset = fx.HasOffset,
             Role = fx.Role, Kelvin = fx.Kelvin, Tint = fx.Tint, Gel = fx.Gel, GelStrength = fx.GelStrength,
+            Motion = fx.Motion, MotionTime = fx.MotionTime, MotionSize = fx.MotionSize, MotionBack = fx.MotionBack,
+            MotionMoved = fx.Motion != 0 && fx.HasHome && !float.IsNaN(fx.LastPosition.X) ? fx.LastPosition - fx.Home : Vector3.Zero,
         };
     }
 
@@ -205,8 +281,10 @@ public unsafe class LightFxService : IDisposable
             Follow = dto.Follow, Aim = dto.Aim, TargetName = dto.TargetName, Bone = dto.Bone,
             Offset = dto.Offset, HasOffset = dto.HasOffset,
             Role = dto.Role, Kelvin = dto.Kelvin, Tint = dto.Tint, Gel = dto.Gel, GelStrength = dto.GelStrength,
+            Motion = Math.Clamp(dto.Motion, 0, MotionNames.Length - 1), MotionTime = dto.MotionTime, MotionSize = dto.MotionSize, MotionBack = dto.MotionBack,
+            MovedWhenSaved = dto.Motion != 0 ? dto.MotionMoved : null,
         };
-        if(dto.Effect != 0 && gameLight->RenderLight != null)
+        if((dto.Effect != 0 || dto.Motion == 4) && gameLight->RenderLight != null)
         {
             // Saved mid-flicker: start from what you set, not that frame's value.
             gameLight->RenderLight->Intensity = dto.BaseIntensity;
@@ -224,16 +302,28 @@ public unsafe class LightFxService : IDisposable
         {
             _fx.Clear(); // the lights are gone too
             FilmLook.Reset();
+            LightTools.Reset();
         }
+    }
+
+    /// <summary>A light was dimmed from outside: its effect works from the new brightness.</summary>
+    public void Dimmed(IGameLight light, float change, float now)
+    {
+        if(!TryGet(light, out var fx) || !fx.HasBase)
+            return;
+        fx.BaseIntensity *= change;
+        fx.LastIntensity = now;
     }
 
     private void OnUpdate(IFramework framework)
     {
+        LightTools.Update();
         if(_fx.Count == 0 || !_gPoseService.IsGPosing)
             return;
         try
         {
-            double t = _clock.Elapsed.TotalSeconds;
+            // In a clip everything follows the clip's own clock, one picture at a time.
+            double t = Clips.ClipClock.Active ? Clips.ClipClock.Time : _clock.Elapsed.TotalSeconds;
             var alive = new HashSet<nint>();
             foreach(var entity in _lighting.SpawnedLightEntities)
             {
@@ -244,10 +334,10 @@ public unsafe class LightFxService : IDisposable
                 alive.Add(key);
                 if(!_fx.TryGetValue(key, out var fx))
                     continue;
-                if(fx.Effect != 0)
+                if(fx.Follow || fx.Aim || fx.Motion != 0)
+                    Place(entity, light, fx, t);
+                if(fx.Effect != 0 || fx.Motion == 4)
                     Animate(light, fx, t);
-                if(fx.Follow || fx.Aim)
-                    Place(entity, light, fx);
             }
             if(alive.Count != _fx.Count)
             {
@@ -278,6 +368,65 @@ public unsafe class LightFxService : IDisposable
         return (Hash(i + seed) * (1f - u)) + (Hash(i + 1f + seed) * u);
     }
 
+    /// <summary>The clip's version of the effects: the same at the same moment every time, and back where it began at the end.</summary>
+    private static (float Level, Vector3 Color) ClipEffect(Fx fx, float seed)
+    {
+        float t = Clips.ClipClock.Time, speed = Math.Clamp(fx.Speed, 0.05f, 10f);
+        // Rounds that fit: turn counts them, and starts over after the last one.
+        (int Turn, float Into) Rounds(float seconds)
+        {
+            float period = Clips.ClipClock.FitPeriod(seconds / speed);
+            int turn = (int)MathF.Floor((t + 1e-4f) / period);
+            return (turn, Math.Clamp((t - (turn * period)) / period, 0f, 1f));
+        }
+        switch(fx.Effect)
+        {
+            case 3: // TV: a new picture every now and then
+            {
+                var (turn, _) = Rounds(0.4f);
+                fx.EventLevel = 0.35f + (Hash(turn + seed) * 0.9f);
+                fx.EventTint = Hash(turn + seed + 17f);
+                return Effect(fx, t, t * speed, seed);
+            }
+            case 4: // neon: one flicker per round
+            {
+                var (turn, into) = Rounds(4f);
+                float period = Clips.ClipClock.FitPeriod(4f / speed);
+                fx.EventStart = ((turn + 0.15f + (Hash(turn + seed) * 0.6f)) * period);
+                return Effect(fx, t, t * speed, seed);
+            }
+            case 5: // lightning: one strike per round
+            {
+                var (turn, _) = Rounds(4f);
+                float period = Clips.ClipClock.FitPeriod(4f / speed);
+                fx.EventStart = (turn + 0.12f + (Hash(turn + seed) * 0.3f)) * period;
+                fx.EventLevel = 0.7f + (Hash(turn + seed + 5f) * 0.6f);
+                return Effect(fx, t, t * speed, seed);
+            }
+            case 6: { var (turn, into) = Rounds(0.5f); return Effect(fx, t, (turn + into) * 0.5, seed); }
+            case 7: { var (turn, into) = Rounds(MathF.PI); return Effect(fx, t, (turn + into) * Math.PI, seed); }
+            case 8: { var (turn, into) = Rounds(12.5f); return Effect(fx, t, (turn + into) * 12.5, seed); }
+            case 9: { var (turn, into) = Rounds(MathF.Tau / 1.2f); return Effect(fx, t, (turn + into) * Math.Tau / 1.2, seed); }
+            case 10: // club: a new color every beat
+            {
+                var (turn, into) = Rounds(0.45f);
+                fx.EventTint = Hash(turn + seed);
+                fx.EventStart = t - (into * Clips.ClipClock.FitPeriod(0.45f / speed));
+                return Effect(fx, t, t * speed, seed);
+            }
+            default: // candle and fire: they never repeat, so the end glides into the beginning
+            {
+                const double later = 400; // clear of zero
+                var now = Effect(fx, t, (t + later) * speed, seed);
+                float k = Clips.ClipClock.ChangeOver;
+                if(k <= 0f)
+                    return now;
+                var begin = Effect(fx, t, (t + later - Clips.ClipClock.Length) * speed, seed);
+                return (now.Level + ((begin.Level - now.Level) * k), Vector3.Lerp(now.Color, begin.Color, k));
+            }
+        }
+    }
+
     private void Animate(IGameLight light, Fx fx, double t)
     {
         var r = light.GameLight->RenderLight;
@@ -291,11 +440,22 @@ public unsafe class LightFxService : IDisposable
             fx.HasBase = true;
         }
 
-        double s = t * Math.Clamp(fx.Speed, 0.05f, 10f);
+        float seed = (float)(((nint)light.GameLight).GetHashCode() % 97);
+        var (level, color) = Clips.ClipClock.Active ? ClipEffect(fx, seed) : Effect(fx, t, t * Math.Clamp(fx.Speed, 0.05f, 10f), seed, live: true);
+        level *= fx.Dim;
+
+        r->Intensity = fx.BaseIntensity * MathF.Max(0f, level);
+        r->Color = color;
+        fx.LastIntensity = r->Intensity;
+        fx.LastColor = color;
+    }
+
+    // How bright and which color it is at a moment. live: picks its own moments for flashes and flickers.
+    private static (float Level, Vector3 Color) Effect(Fx fx, double t, double s, float seed, bool live = false)
+    {
         float a = Math.Clamp(fx.Amount, 0f, 2f);
         float level = 1f;
         var color = fx.BaseColor;
-        float seed = (float)(((nint)light.GameLight).GetHashCode() % 97);
 
         switch(fx.Effect)
         {
@@ -316,11 +476,11 @@ public unsafe class LightFxService : IDisposable
             }
             case 3: // TV
             {
-                if(t >= fx.NextEvent)
+                if(live && t >= fx.NextEvent)
                 {
-                    fx.NextEvent = t + ((0.12 + (_random.NextDouble() * 0.55)) / Math.Clamp(fx.Speed, 0.05f, 10f));
-                    fx.EventLevel = 0.35f + ((float)_random.NextDouble() * 0.9f);
-                    fx.EventTint = (float)_random.NextDouble();
+                    fx.NextEvent = t + ((0.12 + (s_random.NextDouble() * 0.55)) / Math.Clamp(fx.Speed, 0.05f, 10f));
+                    fx.EventLevel = 0.35f + ((float)s_random.NextDouble() * 0.9f);
+                    fx.EventTint = (float)s_random.NextDouble();
                 }
                 level = 1f + ((fx.EventLevel - 1f) * a) + ((Smooth(s * 20.0, seed) - 0.5f) * 0.08f * a);
                 var tint = Vector3.Lerp(new Vector3(0.75f, 0.85f, 1.25f), new Vector3(1.1f, 1f, 0.85f), fx.EventTint);
@@ -330,23 +490,23 @@ public unsafe class LightFxService : IDisposable
             case 4: // neon buzz
             {
                 level = 1f + (MathF.Sin((float)(s * 120.0)) * 0.03f * a);
-                if(t >= fx.NextEvent)
+                if(live && t >= fx.NextEvent)
                 {
-                    fx.NextEvent = t + ((2.0 + (_random.NextDouble() * 6.0)) / Math.Clamp(fx.Speed, 0.05f, 10f));
+                    fx.NextEvent = t + ((2.0 + (s_random.NextDouble() * 6.0)) / Math.Clamp(fx.Speed, 0.05f, 10f));
                     fx.EventStart = t;
                 }
                 double since = t - fx.EventStart;
-                if(since < 0.18)
+                if(since is >= 0 and < 0.18)
                     level *= since % 0.06 < 0.03 ? 1f - (0.85f * Math.Clamp(a, 0f, 1f)) : 1f;
                 break;
             }
             case 5: // lightning
             {
-                if(t >= fx.NextEvent)
+                if(live && t >= fx.NextEvent)
                 {
                     fx.EventStart = t;
-                    fx.EventLevel = 0.7f + ((float)_random.NextDouble() * 0.6f);
-                    fx.NextEvent = t + ((3.0 + (_random.NextDouble() * 7.0)) / Math.Clamp(fx.Speed, 0.05f, 10f));
+                    fx.EventLevel = 0.7f + ((float)s_random.NextDouble() * 0.6f);
+                    fx.NextEvent = t + ((3.0 + (s_random.NextDouble() * 7.0)) / Math.Clamp(fx.Speed, 0.05f, 10f));
                 }
                 double since = t - fx.EventStart;
                 float flash = since < 0 ? 0f
@@ -387,11 +547,11 @@ public unsafe class LightFxService : IDisposable
             }
             case 10: // club lights
             {
-                if(t >= fx.NextEvent)
+                if(live && t >= fx.NextEvent)
                 {
                     fx.NextEvent = t + (0.45 / Math.Clamp(fx.Speed, 0.05f, 10f));
                     fx.EventStart = t;
-                    fx.EventTint = (float)_random.NextDouble();
+                    fx.EventTint = (float)s_random.NextDouble();
                 }
                 var rgb = Hue(MathF.Round(fx.EventTint * 6f) / 6f);
                 float bright = MathF.Max(fx.BaseColor.X, MathF.Max(fx.BaseColor.Y, fx.BaseColor.Z));
@@ -401,11 +561,7 @@ public unsafe class LightFxService : IDisposable
                 break;
             }
         }
-
-        r->Intensity = fx.BaseIntensity * MathF.Max(0f, level);
-        r->Color = color;
-        fx.LastIntensity = r->Intensity;
-        fx.LastColor = color;
+        return (level, color);
     }
 
     /// <summary>A fully saturated color for a hue (0..1).</summary>
@@ -424,29 +580,104 @@ public unsafe class LightFxService : IDisposable
         };
     }
 
-    private void Place(LightEntity entity, IGameLight light, Fx fx)
+    /// <summary>Starts or stops a motion; stopping puts the light back where you had it.</summary>
+    public void SetMotion(LightEntity? entity, IGameLight light, int motion)
     {
+        var fx = Get(light);
+        motion = Math.Clamp(motion, 0, MotionNames.Length - 1);
+        if(fx.Motion == motion)
+            return;
+        if(fx.Motion == 4 && fx.Effect == 0)
+            RestoreBase(light, fx);
+        if(motion == 0 && fx.HasHome && light.IsValid)
+        {
+            Move(entity, light, fx, fx.Home, (Quaternion)light.GameLight->Transform.Rotation);
+            fx.HasHome = false;
+        }
+        fx.Motion = motion;
+        fx.Dim = 1f;
+        fx.MovedWhenSaved = null;
+    }
+
+    // The middle of what a light moves around: the actor you picked, or whoever is closest.
+    private Vector3 Middle(Fx fx, Vector3 near)
+    {
+        var bone = Bones[Math.Clamp(fx.Bone, 0, Bones.Length - 1)].Bone;
+        if(fx.Target is not null && fx.Target.GameObject.Address != 0 && TryBone(fx.Target, bone, out var picked, out _))
+            return picked;
+        float best = float.MaxValue;
+        var middle = near + Vector3.UnitZ;
+        foreach(var actor in _entityManager.TryGetAllActors())
+        {
+            if(!TryBone(actor, "j_sebo_c", out var chest, out _))
+                continue;
+            float far = Vector3.DistanceSquared(chest, near);
+            if(far < best)
+                (best, middle) = (far, chest);
+        }
+        return middle;
+    }
+
+    private void Place(LightEntity entity, IGameLight light, Fx fx, double t)
+    {
+        bool attached = fx.Follow || fx.Aim;
         // Find who to follow (after loading a scene it's known by name only).
-        if(fx.Target is null || fx.Target.GameObject.Address == 0)
+        if((attached || fx.TargetName is not null) && (fx.Target is null || fx.Target.GameObject.Address == 0))
         {
             fx.Target = null;
             if(fx.TargetName is not null)
                 foreach(var actor in _entityManager.TryGetAllActors())
                     if(actor.FriendlyName == fx.TargetName) { fx.Target = actor; break; }
-            if(fx.Target is null)
-                return;
         }
-        if(!TryBone(fx.Target, Bones[Math.Clamp(fx.Bone, 0, Bones.Length - 1)].Bone, out var bonePos, out var actorRot))
+        Vector3 bonePos = default;
+        var actorRot = Quaternion.Identity;
+        attached = attached && fx.Target is not null && TryBone(fx.Target, Bones[Math.Clamp(fx.Bone, 0, Bones.Length - 1)].Bone, out bonePos, out actorRot);
+        if(!attached && fx.Motion == 0)
             return;
 
         var gl = light.GameLight;
         Vector3 pos = (Vector3)gl->Transform.Position;
         Quaternion rot = (Quaternion)gl->Transform.Rotation;
+        bool byHand = !float.IsNaN(fx.LastPosition.X) && Vector3.DistanceSquared(pos, fx.LastPosition) > 1e-8f;
 
-        if(fx.Follow)
+        if(fx.Motion != 0)
+        {
+            // Its own place goes along when you move it by hand; the motion is added on top.
+            if(!fx.HasHome)
+            {
+                fx.Home = pos - (fx.MovedWhenSaved ?? Vector3.Zero);
+                fx.MovedWhenSaved = null;
+                fx.HasHome = true;
+                if(attached && fx.Follow && !fx.HasOffset)
+                {
+                    fx.Offset = Vector3.Transform(fx.Home - bonePos, Quaternion.Inverse(actorRot));
+                    fx.HasOffset = true;
+                }
+            }
+            else if(byHand)
+            {
+                fx.Home += pos - fx.LastPosition;
+                fx.HasOffset = false;
+            }
+            if(attached && fx.Follow)
+            {
+                if(!fx.HasOffset)
+                {
+                    fx.Offset = Vector3.Transform(fx.Home - bonePos, Quaternion.Inverse(actorRot));
+                    fx.HasOffset = true;
+                }
+                fx.Home = bonePos + Vector3.Transform(fx.Offset, actorRot);
+            }
+            float period = Clips.ClipClock.FitPeriod(Math.Clamp(fx.MotionTime, 0.2f, 120f));
+            float turn = (float)((t / period) % 1.0);
+            if(fx.MotionBack)
+                turn = (1f - turn) % 1f;
+            pos = MotionAt(fx.Motion, turn, fx.MotionSize, fx.Home, Middle(fx, fx.Home), out fx.Dim);
+        }
+        else if(fx.Follow)
         {
             // Moved by hand (or just turned on): keep this new spot next to the bone.
-            if(!fx.HasOffset || (!float.IsNaN(fx.LastPosition.X) && Vector3.DistanceSquared(pos, fx.LastPosition) > 1e-8f))
+            if(!fx.HasOffset || byHand)
             {
                 fx.Offset = Vector3.Transform(pos - bonePos, Quaternion.Inverse(actorRot));
                 fx.HasOffset = true;
@@ -454,14 +685,20 @@ public unsafe class LightFxService : IDisposable
             pos = bonePos + Vector3.Transform(fx.Offset, actorRot);
         }
 
-        if(fx.Aim)
+        if(attached && fx.Aim)
         {
             var dir = bonePos - pos;
             if(dir.LengthSquared() > 1e-6f)
                 rot = LookRotation(Vector3.Normalize(dir));
         }
+        Move(entity, light, fx, pos, rot);
+    }
 
-        if(entity.TryGetCapability<global::Brio.Capabilities.World.LightTransformCapability>(out var transform))
+    private static void Move(LightEntity? entity, IGameLight light, Fx fx, Vector3 pos, Quaternion rot)
+    {
+        var gl = light.GameLight;
+        LightTransformCapabilityOf(entity, out var transform);
+        if(transform is not null)
         {
             var current = transform.Transform;
             transform.Transform = new global::Brio.Core.Transform { Position = pos, Rotation = rot, Scale = current.Scale == Vector3.Zero ? Vector3.One : current.Scale };
@@ -473,6 +710,13 @@ public unsafe class LightFxService : IDisposable
         }
         fx.LastPosition = pos;
         fx.LastRotation = rot;
+    }
+
+    private static void LightTransformCapabilityOf(LightEntity? entity, out global::Brio.Capabilities.World.LightTransformCapability? transform)
+    {
+        transform = null;
+        if(entity is not null && entity.TryGetCapability<global::Brio.Capabilities.World.LightTransformCapability>(out var found))
+            transform = found;
     }
 
     /// <summary>A light shines along its own Z axis: turn it so Z points along dir.</summary>
@@ -489,7 +733,7 @@ public unsafe class LightFxService : IDisposable
         return Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(m));
     }
 
-    private static bool TryBone(ActorEntity actor, string boneName, out Vector3 position, out Quaternion actorRotation)
+    internal static bool TryBone(ActorEntity actor, string boneName, out Vector3 position, out Quaternion actorRotation)
     {
         position = default;
         actorRotation = Quaternion.Identity;

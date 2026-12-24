@@ -284,6 +284,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
 
                     ActorDTO actorDto = actorEntity;
                     actorDto.ParentFolderId = FolderOf(actorEntity);
+                    actorDto.ColorTag = actorEntity.ColorTag;
                     if(actorEntity.TryGetCapability<PosingCapability>(out var actorPosing))
                         actorDto.IsTransformFrozen = actorPosing.ModelPosing.IsTransformFrozen;
                     if(actorEntity.TryGetCapability<SkeletonPosingCapability>(out var actorSkeletonPosing))
@@ -346,7 +347,8 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
                             Id = folderEntity.Id.Unique,
                             ParentId = FolderOf(folderEntity),
                             FriendlyName = folderEntity.FriendlyName,
-                            AreChildrenHidden = folderEntity.AreChildrenHidden
+                            AreChildrenHidden = folderEntity.AreChildrenHidden,
+                            ColorTag = folderEntity.ColorTag
                         });
 
                     break;
@@ -359,6 +361,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
                         Camera = cameraEntity.VirtualCamera,
                         CameraType = cameraEntity.CameraType,
                         ParentFolderId = FolderOf(cameraEntity),
+                        ColorTag = cameraEntity.ColorTag,
                         IsLocked = cameraEntity.IsLocked,
                         WasActive = _virtualCameraManager.CurrentCamera == cameraEntity.VirtualCamera,
                         IsPreviewCamera = _virtualCameraManager.IsPreviewCamera(cameraEntity.VirtualCamera),
@@ -468,6 +471,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
 
                 folder.IsLoadedFromProject = true;
                 folder.AreChildrenHidden = folderDto.AreChildrenHidden;
+                folder.ColorTag = folderDto.ColorTag;
 
                 folderMap[folderDto.Id] = folder;
             }
@@ -541,6 +545,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
                 if(cameraEntity is not null)
                 {
                     cameraEntity.IsLocked = item.IsLocked;
+                    cameraEntity.ColorTag = item.ColorTag;
                     if(item.WasActive)
                         cameraToActivate = cameraEntity;
                     if(item.IsPreviewCamera)
@@ -834,6 +839,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
         var actionTimeline = actorEntity.GetCapability<ActionTimelineCapability>();
 
         actorEntity.FriendlyName = actorFile.Name;
+        actorEntity.ColorTag = actorFile.ColorTag;
 
         actionTimeline.SetOverallSpeedOverride(0);
 

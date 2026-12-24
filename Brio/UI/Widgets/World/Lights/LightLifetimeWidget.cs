@@ -3,6 +3,7 @@ using Brio.UI.Controls.Stateless;
 using Brio.UI.Widgets.Core;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
+using System.Linq;
 
 namespace Brio.UI.Widgets.World.Lights;
 
@@ -34,6 +35,19 @@ public class LightLifetimeWidget(LightLifetimeCapability lightLifetimeCapability
 
         ImBrio.VerticalSeparator(24, 1);
 
+        if(Capability.Entity is global::Brio.Entities.World.LightEntity light)
+        {
+            if(ImBrio.FontIconButton("lifetimewidget_copy_settings", FontAwesomeIcon.Copy, "Copy this light's settings (color, brightness, shape and effect)"))
+                global::Brio.Game.World.LightTools.Copy(light);
+
+            ImGui.SameLine();
+
+            if(ImBrio.FontIconButton("lifetimewidget_paste_settings", FontAwesomeIcon.Paste, "Paste the copied settings\nIt stays where it is, and keeps who it follows and how it moves.\nWith several lights selected, use the right-click menu to paste onto all of them.", global::Brio.Game.World.LightTools.CanPaste))
+                global::Brio.Game.World.LightTools.Paste(light);
+
+            ImGui.SameLine();
+        }
+
         if(ImBrio.FontIconButton("lifetimewidget_rename", FontAwesomeIcon.Signature, "Rename Light"))
         {
             ModalManager.Instance.OpenRenameModal(Capability.Entity);
@@ -55,6 +69,24 @@ public class LightLifetimeWidget(LightLifetimeCapability lightLifetimeCapability
             {
                 Capability.Clone();
             }
+        }
+
+        if(Capability.Entity is global::Brio.Entities.World.LightEntity light)
+        {
+            if(ImGui.MenuItem("Copy settings###lightlifetime_copy"))
+                global::Brio.Game.World.LightTools.Copy(light);
+
+            var manager = light.EntityManager;
+            var targets = new System.Collections.Generic.List<global::Brio.Entities.World.LightEntity>();
+            if(manager.SelectedEntities.Contains(light.Id))
+                foreach(var id in manager.SelectedEntities)
+                    if(manager.TryGetEntity(id, out var other) && other is global::Brio.Entities.World.LightEntity otherLight)
+                        targets.Add(otherLight);
+            if(targets.Count == 0)
+                targets.Add(light);
+            if(ImGui.MenuItem($"{(targets.Count > 1 ? $"Paste settings onto {targets.Count} lights" : "Paste settings")}###lightlifetime_paste", "", false, global::Brio.Game.World.LightTools.CanPaste))
+                foreach(var target in targets)
+                    global::Brio.Game.World.LightTools.Paste(target);
         }
 
         if(ImGui.MenuItem("Move to Camera###lightlifetime_move_to_camera"))

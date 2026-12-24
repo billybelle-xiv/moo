@@ -35,6 +35,10 @@ public class WidgetHelpers
             if(widget.Flags.HasFlag(WidgetFlags.DefaultOpen))
                 treeFlags |= ImGuiTreeNodeFlags.DefaultOpen;
 
+            // The guide's Show me buttons open the section they're about.
+            if(widget is World.Lights.LightContainerWidget && (Spotlight.Opening("lights") || Spotlight.Opening("bloom") || Spotlight.Opening("filter")))
+                ImGui.SetNextItemOpen(true);
+
             if(widget.Flags.HasFlag(WidgetFlags.HasAdvanced))
             {
                 if(DrawHeaderWithAdvancedButton(widget, treeFlags))

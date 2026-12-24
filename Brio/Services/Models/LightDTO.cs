@@ -19,6 +19,7 @@ public class LightDTO
             return null;
 
         dto.FriendlyName = entity.RawName;
+        dto.ColorTag = entity.ColorTag;
         return dto;
     }
 
@@ -54,4 +55,6 @@ public class LightDTO
 
     // BillyBrio: light effects, follow and aim (null = none)
     public global::Brio.Game.World.LightFxDTO? Fx { get; set; }
+
+    public int ColorTag { get; set; } // BillyBrio: the dot in the list
 }

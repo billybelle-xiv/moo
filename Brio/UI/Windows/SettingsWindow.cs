@@ -138,6 +138,14 @@ public class SettingsWindow : Window
         _libraryPadding = null;
     }
 
+    /// <summary>Opens on one of the tabs, in the order they're shown.</summary>
+    public void OpenOn(int tab)
+    {
+        selected = tab;
+        IsOpen = true;
+        BringToFront();
+    }
+
     int selected;
     public override void Draw()
     {
@@ -1578,6 +1586,9 @@ public class SettingsWindow : Window
                 DrawKeyBind(InputAction.BillyBrio_Screenshot);
                 DrawKeyBind(InputAction.BillyBrio_SnapToGround);
                 DrawKeyBind(InputAction.BillyBrio_PauseParticles);
+                DrawKeyBind(InputAction.BillyBrio_RecordClip);
+                for(int i = 0; i < 5; i++)
+                    DrawKeyBind(InputAction.BillyBrio_Camera1 + i);
             }
         }
 
@@ -1603,6 +1614,8 @@ public class SettingsWindow : Window
             InputAction.BillyBrio_Screenshot => "Take screenshot (transparent or normal, as picked)",
             InputAction.BillyBrio_SnapToGround => "Snap selection to the ground",
             InputAction.BillyBrio_PauseParticles => "Pause / play the particles",
+            InputAction.BillyBrio_RecordClip => "Start / stop recording a clip",
+            >= InputAction.BillyBrio_Camera1 and <= InputAction.BillyBrio_Camera5 => $"Jump to camera {(int)(keyAction - InputAction.BillyBrio_Camera1) + 1} (in the order of the list)",
             _ => Localize.Get($"keys.{keyAction}") ?? keyAction.ToString(),
         };
 

@@ -58,6 +58,9 @@ public abstract class Entity : IDisposable
     public virtual bool IsLocked { get; set; } = false;
     public virtual bool IsOverlayVisible { get; set; } = false;
 
+    /// <summary>BillyBrio: the colored dot in the list (0 = none).</summary>
+    public int ColorTag { get; set; }
+
     public virtual bool IsSynced { get; set; } = false;
     public virtual bool IsLoadedFromProject { get; set; } = false;
     public virtual bool IsWidgetBodyHidden { get; set; } = false;

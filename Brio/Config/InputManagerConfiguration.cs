@@ -52,6 +52,12 @@ public class InputManagerConfiguration
         { InputAction.BillyBrio_Screenshot, new KeyConfig(VirtualKey.NO_KEY) },
         { InputAction.BillyBrio_SnapToGround, new KeyConfig(VirtualKey.NO_KEY) },
         { InputAction.BillyBrio_PauseParticles, new KeyConfig(VirtualKey.NO_KEY) },
+        { InputAction.BillyBrio_RecordClip, new KeyConfig(VirtualKey.NO_KEY) },
+        { InputAction.BillyBrio_Camera1, new KeyConfig(VirtualKey.KEY_1) },
+        { InputAction.BillyBrio_Camera2, new KeyConfig(VirtualKey.KEY_2) },
+        { InputAction.BillyBrio_Camera3, new KeyConfig(VirtualKey.KEY_3) },
+        { InputAction.BillyBrio_Camera4, new KeyConfig(VirtualKey.KEY_4) },
+        { InputAction.BillyBrio_Camera5, new KeyConfig(VirtualKey.KEY_5) },
     };
 
     public Dictionary<InputAction, KeyConfig> KeyBindings { get; set; } = new()
@@ -100,6 +106,12 @@ public class InputManagerConfiguration
         { InputAction.BillyBrio_Screenshot, new KeyConfig(VirtualKey.NO_KEY) },
         { InputAction.BillyBrio_SnapToGround, new KeyConfig(VirtualKey.NO_KEY) },
         { InputAction.BillyBrio_PauseParticles, new KeyConfig(VirtualKey.NO_KEY) },
+        { InputAction.BillyBrio_RecordClip, new KeyConfig(VirtualKey.NO_KEY) },
+        { InputAction.BillyBrio_Camera1, new KeyConfig(VirtualKey.KEY_1) },
+        { InputAction.BillyBrio_Camera2, new KeyConfig(VirtualKey.KEY_2) },
+        { InputAction.BillyBrio_Camera3, new KeyConfig(VirtualKey.KEY_3) },
+        { InputAction.BillyBrio_Camera4, new KeyConfig(VirtualKey.KEY_4) },
+        { InputAction.BillyBrio_Camera5, new KeyConfig(VirtualKey.KEY_5) },
     };
 
     public bool Enable { get; set; } = true;

@@ -49,6 +49,9 @@ public class AutoSaveService : MediatorSubscriberBase, IDisposable
 
     public bool IsEnabled { get; set; } = true;
 
+    /// <summary>When the last auto-save landed (null: none yet this time).</summary>
+    public DateTime? LastSaved { get; private set; }
+
     private readonly IAddonLifecycle _addonLifecycle;
 
     public AutoSaveService(IDalamudPluginInterface pluginInterface, IFramework framework, GPoseService gPoseService, Mediator mediator, SceneService sceneService, MCDFService mCDFService, IAddonLifecycle addonLifecycle) : base(mediator)
@@ -177,6 +180,7 @@ public class AutoSaveService : MediatorSubscriberBase, IDisposable
                 }
 
                 Brio.Log.Verbose($"AutoSaved!");
+                LastSaved = DateTime.Now;
 
                 CleanOldSaves();
             }

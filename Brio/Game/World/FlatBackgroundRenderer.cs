@@ -23,7 +23,7 @@ namespace Brio.Game.World;
 /// with exactly the chosen color. Characters and props are closer, so they're
 /// never touched.
 /// </summary>
-public unsafe class FlatBackgroundRenderer : IDisposable
+public unsafe partial class FlatBackgroundRenderer : IDisposable
 {
     private const int MaxUiRects = 32;
     private const int MaxCharRects = 32;
@@ -1373,6 +1373,7 @@ float4 PSMain(VSOut i) : SV_Target
 
     private void OnDrawInner()
     {
+        DrawTimer();
         var flat = FlatBackgroundService.Instance;
         var injector = BackgroundInjector.Instance;
         _captureOnly = false;
@@ -1458,7 +1459,7 @@ float4 PSMain(VSOut i) : SV_Target
         dl.AddRectFilled(p0, p1, ImGui.GetColorU32(new Vector4(0f, 0f, 0f, 0.55f)));
         float f = Math.Clamp(CaptureProgress, 0f, 1f);
         dl.AddRectFilled(p0, new Vector2(vp.Pos.X + vp.Size.X * f, vp.Pos.Y + h), ImGui.GetColorU32(new Vector4(1f, 0.55f, 0.75f, 0.95f)));
-        var label = $"BillyBrio screenshot: {CaptureStage}... {(int)(f * 100)}%";
+        var label = $"BillyBrio {(s_clip ? "clip" : "screenshot")}: {CaptureStage}... {(int)(f * 100)}%";
         var size = ImGui.CalcTextSize(label) * zoom;
         var tp = new Vector2(vp.Pos.X + (vp.Size.X - size.X) / 2f, vp.Pos.Y + h + 4f * scale);
         dl.AddRectFilled(tp - new Vector2(8, 3) * zoom, tp + size + new Vector2(8, 3) * zoom, ImGui.GetColorU32(new Vector4(0f, 0f, 0f, 0.55f)), 6f * zoom);
@@ -1482,7 +1483,7 @@ float4 PSMain(VSOut i) : SV_Target
             bool cancel = false;
             if(ImGui.Begin("###billybrio_capture_cancel", flags))
             {
-                if(ImGui.Button("Cancel screenshot (Esc)"))
+                if(ImGui.Button(s_clip ? "Stop recording (Esc)" : "Cancel screenshot (Esc)"))
                     cancel = true;
             }
             ImGui.End();
@@ -1506,7 +1507,7 @@ float4 PSMain(VSOut i) : SV_Target
     private static bool? s_restoreEnabled;
     private static bool? s_restoreExact;
 
-    public static bool IsCapturing => CaptureRequested || CaptureOverrideLinear.HasValue || (!s_finished && !s_saving);
+    public static bool IsCapturing => s_clip || CaptureRequested || CaptureOverrideLinear.HasValue || (!s_finished && !s_saving);
 
     public static string DefaultPngFolder =>
         System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "BillyBrio");
@@ -1592,6 +1593,24 @@ float4 PSMain(VSOut i) : SV_Target
             }
             if(ImGui.IsItemHovered())
                 ImGui.SetTooltip(global::Brio.UI.Widgets.World.ParticlesWidget.LayersTip);
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextUnformatted("Self timer");
+            foreach(var (seconds, name) in new[] { (0, "Off"), (3, "3 s"), (10, "10 s") })
+            {
+                ImGui.SameLine();
+                if(ImGui.RadioButton($"{name}###billydrop_timer_{seconds}", modeCfg.Configuration.Interface.ScreenshotTimer == seconds))
+                {
+                    modeCfg.Configuration.Interface.ScreenshotTimer = seconds;
+                    modeCfg.ApplyChange();
+                }
+            }
+            bool sound = modeCfg.Configuration.Interface.ShutterSound;
+            if(ImBrio.Checkbox("Soft shutter sound when it's done###billydrop_sound", ref sound))
+            {
+                modeCfg.Configuration.Interface.ShutterSound = sound;
+                modeCfg.ApplyChange();
+                Clips.ShutterSound.Play();
+            }
             ImGui.Spacing();
         }
 
@@ -1693,11 +1712,59 @@ float4 PSMain(VSOut i) : SV_Target
     /// <summary>True for a few seconds after the first click: the next click takes the shot.</summary>
     public static bool IsArmed => Environment.TickCount64 < s_armedUntil;
 
+    // ---------- Self timer ----------
+    private static long s_timerEnds;
+
+    /// <summary>Counting down to a screenshot.</summary>
+    public static bool TimerRunning => s_timerEnds > 0;
+
+    // The big number in the middle. It's gone before the shot is taken.
+    private static void DrawTimer()
+    {
+        if(s_timerEnds == 0)
+            return;
+        if(!FilmLook.InGPose || IsCapturing || s_saving)
+        {
+            s_timerEnds = 0;
+            return;
+        }
+        long left = s_timerEnds - Environment.TickCount64;
+        if(left <= 0)
+        {
+            s_timerEnds = 0;
+            RequestCapture();
+            return;
+        }
+        int number = (int)((left + 999) / 1000);
+        float part = 1f - ((left % 1000) / 1000f); // every second starts big and settles
+        var vp = ImGui.GetMainViewport();
+        var dl = ImGui.GetForegroundDrawList(vp);
+        float size = vp.Size.Y * (0.13f - (0.03f * MathF.Min(1f, part * 3f)));
+        var text = number.ToString();
+        var wide = ImGui.CalcTextSize(text) * (size / ImGui.GetFontSize());
+        var at = vp.Pos + ((vp.Size - wide) * 0.5f);
+        dl.AddText(ImGui.GetFont(), size, at + new Vector2(size * 0.03f), 0x90000000u, text);
+        dl.AddText(ImGui.GetFont(), size, at, 0xE6FFFFFFu, text);
+    }
+
     /// <summary>The screenshot button and hotkey: with "click twice" on, the first press only asks.</summary>
     public static void RequestCaptureConfirmed()
     {
         if(IsCapturing || s_saving)
             return;
+        if(TimerRunning)
+        {
+            s_timerEnds = 0;
+            Brio.PopToast("Self timer stopped.", "BillyBrio");
+            return;
+        }
+        int wait = global::Brio.Config.ConfigurationService.Instance?.Configuration.Interface.ScreenshotTimer ?? 0;
+        if(wait > 0)
+        {
+            // Pressing it again stops the countdown, so there's no need to ask twice.
+            s_timerEnds = Environment.TickCount64 + (wait * 1000L);
+            return;
+        }
         bool confirm = global::Brio.Config.ConfigurationService.Instance?.Configuration.Interface.ConfirmScreenshots ?? true;
         if(!confirm || IsArmed)
         {
@@ -1950,6 +2017,55 @@ float4 PSMain(VSOut i) : SV_Target
 
     public static readonly string[] PngResolutionNames = ["Screen size", "1080p (1920x1080)", "1440p (2560x1440)", "4K (3840x2160)"];
 
+    /// <summary>A popup that opens the folder with the new file selected, and a soft click.</summary>
+    public static void SavedPopup(string message, string savedPath)
+    {
+        Clips.ShutterSound.Play();
+        // Saved: clicking the popup opens the folder with the picture selected.
+        try
+        {
+            var note = Brio.NotificationManager.AddNotification(new Dalamud.Interface.ImGuiNotification.Notification
+            {
+                Title = "BillyBrio",
+                Content = message + "\n(Click to open the folder.)",
+                Type = Dalamud.Interface.ImGuiNotification.NotificationType.Success,
+                RespectUiHidden = false,
+            });
+            note.Click += _ =>
+            {
+                try
+                {
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"/select,\"{savedPath}\"") { UseShellExecute = true });
+                }
+                catch(Exception ex)
+                {
+                    Brio.Log.Warning(ex, "[BillyBrio] Couldn't open the screenshot folder.");
+                }
+                note.DismissNow();
+            };
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Warning(ex, "[BillyBrio] Couldn't show the clickable screenshot popup.");
+            Brio.PopToast(message, "BillyBrio", Dalamud.Interface.ImGuiNotification.NotificationType.Success);
+        }
+    }
+
+    /// <summary>Opens a folder in Windows (and makes it first if it isn't there yet).</summary>
+    public static void OpenFolder(string folder)
+    {
+        try
+        {
+            System.IO.Directory.CreateDirectory(folder);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(folder) { UseShellExecute = true });
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Warning(ex, "[BillyBrio] Couldn't open the folder.");
+            Brio.PopToast("Couldn't open that folder.", "BillyBrio");
+        }
+    }
+
     private static void FinishCapture(string message, bool ok, bool vramProblem = false)
     {
         // Always on the game's thread, and only once per screenshot.
@@ -1998,34 +2114,7 @@ float4 PSMain(VSOut i) : SV_Target
         s_lastSavedPath = null;
         if(savedPath is not null && System.IO.File.Exists(savedPath))
         {
-            // Saved: clicking the popup opens the folder with the picture selected.
-            try
-            {
-                var note = Brio.NotificationManager.AddNotification(new Dalamud.Interface.ImGuiNotification.Notification
-                {
-                    Title = "BillyBrio",
-                    Content = message + "\n(Click to open the folder.)",
-                    Type = Dalamud.Interface.ImGuiNotification.NotificationType.Success,
-                    RespectUiHidden = false,
-                });
-                note.Click += _ =>
-                {
-                    try
-                    {
-                        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"/select,\"{savedPath}\"") { UseShellExecute = true });
-                    }
-                    catch(Exception ex)
-                    {
-                        Brio.Log.Warning(ex, "[BillyBrio] Couldn't open the screenshot folder.");
-                    }
-                    note.DismissNow();
-                };
-            }
-            catch(Exception ex)
-            {
-                Brio.Log.Warning(ex, "[BillyBrio] Couldn't show the clickable screenshot popup.");
-                Brio.PopToast(message, "BillyBrio", Dalamud.Interface.ImGuiNotification.NotificationType.Success);
-            }
+            SavedPopup(message, savedPath);
         }
         else
         {
@@ -2055,6 +2144,13 @@ float4 PSMain(VSOut i) : SV_Target
     /// <summary>Stops a screenshot in progress and puts everything back (HUD, freeze, size, BillyDrop).</summary>
     public static void AbortCapture(string reason)
     {
+        if(s_clip)
+        {
+            if(Clips.ClipRecorder.Instance is { Recording: true } recorder)
+                recorder.Stop(reason);
+            EndClip();
+            return;
+        }
         if(!IsCapturing && !s_saving)
             return;
         Brio.Log.Warning($"[BillyBrio] Screenshot stopped: {reason}");
@@ -2085,7 +2181,7 @@ float4 PSMain(VSOut i) : SV_Target
         }
 
         // Hard limit: even the biggest shot on a slow PC finishes well within 10 minutes.
-        if(s_wholeCapture.IsRunning && s_wholeCapture.Elapsed.TotalMinutes > 10)
+        if(!s_clip && s_wholeCapture.IsRunning && s_wholeCapture.Elapsed.TotalMinutes > 10)
             AbortCapture("it took too long (over 10 minutes).");
     }
     public static string CaptureStatus = string.Empty;
@@ -2612,7 +2708,7 @@ float4 PSMain(VSOut i) : SV_Target
                     KeepCharacters = KeepCharacters ? 1u : 0u,
                     CapCount = (uint)_capCount,
                     CapScale = (uint)Math.Max(1, _capScale),
-                    CapWeight = s_normalShot ? 1f / 16f : 1f / CapAverageFrames,
+                    CapWeight = s_clip ? 1f / s_clipAverage : s_normalShot ? 1f / 16f : 1f / CapAverageFrames,
                     CapPhase = (uint)Math.Max(0, _capPhase - 1),
                     HasTiles = tilesReady ? 1u : 0u,
                     CapDone = (uint)Math.Max(1, _capDone),
@@ -2820,7 +2916,9 @@ float4 PSMain(VSOut i) : SV_Target
                 catch(Exception ex)
                 {
                     Brio.Log.Error(ex, "[BillyBrio] Screenshot step failed.");
-                    if(!TrySalvage("a step failed (" + ex.Message + ")."))
+                    if(s_clip)
+                        Clips.ClipRecorder.Instance?.Stop($"{ex.Message}.");
+                    else if(!TrySalvage("a step failed (" + ex.Message + ")."))
                     {
                         _capPhase = 0;
                         CaptureRequested = false;
@@ -2857,6 +2955,11 @@ float4 PSMain(VSOut i) : SV_Target
     {
         if(IsCapturing)
             s_lastStep.Restart();
+        if(s_clip)
+        {
+            StepClip(rtDesc);
+            return;
+        }
 
         // A new screenshot while an old one was left half-way (stopped while BillyDrop was off):
         // start clean.
@@ -3364,7 +3467,7 @@ float4 PSMain(VSOut i) : SV_Target
     }
 
     /// <summary>Turns a sideways (Portrait Mode) shot upright: the same turn as the Vertical Previewer shader.</summary>
-    private static byte[] TurnUpright(byte[] src, int width, int height, float angle, out int outWidth, out int outHeight)
+    internal static byte[] TurnUpright(byte[] src, int width, int height, float angle, out int outWidth, out int outHeight)
     {
         float c = MathF.Round(MathF.Cos(angle));
         float sn = MathF.Round(MathF.Sin(angle));
@@ -3389,7 +3492,7 @@ float4 PSMain(VSOut i) : SV_Target
     }
 
     /// <summary>Cuts a shot down to the post frame (given as parts of the screen, 0..1).</summary>
-    private static bool CropToFrame(byte[] rgba, int w, int h, Vector2 min01, Vector2 max01, out byte[] cropped, out int cw, out int ch)
+    internal static bool CropToFrame(byte[] rgba, int w, int h, Vector2 min01, Vector2 max01, out byte[] cropped, out int cw, out int ch)
     {
         cropped = rgba; cw = w; ch = h;
         int x0 = Math.Clamp((int)MathF.Round(min01.X * w), 0, w - 1);
@@ -4319,6 +4422,9 @@ float4 PSMain(VSOut i) : SV_Target
     {
         _pluginInterface.UiBuilder.Draw -= OnDraw;
 
+        EndClip();
+        ReleaseClip();
+        Clips.ShutterSound.Stop();
         // Turned off or reloaded in the middle of a screenshot: put the HUD, size and freeze back now.
         if(IsCapturing)
         {

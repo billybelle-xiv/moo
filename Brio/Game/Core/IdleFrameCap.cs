@@ -45,7 +45,7 @@ public unsafe class IdleFrameCap : IDisposable
     private void OnUpdate(IFramework framework)
     {
         var ui = _configService.Configuration.Interface;
-        if(!ui.IdleFrameCap || !_gPoseService.IsGPosing || global::Brio.Game.World.FlatBackgroundRenderer.IsCapturing)
+        if(!ui.IdleFrameCap || !_gPoseService.IsGPosing || global::Brio.Game.World.FlatBackgroundRenderer.IsCapturing || global::Brio.Game.World.Clips.ClipClock.Active)
         {
             IsCapping = false;
             _sinceActivity.Restart();

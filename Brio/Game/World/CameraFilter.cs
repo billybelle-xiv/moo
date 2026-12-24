@@ -42,7 +42,16 @@ public static class CameraFilter
         "Teal shadows, warm skin: the modern cinema look.",
     ];
 
-    public static bool IsActive => Enabled && !IsNeutral;
+    public static bool IsActive => Enabled && !IsNeutral && !Comparing;
+
+    // ---------- Before / after ----------
+    private static long s_compareUntil;
+
+    /// <summary>True while you hold the before / after button: the filter and BillyBloom step aside.</summary>
+    public static bool Comparing => System.Environment.TickCount64 < s_compareUntil;
+
+    /// <summary>Called every frame the button is held.</summary>
+    public static void Compare() => s_compareUntil = System.Environment.TickCount64 + 150;
 
     private static bool IsNeutral =>
         Exposure == 0 && Temperature == 0 && Tint == 0 && Contrast == 1 && Saturation == 1 &&

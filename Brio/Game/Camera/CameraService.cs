@@ -88,6 +88,8 @@ public unsafe class CameraService : IDisposable
     {
         if(_gPoseService.IsGPosing && _cutsceneManager.VirtualCamera.IsActiveCamera && _cutsceneManager.CameraSettings.EnableFOV)
             fov = _cutsceneManager.VirtualCamera.FoV;
+        if(_gPoseService.IsGPosing && DollyService.Instance is { } dolly)
+            fov = dolly.Fov(fov);
 
         return _projectionHook.Original(ptr, fov, aspect, nearPlane, farPlane, a6, a7);
     }
@@ -125,6 +127,10 @@ public unsafe class CameraService : IDisposable
 
             _cameraMatrixLoad(GetCurrentCamera()->Camera.CameraBase.SceneCamera.RenderCamera, (nint)(&gsc->ViewMatrix));
         }
+
+        // BillyBrio: a clip's camera move goes on top of whatever the camera shows.
+        if(DollyService.Instance is { } dolly && dolly.Apply(gsc))
+            _cameraMatrixLoad(GetCurrentCamera()->Camera.CameraBase.SceneCamera.RenderCamera, (nint)(&gsc->ViewMatrix));
 
         return exec;
     }

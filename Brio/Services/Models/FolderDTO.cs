@@ -13,4 +13,6 @@ public class FolderDTO
     public string FriendlyName { get; set; } = "Folder";
 
     public bool AreChildrenHidden { get; set; }
+
+    public int ColorTag { get; set; } // BillyBrio: the dot in the list
 }

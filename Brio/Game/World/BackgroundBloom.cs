@@ -314,7 +314,7 @@ float4 PSHqOut(VSOut i) : SV_Target
     /// <summary>BillyDrop replaces the background, so there's nothing for the bloom to glow from.</summary>
     public static bool BlockedByBillyDrop => FlatBackgroundService.Instance is { IsActive: true };
 
-    private bool ShouldRun => !_failed && S.Enabled && FilmLook.InGPose && !BlockedByBillyDrop;
+    private bool ShouldRun => !_failed && S.Enabled && FilmLook.InGPose && !BlockedByBillyDrop && !CameraFilter.Comparing;
 
     /// <summary>Called once per frame from our own drawing: gets things ready for the game's next frame.</summary>
     public void Prepare()

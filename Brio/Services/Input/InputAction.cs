@@ -51,6 +51,12 @@ public enum InputAction
     BillyBrio_Screenshot,
     BillyBrio_SnapToGround,
     BillyBrio_PauseParticles,
+    BillyBrio_RecordClip,
+    BillyBrio_Camera1,
+    BillyBrio_Camera2,
+    BillyBrio_Camera3,
+    BillyBrio_Camera4,
+    BillyBrio_Camera5,
 }
 
 public enum InputOverlayAction

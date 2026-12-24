@@ -48,7 +48,16 @@ public class ActionTimelineCapability : ActorCharacterCapability
         Widget = new ActionTimelineWidget(this, entityManager, physicsService, configService);
     }
 
-    public unsafe void SetOverallSpeedOverride(float speed)
+    public void SetOverallSpeedOverride(float speed)
+    {
+        SetOwnSpeed(speed);
+        if(speed == 0f)
+            PauseRide();
+        else
+            ReleaseRide();
+    }
+
+    private unsafe void SetOwnSpeed(float speed)
     {
         SpeedMultiplierOverride = speed;
         Character.Native()->Timeline.OverallSpeed = speed;
@@ -66,6 +75,41 @@ public class ActionTimelineCapability : ActorCharacterCapability
     {
         SpeedMultiplierOverride = null;
         ReleaseAnimations();
+        ReleaseRide();
+    }
+
+    // ---------- BillyBrio: the mount (or minion) pauses with its owner ----------
+
+    // What we paused along with this actor, and the speed it had. Unpause it by yourself and it's left alone.
+    private readonly Dictionary<Entities.Core.Entity, float?> _pausedRide = [];
+
+    private void PauseRide()
+    {
+        foreach(var child in Entity.Children)
+        {
+            if(_pausedRide.ContainsKey(child) || child is not ActorEntity || !child.TryGetCapability<ActionTimelineCapability>(out var ride))
+                continue;
+            _pausedRide[child] = ride.SpeedMultiplierOverride;
+            if(ride.SpeedMultiplierOverride != 0f)
+                ride.SetOverallSpeedOverride(0f);
+        }
+    }
+
+    private void ReleaseRide()
+    {
+        if(_pausedRide.Count == 0)
+            return;
+        var paused = new List<KeyValuePair<Entities.Core.Entity, float?>>(_pausedRide);
+        _pausedRide.Clear();
+        foreach(var (child, before) in paused)
+        {
+            if(before == 0f || !child.IsAttached || !child.TryGetCapability<ActionTimelineCapability>(out var ride) || ride.SpeedMultiplierOverride != 0f)
+                continue;
+            if(before.HasValue)
+                ride.SetOverallSpeedOverride(before.Value);
+            else
+                ride.ResetOverallSpeedOverride();
+        }
     }
 
     // ---------- BillyBrio: real pause ----------
@@ -80,12 +124,21 @@ public class ActionTimelineCapability : ActorCharacterCapability
     private unsafe List<nint> GetAnimationControls()
     {
         var list = new List<nint>();
-        var drawObj = Character.Native()->GameObject.DrawObject;
+        AddAnimationControls(list, Character.Native()->GameObject.DrawObject);
+        // Wings, parasols and other fashion accessories aren't in the list on their own.
+        var ornament = Character.Native()->OrnamentData.OrnamentObject;
+        if(ornament != null)
+            AddAnimationControls(list, ornament->Character.GameObject.DrawObject);
+        return list;
+    }
+
+    private static unsafe void AddAnimationControls(List<nint> list, DrawObject* drawObj)
+    {
         if(drawObj == null || drawObj->Object.GetObjectType() != ObjectType.CharacterBase)
-            return list;
+            return;
         var charaBase = (CharacterBase*)drawObj;
         if(charaBase->Skeleton == null)
-            return list;
+            return;
         var skeleton = charaBase->Skeleton;
         for(int p = 0; p < skeleton->PartialSkeletonCount; ++p)
         {
@@ -99,7 +152,6 @@ public class ActionTimelineCapability : ActorCharacterCapability
                     list.Add((nint)control);
             }
         }
-        return list;
     }
 
     /// <summary>
@@ -200,6 +252,7 @@ public class ActionTimelineCapability : ActorCharacterCapability
                 ReleaseAnimations();
                 return;
             }
+            PauseRide(); // a mount that shows up later stops too
             foreach(var ptr in GetAnimationControls())
             {
                 var control = (FFXIVClientStructs.Havok.Animation.Playback.Control.Default.hkaDefaultAnimationControl*)ptr;
@@ -275,7 +328,7 @@ public class ActionTimelineCapability : ActorCharacterCapability
 
         var oldSpeed = SpeedMultiplier;
 
-        SetOverallSpeedOverride(0);
+        SetOwnSpeed(0);
         ReleaseAnimations(); // this one restarts the animation itself; don't hold it
 
         Brio.Log.Verbose($"SetOverallSpeedOverride {oldSpeed} {SpeedMultiplier}");
@@ -387,6 +440,7 @@ public class ActionTimelineCapability : ActorCharacterCapability
     public override void Dispose()
     {
         ReleaseAnimations();
+        _pausedRide.Clear();
         SpeedMultiplierOverride = null;
         _actionTimelineSlotSpeedOverrides.Clear();
         ResetBaseOverride();

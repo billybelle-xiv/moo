@@ -28,4 +28,6 @@ public class CameraDTO // TODO (Ken) names don't work with cameras. I don't have
     [Key(7)] public bool IsFaceCamera { get; set; } // no longer used, kept so older saves still read
 
     [Key(8)] public bool IsPreviewCamera { get; set; }
+
+    [Key(9)] public int ColorTag { get; set; } // BillyBrio: the dot in the list
 }

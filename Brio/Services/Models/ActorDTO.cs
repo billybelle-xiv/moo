@@ -58,6 +58,8 @@ public class ActorDTO
     // BillyBrio: the .mcdf file the actor was loaded from (null for synced players and older scenes).
     public string? McdfPath { get; set; }
 
+    public int ColorTag { get; set; } // BillyBrio: the dot in the list
+
     // Expression slider values (Face Control); null in older scene files.
     public System.Collections.Generic.Dictionary<string, float>? ExpressionWeights { get; set; }
 

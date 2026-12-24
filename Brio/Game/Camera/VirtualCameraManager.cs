@@ -285,6 +285,7 @@ public class VirtualCameraManager : IDisposable
 
         oldCamera.CopyPropertiesTo(newCamera.VirtualCamera);
         newCamera.VirtualCamera.Rotation = oldCamera.Rotation;
+        newCamera.VirtualCamera.Dolly = oldCamera.Dolly?.Clone(); // its own copy, not a shared one
 
         if(oldCameraEntity.CameraType == CameraType.Free)
         {

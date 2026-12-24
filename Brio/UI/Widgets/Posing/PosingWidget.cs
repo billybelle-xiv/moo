@@ -101,7 +101,7 @@ public class PosingWidget(PosingCapability capability) : Widget<PosingCapability
 
         ImGui.SameLine();
 
-        if(ImBrio.ToggelFontIconButton("freezeActor", FontAwesomeIcon.Snowflake, new Vector2(0), timelineCapability.SpeedMultiplier == 0, tooltip: timelineCapability.SpeedMultiplierOverride == 0 ? "Un-Freeze Character" : "Freeze Character") || InputManagerService.ActionKeysPressedLastFrame(InputAction.Posing_Freeze))
+        if(ImBrio.ToggelFontIconButton("freezeActor", FontAwesomeIcon.Snowflake, new Vector2(0), timelineCapability.SpeedMultiplier == 0, tooltip: timelineCapability.SpeedMultiplierOverride == 0 ? "Un-Freeze Character" : "Freeze Character\nTheir mount, minion and wings stop too.\nTo let just the mount move, select it (it's under them in the list) and un-freeze it.") || InputManagerService.ActionKeysPressedLastFrame(InputAction.Posing_Freeze))
         {
             if(timelineCapability.SpeedMultiplierOverride == 0)
                 timelineCapability.ResetOverallSpeedOverride();

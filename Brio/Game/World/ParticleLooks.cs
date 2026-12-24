@@ -46,6 +46,7 @@ public class ParticleSettings
     public float SourceZ { get; set; } = 0.5f;        // metres behind your character (negative = in front)
     public float Power { get; set; } = 1f;
     public float Spread { get; set; } = 0.6f;
+    public float Together { get; set; }               // everywhere: 0 = on their own, 1 = in tight little groups
     public float Waves { get; set; }                  // 0 = a steady stream, 1 = separate bursts
 
     public List<string>? Coins { get; set; }          // the ticked coins (null = not chosen yet)

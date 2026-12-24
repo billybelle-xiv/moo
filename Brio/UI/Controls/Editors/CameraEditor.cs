@@ -232,6 +232,9 @@ public static class CameraEditor
         {
             manager.SetFreeCamera(entity, !isFree);
         }
+        ImGui.SameLine();
+        if(ImBrio.FontIconButton("cameraClipMove", FontAwesomeIcon.Film, "Camera moves and clips\nPush in, slide, circle around your character, or glide through views you saved."))
+            global::Brio.UI.UIManager.Instance.ToggleClipWindow();
     }
 
     // "Preview camera": the camera a project's preview picture is taken through.

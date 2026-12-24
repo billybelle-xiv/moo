@@ -263,6 +263,8 @@ public class Brio(IDalamudPluginInterface pluginInterface) : IAsyncDalamudPlugin
         serviceCollection.AddSingleton<global::Brio.Game.World.BackgroundBloom>();
         serviceCollection.AddSingleton<global::Brio.Game.World.CoinPurse>();
         serviceCollection.AddSingleton<global::Brio.Game.World.ParticleRenderer>();
+        serviceCollection.AddSingleton<global::Brio.Game.Camera.DollyService>();
+        serviceCollection.AddSingleton<global::Brio.Game.World.Clips.ClipRecorder>();
         serviceCollection.AddSingleton<global::Brio.Game.Input.BillyBrioHotkeys>();
         serviceCollection.AddSingleton<global::Brio.Game.GPose.GPoseIdleStart>();
         serviceCollection.AddSingleton<global::Brio.Game.Core.IdleFrameCap>();
@@ -341,6 +343,7 @@ public class Brio(IDalamudPluginInterface pluginInterface) : IAsyncDalamudPlugin
         serviceCollection.AddSingleton<LightWindow>();
         serviceCollection.AddSingleton<EntitySectionWindow>();
         serviceCollection.AddSingleton<TimelineWindow>();
+        serviceCollection.AddSingleton<ClipWindow>();
 
 
         return serviceCollection;

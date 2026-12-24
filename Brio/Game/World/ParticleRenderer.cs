@@ -53,8 +53,14 @@ cbuffer Particles : register(b0)
     float4 Burst;    // strength, spread, how much they come in waves, picture height at your character (metres)
     float4 Body;     // middle of your character seen from the camera, sideways wind
     float4 Extra;    // floor height seen from the camera, show the ones in front, show the ones behind, 1 = characters don't cut them out
-    float4 Purse;    // how many kinds of coins
+    float4 Purse;    // how many kinds of coins, clip loop: how far they've changed over, 1 = these go out, 2 = these come in, size of the groups + how close together (0 = on their own)
     float4 Faces[8]; // x, y, radius (pixels), distance
+    float4 Still;    // the distance sizes are meant for, places along a clip's camera move (0 = not a clip)
+    float4 RefCam;   // the camera fireworks are placed for: where it was when the clip began
+    float4 RefRight; // right, projection x
+    float4 RefUp;    // up, projection y
+    float4 RefFwd;
+    float4 Path[32]; // along the camera's move: where it is, which way it looks
 };
 
 Texture2D Tex0 : register(t0);              // vertex: scene light. pixel: depth (or the picture, for the light map)
@@ -114,13 +120,26 @@ float3 ToScreen(float3 rel)
 }
 
 // Where a particle is, how big, and how see-through. False: not in the picture.
+// Which way the wind blows, in the world.
+float3 Wind3() { return float3(Still.z, 0, Still.w) * Body.w; }
+
 // A butterfly's lazy, bobbing way around your character.
 float3 Flutter(float t, float3 a, float3 b)
 {
     float ang = a.x * 6.2831853 + t * (0.22 + 0.22 * a.y) * (b.x > 0.5 ? 1.0 : -1.0) + 0.7 * sin(t * 0.43 + b.y * 6.0);
     float wide = Burst.w * 0.34 * Burst.y * (0.65 + 0.5 * a.z + 0.25 * sin(t * 0.31 + b.z * 6.0));
     float high = Burst.w * (0.55 * (b.z - 0.35) + 0.10 * sin(t * 0.7 + a.x * 9.0) + 0.018 * sin(t * 5.0 + a.y * 9.0));
-    return Body.xyz + CamRight.xyz * cos(ang) * wide + CamFwd.xyz * sin(ang) * wide + float3(0, high, 0);
+    return Body.xyz + float3(cos(ang) * wide, high, sin(ang) * wide);
+}
+
+// At the end of a looping clip the particles are swapped, one after the other, for the ones it begins with.
+float ChangeOver(uint id)
+{
+    if (Purse.z < 0.5)
+        return 1.0;
+    float turn = Rand(id, 77u).x * 0.72;
+    float g = smoothstep(turn, turn + 0.28, Purse.y);
+    return Purse.z < 1.5 ? 1.0 - g : g;
 }
 
 bool Find(uint id, out Spot o)
@@ -138,6 +157,15 @@ bool Find(uint id, out Spot o)
     if (way == 0) // everywhere
     {
         // How far from the camera it lives.
+        // Close together: little groups that share a spot, a depth and a speed.
+        float near = frac(Purse.w);
+        float3 own = b;
+        if (near > 0.0)
+        {
+            uint group = id / (uint)max(Purse.w, 1.0) + 70000u;
+            a = Rand(group, 1u);
+            b = Rand(group, 2u);
+        }
         bool front = a.x < Place.w;
         float d = front ? Place.x * lerp(0.92, 0.1, pow(a.y, 1.3)) : Place.x + 0.25 + Place.z * pow(a.y, 0.8);
 
@@ -146,14 +174,37 @@ bool Find(uint id, out Spot o)
         float speed = 0.65 + 0.7 * a.z;
         float3 rate = 0.5 + e * 0.9;
         float3 sway = Mode.x * float3(sin(t * rate.x + ph.x), 0.35 * sin(t * rate.y + ph.y), cos(t * rate.z + ph.z));
-        float3 local = b * box + Drift.xyz * speed + sway - (Cam.xyz + CamFwd.xyz * d);
+        // In a clip each one belongs to a place along the camera's move and stays there: the camera travels past it.
+        float3 from = Cam.xyz, ahead0 = CamFwd.xyz;
+        if (Still.y > 0.5)
+        {
+            uint stop = min((uint)(Rand(near > 0.0 ? id / (uint)max(Purse.w, 1.0) + 70000u : id, 31u).x * Still.y), (uint)Still.y - 1u);
+            from = Path[stop * 2u].xyz;
+            ahead0 = Path[stop * 2u + 1u].xyz;
+        }
+        float3 local = b * box + Drift.xyz * speed + sway - (from + ahead0 * d);
         local = (frac(local / box + 0.5) - 0.5) * box;
         float3 away = abs(local) / (box * 0.5);
         alpha = 1.0 - smoothstep(0.84, 1.0, max(away.x, max(away.y, away.z)));
-        rel = local + CamFwd.xyz * d;
+        rel = local + ahead0 * d + (from - Cam.xyz);
+        if (near > 0.0)
+        {
+            // Round and fuller in the middle, never the same size twice.
+            float3 to = own * 2.0 - 1.0;
+            float room = 3.0 * Look.x * Screen.z * Still.x * 2.0 / (abs(CamUp.w) * Screen.y); // big ones need their own space
+            rel += to * (0.35 + 0.65 * dot(to, to) / 3.0) * max(box * lerp(0.17, 0.022, sqrt(near)), room * 2.6) * (0.7 + 0.6 * a.z);
+        }
+        if (shape == 20) // lightning keeps flickering here too
+        {
+            o.age = frac(t * 5.0 * (0.7 + 0.6 * o.a.x) + o.a.y * 7.0);
+            alpha *= step(o.age, 0.62) * (0.55 + 0.45 * step(0.35, frac(o.age * 5.0 + own.x)));
+        }
         // Nothing meant for behind drifts in front, and the other way round.
         float side = dot(rel, CamFwd.xyz) / Place.y;
-        alpha *= front ? 1.0 - smoothstep(0.94, 1.0, side) : smoothstep(0.97, 1.03, side);
+        if (Still.y < 0.5 || Place.w <= 0.0)
+            alpha *= front ? 1.0 - smoothstep(0.94, 1.0, side) : smoothstep(0.97, 1.03, side);
+        else
+            alpha *= smoothstep(0.05, 0.14, side); // the camera flies through them
     }
     else if (way == 1) // bursting out of a spot, then flying on their own
     {
@@ -165,8 +216,7 @@ bool Find(uint id, out Spot o)
         uint n = (uint)(floor(turn) + 64.0) + 16u;
         float3 k = Rand(id, n), q = Rand(id, n + 4096u);
         float punch = lerp(1.0, 0.55 + 0.75 * Rand((uint)wave + 7u, n).x, saturate(Burst.z)); // every wave is different
-        float3 level = normalize(cross(CamFwd.xyz, float3(0, 1, 0)) + CamRight.xyz * 0.0001);
-        float3 ahead = cross(float3(0, 1, 0), level);
+        float3 level = float3(1, 0, 0), ahead = float3(0, 0, -1); // the same way in the world, wherever the camera is
         float turnTo = k.x * 6.2831853;
         float open = sqrt(k.y) * Burst.y;
         float3 dir = normalize(float3(0, 1, 0) + (level * cos(turnTo) + ahead * sin(turnTo) * 0.7) * open);
@@ -177,8 +227,8 @@ bool Find(uint id, out Spot o)
         float3 pull = float3(0, -Flow.w, 0);
         float3 start = (level * (q.y - 0.5) + ahead * (q.z - 0.5) * 0.6) * Burst.w * 0.35 * Burst.y;
         float3 wander = Mode.x * 3.0 * float3(sin(sec * 7.0 + ph.x), sin(sec * 9.0 + ph.y), cos(sec * 8.0 + ph.z)) * age;
-        rel = Source.xyz + start + dir * push * gone + pull * 0.5 * sec * sec + level * Body.w * sec + wander;
-        o.vel = dir * push * exp(-slow * sec) + pull * sec + level * Body.w
+        rel = Source.xyz + start + dir * push * gone + pull * 0.5 * sec * sec + Wind3() * sec + wander;
+        o.vel = dir * push * exp(-slow * sec) + pull * sec + Wind3()
               + Mode.x * 3.0 * age * float3(7.0 * cos(sec * 7.0 + ph.x), 9.0 * cos(sec * 9.0 + ph.y), -8.0 * sin(sec * 8.0 + ph.z));
         o.age = age;
         alpha = smoothstep(0.0, 0.03, age) * (1.0 - smoothstep(0.6, 1.0, age));
@@ -189,8 +239,7 @@ bool Find(uint id, out Spot o)
         float arm = floor(a.y * 3.0);
         float ang = go * 13.0 + arm * 2.0943951 - t * 0.5 * max(Burst.x, 0.0) + (c.x - 0.5) * 0.5;
         float wide = Burst.w * 0.34 * Burst.y * (0.45 + 0.55 * sin(3.14159 * saturate(go * 1.05))) + (c.y - 0.5) * Burst.w * 0.07;
-        float3 level = normalize(cross(CamFwd.xyz, float3(0, 1, 0)) + CamRight.xyz * 0.0001);
-        float3 ahead = cross(float3(0, 1, 0), level);
+        float3 level = float3(1, 0, 0), ahead = float3(0, 0, -1);
         rel = Body.xyz + (level * cos(ang) + ahead * sin(ang)) * wide + float3(0, (go - 0.5) * Burst.w * 1.25 + (c.z - 0.5) * Burst.w * 0.05, 0);
         rel += Mode.x * float3(sin(t + ph.x), sin(t * 0.8 + ph.y), cos(t + ph.z));
         o.age = go;
@@ -227,18 +276,18 @@ bool Find(uint id, out Spot o)
         uint n = (uint)(floor(turn) + 64.0) + 16u;
         float sec = frac(turn) * 3.4;
         float3 k = Rand(shell + 90000u, n), q = Rand(shell + 90000u, n + 4096u);
-        float away = Place.y + max(Place.z, 1.0) * (0.8 + 0.5 * k.z);
+        float away = Place.x + max(Place.z, 1.0) * (0.8 + 0.5 * k.z);
         float view = Burst.w * away / Place.x;       // picture height out there
         float2 ndc = float2((k.x * 2.0 - 1.0) * 0.85, lerp(0.15, 0.88, k.y));
-        float3 up3 = CamRight.xyz * Upright.x + CamUp.xyz * Upright.y;
-        float3 right3 = CamRight.xyz * Upright.y - CamUp.xyz * Upright.x;
-        float2 extent = float2(abs(Upright.y) / abs(CamRight.w) + abs(Upright.x) / abs(CamUp.w), abs(Upright.x) / abs(CamRight.w) + abs(Upright.y) / abs(CamUp.w));
+        float3 up3 = RefRight.xyz * Upright.x + RefUp.xyz * Upright.y;
+        float3 right3 = RefRight.xyz * Upright.y - RefUp.xyz * Upright.x;
+        float2 extent = float2(abs(Upright.y) / abs(RefRight.w) + abs(Upright.x) / abs(RefUp.w), abs(Upright.x) / abs(RefRight.w) + abs(Upright.y) / abs(RefUp.w));
         float ct = b.x * 2.0 - 1.0, st = sqrt(saturate(1.0 - ct * ct)), az = b.y * 6.2831853;
         float3 dir = float3(st * cos(az), ct, st * sin(az)) * (q.x > 0.7 ? 0.86 + 0.14 * b.z : pow(b.z, 0.33));
         float slow = 1.9;
         float big = view * 0.52 * max(Burst.y, 0.05) * (0.6 + 0.6 * q.y);
         float3 pull = float3(0, -view * 0.045, 0);
-        rel = CamFwd.xyz * away + right3 * ndc.x * extent.x * away + up3 * ndc.y * extent.y * away
+        rel = RefCam.xyz - Cam.xyz + RefFwd.xyz * away + right3 * ndc.x * extent.x * away + up3 * ndc.y * extent.y * away
             + dir * big * (1.0 - exp(-slow * sec)) + pull * sec * sec;
         o.vel = dir * big * slow * exp(-slow * sec) + pull * 2.0 * sec;
         o.age = saturate(sec / 2.3);
@@ -261,7 +310,7 @@ bool Find(uint id, out Spot o)
         o.age = frac(turn);
         float ang = k.x * 6.2831853;
         float wide = Burst.w * 0.30 * Burst.y * (0.55 + 0.6 * k.z);
-        rel = Body.xyz + (CamRight.xyz * cos(ang) + CamFwd.xyz * sin(ang)) * wide + float3(0, (k.y - 0.5) * Burst.w * 0.95 * max(Burst.y, 0.4), 0);
+        rel = Body.xyz + float3(cos(ang), 0, sin(ang)) * wide + float3(0, (k.y - 0.5) * Burst.w * 0.95 * max(Burst.y, 0.4), 0);
         rel += Mode.x * float3(sin(t + ph.x), sin(t * 0.8 + ph.y), cos(t + ph.z)) * (shape == 20 ? 0.0 : 1.0);
         alpha = shape == 20 ? step(o.age, 0.62) * (0.55 + 0.45 * step(0.35, frac(o.age * 5.0 + k.x)))
                             : smoothstep(0.0, 0.2, o.age) * (1.0 - smoothstep(0.75, 1.0, o.age));
@@ -274,7 +323,7 @@ bool Find(uint id, out Spot o)
 
     // Size: closer = bigger, and a few much bigger than the rest.
     float vary = lerp(1.0, 0.35 + 1.9 * pow(e.x, 2.2), Look.y);
-    float closer = way == 5 || way == 6 ? 1.0 : Place.y / z;
+    float closer = way == 5 || way == 6 ? 1.0 : Still.x / z;
     // Only the ones in front, or only the ones behind.
     if (z < Place.y ? Extra.y < 0.5 : Extra.z < 0.5)
         return false;
@@ -315,6 +364,7 @@ bool Find(uint id, out Spot o)
         if (z < face.w + 0.12)
             alpha *= smoothstep(0.85, 1.15, length(at.xy - face.xy) / (face.z + reach));
     }
+    alpha *= ChangeOver(id);
     if (alpha <= 0.002)
         return false;
     // Well outside the picture.
@@ -368,7 +418,7 @@ PIn VSParticle(uint vid : SV_VertexID, uint nr : SV_InstanceID)
         o.pos = float4(at2.x / Screen.x * 2.0 - 1.0, 1.0 + at2.y / Screen.y * 2.0, 0.5, 1);
         o.q = k2;
         float wax = 0.5 + 0.5 * sin(t * (0.35 + 0.5 * g.z) + f.y * 20.0);
-        o.tint = float4(Color1.rgb * Color2.w, Look.w * CamFwd.w * (0.10 + 0.24 * wax));
+        o.tint = float4(Color1.rgb * Color2.w, Look.w * CamFwd.w * (0.10 + 0.24 * wax) * ChangeOver(id));
         o.info = float4(z, 0, 0.1, 1.0);
         o.rnd = float4(f.xy, g.x, 2.0);
         return o;
@@ -1479,6 +1529,7 @@ float4 PSMirror(FullOut i) : SV_Target
     private const int MaxDrawn = 40000;
     private const int MaxSheets = 6000;      // real 3D pieces have 128 triangles each
     private const uint SheetVertices = 8 * 8 * 6;
+    private const int PathStops = 16;
     private const int SurfaceSize = 512, SurfaceLayers = 70;
     private const uint LightW = 48, LightH = 27, MirrorW = 640, MirrorH = 360;
 
@@ -1487,6 +1538,8 @@ float4 PSMirror(FullOut i) : SV_Target
     {
         public Vector4 Cam, CamRight, CamUp, CamFwd, Proj, Screen, DepthUv, Drift, Flow, Place, Look, Fx, Mode, Color1, Color2, Misc, Upright, Source, Burst, Body, Extra, Purse;
         public fixed float Faces[MaxFaces * 4];
+        public Vector4 Still, RefCam, RefRight, RefUp, RefFwd;
+        public fixed float Path[PathStops * 8];
     }
 
     public static ParticleRenderer? Instance { get; private set; }
@@ -1533,7 +1586,7 @@ float4 PSMirror(FullOut i) : SV_Target
     // Far ones are drawn first, so close ones end up on top
     private ID3D11Buffer* _order;
     private ID3D11ShaderResourceView* _orderSrv;
-    private (uint Count, int Seed, float Front, int Source) _orderFor;
+    private (uint Count, int Seed, float Front, int Source, int GroupSize) _orderFor;
 
     private nint _stencilResource;
     private ID3D11ShaderResourceView* _stencil;
@@ -1542,6 +1595,19 @@ float4 PSMirror(FullOut i) : SV_Target
     private long _lastTick;
     private float _clock;
     private Vector3 _drift;
+    private int _clipRun;
+    private float _clipFrame, _clipAmount;
+    private Vector3 _clipLevel;
+    private uint _clipCount;
+    private Vector3 _clipBody, _clipSpot;
+    private float _clipFloor;
+    private (Vector3 Camera, Vector3 Right, Vector3 Up, Vector3 Forward, float X, float Y) _clipView;
+
+    // Moving the camera leaves them alone: sizes, wind and layout only follow once it holds still.
+    private float _layoutFrame;
+    private Vector3 _wind = Vector3.UnitX;
+    private (Vector3 Camera, Vector3 Forward, float Tan) _lastView;
+    private float _stillFor;
     private Vector3 _velocity;                 // how fast they're drifting right now
     private ParticleSettings? _timeOf;         // whose paused moment we're at
     private float _layoutDistance, _layoutView; // what the boxes are sized for (changed in steps, so they don't reshuffle all the time)
@@ -1753,7 +1819,7 @@ float4 PSMirror(FullOut i) : SV_Target
     public sealed record Layer(string Name, ushort[] Pixels);
 
     /// <summary>Screenshots leave the particles out and save them as their own transparent pictures.</summary>
-    public bool LayersWanted => ShouldRun && _device != null && _config.Configuration.Interface.ParticleLayers;
+    public bool LayersWanted => ShouldRun && _device != null && !Clips.ClipClock.Recording && _config.Configuration.Interface.ParticleLayers;
 
     /// <summary>
     /// Draws the particles in front and the ones behind on their own, the same size as the screenshot, so they
@@ -1848,7 +1914,14 @@ float4 PSMirror(FullOut i) : SV_Target
         return used > 0 ? result : null;
     }
 
-    private enum Part { Everything, OnlyFront, OnlyBehind, OnlyBehindUncut }
+    private enum Part { Everything, OnlyFront, OnlyBehind, OnlyBehindUncut, Together }
+
+    /// <summary>Only the particles, on an empty picture, for a clip.</summary>
+    public void DrawForClip(ID3D11RenderTargetView* target, Clips.ClipRecorder.Part part)
+    {
+        if(_context != null && ShouldRun)
+            Draw(_context, target, part switch { Clips.ClipRecorder.Part.Front => Part.OnlyFront, Clips.ClipRecorder.Part.Behind => Part.OnlyBehind, _ => Part.Together });
+    }
 
     private void Draw(ID3D11DeviceContext* c, ID3D11RenderTargetView* target, Part part = Part.Everything)
     {
@@ -1871,7 +1944,7 @@ float4 PSMirror(FullOut i) : SV_Target
                 return;
             if(!MakeValues(desc, depthUv, out var v, out uint count))
                 return;
-            bool front = Settings.ShowFront && (part is Part.Everything or Part.OnlyFront), behind = Settings.ShowBehind && part != Part.OnlyFront;
+            bool front = Settings.ShowFront && (part is Part.Everything or Part.Together or Part.OnlyFront), behind = Settings.ShowBehind && part != Part.OnlyFront;
             v.Extra = new Vector4(v.Extra.X, front ? 1f : 0f, behind ? 1f : 0f, part == Part.OnlyBehindUncut ? 1f : 0f);
             if(!front && !behind)
                 return;
@@ -1904,8 +1977,22 @@ float4 PSMirror(FullOut i) : SV_Target
                 c->VSSetConstantBuffers(0, 1, &cb);
                 c->PSSetConstantBuffers(0, 1, &cb);
 
-                UpdateLight(c, res, desc, ref v);
-                if(!Upload(c, v) || !SortFarFirst(c, count))
+                // On an empty picture there's no light to look at: the last one is kept.
+                if(part == Part.Everything || !Clips.ClipClock.Recording)
+                    UpdateLight(c, res, desc, ref v);
+                else if(!_lightReady)
+                    v.Mode.Z = 0f;
+                for(int pass = 0; pass < (v.Purse.Y > 0f ? 2 : 1); pass++)
+                {
+                if(pass == 1)
+                {
+                    // The ones the clip begins with, on their way in.
+                    float back = Clips.ClipClock.Length * Math.Clamp(Settings.Speed, 0.05f, 4f);
+                    v.Cam.W -= back;
+                    v.Drift -= new Vector4(_velocity * back, 0f);
+                    v.Purse.Z = 2f;
+                }
+                if(!Upload(c, v) || !(v.Still.Y > 0f && IsSheet(Settings.Shape) ? SortForClip(c, count, v) : SortFarFirst(c, count)))
                     return;
 
                 var viewport = new D3D11_VIEWPORT(0, 0, desc.Width, desc.Height, 0, 1);
@@ -1932,6 +2019,7 @@ float4 PSMirror(FullOut i) : SV_Target
                 c->VSSetShaderResources(6, 1, &coins);
                 c->PSSetShaderResources(0, 7, srvs);
                 c->DrawInstanced(sheets ? SheetVertices : 6, count, 0, 0);
+                }
                 Status = "";
             }
             finally
@@ -2033,25 +2121,66 @@ float4 PSMirror(FullOut i) : SV_Target
         // everything, so only when zoom or distance really changed, and then they fade back in.
         float tanX = 1f / MathF.Abs(proj.M11), tanY = 1f / MathF.Abs(proj.M22);
         float diagonal = MathF.Sqrt((tanX * tanX) + (tanY * tanY));
-        if(_layoutDistance <= 0 || focus > _layoutDistance * 1.35f || focus < _layoutDistance / 1.35f
-            || diagonal > _layoutView * 1.12f || diagonal < _layoutView / 1.6f)
+        // During a clip nothing may reshuffle: the layout stays, and only grows to fit the widest view of the camera's move.
+        bool clip = Clips.ClipClock.Active;
+        bool newClip = clip && _clipRun != Clips.ClipClock.Run;
+        long now = Stopwatch.GetTimestamp();
+        float dt = _lastTick == 0 ? 0f : Math.Clamp((float)Stopwatch.GetElapsedTime(_lastTick, now).TotalSeconds, 0f, 0.1f);
+        _lastTick = now;
+        bool moved = Vector3.DistanceSquared(camera, _lastView.Camera) > 1e-6f || Vector3.DistanceSquared(forward, _lastView.Forward) > 1e-7f || MathF.Abs(tanY - _lastView.Tan) > 1e-4f;
+        _lastView = (camera, forward, tanY);
+        _stillFor = moved ? 0f : _stillFor + dt;
+        bool still = _stillFor > 0.4f;
+        if(clip && !newClip && _layoutDistance > 0)
+        {
+            if(Clips.ClipClock.Rehearsing)
+                _layoutView = MathF.Max(_layoutView, diagonal);
+        }
+        else if(_layoutDistance <= 0 || diagonal > _layoutView * 1.3f || (still && (focus > _layoutDistance * 1.35f || focus < _layoutDistance / 1.35f
+            || diagonal > _layoutView * 1.12f || diagonal < _layoutView / 1.6f)))
         {
             _layoutDistance = focus;
             _layoutView = diagonal;
+            _layoutFrame = 2f * MathF.Min(tanX, tanY) * focus;
             _fade = 0f;
         }
         float cover = _layoutView * 2f * 1.35f;
 
         // Time stands still while frozen, and during a screenshot (many frames are averaged into one).
-        long now = Stopwatch.GetTimestamp();
-        float dt = _lastTick == 0 ? 0f : Math.Clamp((float)Stopwatch.GetElapsedTime(_lastTick, now).TotalSeconds, 0f, 0.1f);
-        _lastTick = now;
-        _fade = capturing ? 1f : MathF.Min(1f, _fade + (dt * 3f));
+        _fade = capturing || clip ? 1f : MathF.Min(1f, _fade + (dt * 3f));
 
         // Speeds are in picture heights, so they look the same in a close-up and a wide shot.
-        float frame = 2f * MathF.Min(tanX, tanY) * focus;
+        float frame = _layoutFrame;
         var level = Vector3.Cross(forward, Vector3.UnitY);
         level = level.LengthSquared() < 1e-3f ? right : Vector3.Normalize(level);
+        // Left and right are the picture's, but the wind only turns with it once the camera holds still.
+        if(still || Vector3.Dot(_wind, level) < -0.999f)
+        {
+            var turned = Vector3.Lerp(_wind, level, Math.Clamp(dt * 2.5f, 0f, 1f));
+            _wind = turned.LengthSquared() > 1e-4f ? Vector3.Normalize(turned) : level;
+        }
+        if(_velocity == Vector3.Zero)
+            _wind = level;
+        level = _wind;
+        float speed = Math.Clamp(s.Speed, 0.05f, 4f); // slow motion or fast forward
+        if(newClip)
+        {
+            // Everything is worked out from how it was at the start, however the camera moves.
+            _clipRun = Clips.ClipClock.Run;
+            _clipFrame = frame;
+            _clipLevel = level;
+            _clipBody = closest;
+            _clipFloor = floor;
+            _clipView = (camera, right, up, forward, proj.M11, proj.M22);
+            _clipCount = 0;
+        }
+        if(clip)
+        {
+            frame = _clipFrame;
+            closest = _clipBody;
+            floor = _clipFloor;
+            level = _clipLevel;
+        }
         var velocity = ((Vector3.UnitY * -s.Fall) + (level * s.Wind)) * frame;
         _velocity = velocity;
         if(!ReferenceEquals(_timeOf, s))
@@ -2066,9 +2195,25 @@ float4 PSMirror(FullOut i) : SV_Target
             else if(s.Frozen)
                 KeepMoment();
         }
-        if(!s.Frozen && !capturing)
+        if(newClip && !s.Frozen && _clock < Clips.ClipClock.Length * speed)
         {
-            float passed = dt * Math.Clamp(s.Speed, 0.05f, 4f); // slow motion or fast forward
+            // A loop also shows the moments before its beginning: leave room for them.
+            float more = Clips.ClipClock.Length * speed;
+            _clock += more;
+            _drift += velocity * more;
+        }
+        // In a clip they always move, from the moment they're at (also when that one is paused).
+        float clock = _clock;
+        var drift = _drift;
+        if(clip)
+        {
+            float into = Clips.ClipClock.Time * speed;
+            clock += into;
+            drift += velocity * into;
+        }
+        else if(!s.Frozen && !capturing)
+        {
+            float passed = dt * speed;
             _clock += passed;
             if(_clock > 3600f)
                 _clock = 0f; // stays exact however long GPose is open
@@ -2084,6 +2229,33 @@ float4 PSMirror(FullOut i) : SV_Target
         int source = Math.Clamp(s.Source, 0, ParticleLooks.SourceNames.Length - 1);
         float inView = source == 0 ? 4f * tanX * tanY / (cover * cover) : 1f;
         count = (uint)Math.Clamp(s.Amount / MathF.Max(inView, 0.02f), 1f, IsSheet(s.Shape) ? MaxSheets : MaxDrawn);
+        // A clip with a camera move: they're spread along all of it, and there are more, so every moment has enough.
+        int stops = 0;
+        if(clip && source == 0 && global::Brio.Game.Camera.DollyService.Instance is { } dolly)
+        {
+            Span<global::Brio.Game.Camera.DollyView> path = stackalloc global::Brio.Game.Camera.DollyView[PathStops];
+            if(dolly.TryPath(path))
+            {
+                stops = PathStops;
+                for(int i = 0; i < stops; i++)
+                {
+                    var ahead = Vector3.Transform(-Vector3.UnitZ, path[i].Turn);
+                    v.Path[i * 8] = path[i].Position.X;
+                    v.Path[(i * 8) + 1] = path[i].Position.Y;
+                    v.Path[(i * 8) + 2] = path[i].Position.Z;
+                    v.Path[(i * 8) + 4] = ahead.X;
+                    v.Path[(i * 8) + 5] = ahead.Y;
+                    v.Path[(i * 8) + 6] = ahead.Z;
+                }
+                count = (uint)Math.Clamp(count * MoreForPath(path, s, cover, tanX / tanY), 1f, IsSheet(s.Shape) ? MaxSheets : MaxDrawn);
+            }
+        }
+        if(clip && !Clips.ClipClock.Rehearsing)
+        {
+            if(_clipCount == 0 || _clipAmount != s.Amount)
+                (_clipCount, _clipAmount) = (count, s.Amount);
+            count = _clipCount;
+        }
 
         // The spot they burst from: a place in the picture (upright, also in Portrait Mode), at a distance.
         var pictureUp = (right * upright.X) + (up * upright.Y);
@@ -2093,19 +2265,23 @@ float4 PSMirror(FullOut i) : SV_Target
         var spot = (forward * spotAt)
             + (pictureRight * (s.SourceX * (sideways ? tanY : tanX) * spotAt))
             + (pictureUp * (s.SourceY * (sideways ? tanX : tanY) * spotAt));
+        if(newClip)
+            _clipSpot = camera + spot;
+        if(clip)
+            spot = _clipSpot - camera; // stays where it was in the world
 
         bool turns = s.Shape is 1 or 3 or 4 or 11;
         var flat = FlatBackgroundService.Instance;
         float backdrop = AfterBillyDrop ? flat!.CurrentDistance : 0f;
 
-        v.Cam = new Vector4(camera, _clock);
+        v.Cam = new Vector4(camera, clock);
         v.CamRight = new Vector4(right, proj.M11);
         v.CamUp = new Vector4(up, proj.M22);
         v.CamFwd = new Vector4(forward, _fade * _fade * (3f - (2f * _fade)));
         v.Proj = new Vector4(proj.M33, proj.M34, proj.M43, proj.M44);
         v.Screen = new Vector4(desc.Width, desc.Height, MathF.Sqrt((float)desc.Width * desc.Height) / 1915f, _stencil != null ? 1f : 0f);
         v.DepthUv = depthUv;
-        v.Drift = new Vector4(_drift, cover);
+        v.Drift = new Vector4(drift, cover);
         v.Flow = new Vector4(flow, turns ? 0f : MathF.Max(0f, s.Streak), s.Fall * frame * 3f);
         v.Place = new Vector4(_layoutDistance, focus, MathF.Max(0.1f, s.Depth), Math.Clamp(s.Front, 0f, 1f));
         v.Look = new Vector4(MathF.Max(0.05f, s.Size), Math.Clamp(s.Variety, 0f, 1f), Math.Clamp(s.Softness, 0.02f, 1f), Math.Clamp(s.Opacity, 0f, 1f));
@@ -2118,7 +2294,14 @@ float4 PSMirror(FullOut i) : SV_Target
         v.Source = new Vector4(spot, source);
         v.Burst = new Vector4(Math.Clamp(s.Power, 0f, 5f), Math.Clamp(s.Spread, 0f, 3f), Math.Clamp(s.Waves, 0f, 1f), frame);
         v.Body = new Vector4(closest - camera - (Vector3.UnitY * MathF.Min(0.45f, frame * 0.25f)), s.Wind * frame);
-        v.Purse = new Vector4(_coins.Count, 0, 0, 0);
+        float change = Clips.ClipClock.ChangeOver;
+        v.Purse = new Vector4(_coins.Count, change, change > 0f ? 1f : 0f, GroupSize(s) is var size and > 0 ? size + Math.Clamp(s.Together, 0.001f, 0.995f) : 0f);
+        v.Still = new Vector4(_layoutDistance, stops, level.X, level.Z);
+        var seen = clip ? _clipView : (camera, right, up, forward, proj.M11, proj.M22);
+        v.RefCam = new Vector4(seen.Item1, 0f);
+        v.RefRight = new Vector4(seen.Item2, seen.Item5);
+        v.RefUp = new Vector4(seen.Item3, seen.Item6);
+        v.RefFwd = new Vector4(seen.Item4, 0f);
         v.Extra.X = (float.IsNaN(floor) ? closest.Y - 1.4f : floor) - camera.Y;
         return true;
     }
@@ -2142,10 +2325,107 @@ float4 PSMirror(FullOut i) : SV_Target
         }
     }
 
+    /// <summary>
+    /// How many times more it takes so the picture stays as full along a camera's move as it is standing still.
+    /// Tried out with a few hundred test spots, the same ones every time.
+    /// </summary>
+    private float MoreForPath(ReadOnlySpan<global::Brio.Game.Camera.DollyView> path, ParticleSettings s, float cover, float aspect)
+    {
+        const int tests = 384;
+        int alone = 0, along = 0;
+        Span<(Vector3 Right, Vector3 Up, Vector3 Ahead, float X, float Y)> views = stackalloc (Vector3, Vector3, Vector3, float, float)[path.Length];
+        for(int i = 0; i < path.Length; i++)
+        {
+            float y = MathF.Tan(path[i].Fov * 0.5f);
+            views[i] = (Vector3.Transform(Vector3.UnitX, path[i].Turn), Vector3.Transform(Vector3.UnitY, path[i].Turn), Vector3.Transform(-Vector3.UnitZ, path[i].Turn), y * aspect, y);
+        }
+        for(uint n = 0; n < tests; n++)
+        {
+            var a = RandomOf(n, 1, 7);
+            var b = RandomOf(n, 2, 7);
+            float d = a.X < Math.Clamp(s.Front, 0f, 1f) ? _layoutDistance * (0.92f + ((0.1f - 0.92f) * MathF.Pow(a.Y, 1.3f)))
+                : _layoutDistance + 0.25f + (MathF.Max(0.1f, s.Depth) * MathF.Pow(a.Y, 0.8f));
+            var off = (b - new Vector3(0.5f)) * (d * cover);
+            int own = (int)(n % (uint)path.Length);
+            var spot = path[own].Position + (views[own].Ahead * d) + off;
+            if(Seen(path[0].Position + (views[0].Ahead * d) + off, path[0].Position, views[0]))
+                alone += path.Length;
+            for(int q = 0; q < path.Length; q++)
+                if(Seen(spot, path[q].Position, views[q]))
+                    along++;
+        }
+        return along == 0 ? 1f : Math.Clamp(alone / (float)along, 1f, 14f);
+
+        static bool Seen(Vector3 spot, Vector3 from, in (Vector3 Right, Vector3 Up, Vector3 Ahead, float X, float Y) view)
+        {
+            var to = spot - from;
+            float z = Vector3.Dot(to, view.Ahead);
+            return z > 0.1f && MathF.Abs(Vector3.Dot(to, view.Right)) < z * view.X && MathF.Abs(Vector3.Dot(to, view.Up)) < z * view.Y;
+        }
+    }
+
+    // The same random numbers the shader uses.
+    private static Vector3 RandomOf(uint id, uint n, uint seed)
+    {
+        unchecked
+        {
+            uint x = (id * 1664525u) + 1013904223u, y = (n * 1664525u) + 1013904223u, z = (seed * 1664525u) + 1013904223u;
+            x += y * z; y += z * x; z += x * y;
+            x ^= x >> 16; y ^= y >> 16; z ^= z >> 16;
+            x += y * z; y += z * x; z += x * y;
+            return new Vector3((x >> 8) / 16777216f, (y >> 8) / 16777216f, (z >> 8) / 16777216f);
+        }
+    }
+
+    // On a clip's camera move the far ones change all the time: solid ones are sorted for every picture.
+    private bool SortForClip(ID3D11DeviceContext* c, uint count, in Values v)
+    {
+        var s = Settings;
+        uint seed = (uint)(s.Seed & 0xffff);
+        int size = GroupSize(s);
+        var camera = new Vector3(v.Cam.X, v.Cam.Y, v.Cam.Z);
+        var forward = new Vector3(v.CamFwd.X, v.CamFwd.Y, v.CamFwd.Z);
+        var drift = new Vector3(v.Drift.X, v.Drift.Y, v.Drift.Z);
+        var ids = new uint[count];
+        var keys = new float[count];
+        for(uint i = 0; i < count; i++)
+        {
+            ids[i] = i;
+            uint of = size > 0 ? (i / (uint)size) + 70000 : i;
+            var a = RandomOf(of, 1, seed);
+            var b = RandomOf(of, 2, seed);
+            int stop = Math.Min((int)(RandomOf(of, 31, seed).X * PathStops), PathStops - 1) * 8;
+            float d = a.X < v.Place.W ? v.Place.X * (0.92f + ((0.1f - 0.92f) * MathF.Pow(a.Y, 1.3f))) : v.Place.X + 0.25f + (v.Place.Z * MathF.Pow(a.Y, 0.8f));
+            float box = d * v.Drift.W;
+            var center = new Vector3(v.Path[stop], v.Path[stop + 1], v.Path[stop + 2]) + (new Vector3(v.Path[stop + 4], v.Path[stop + 5], v.Path[stop + 6]) * d);
+            var local = (b * box) + (drift * (0.65f + (0.7f * a.Z))) - center;
+            local = new Vector3(Wrap(local.X, box), Wrap(local.Y, box), Wrap(local.Z, box));
+            keys[i] = -Vector3.Dot(local + center - camera, forward);
+        }
+        Array.Sort(keys, ids);
+        _orderFor = default;
+        return SendOrder(c, ids, count);
+
+        static float Wrap(float x, float box) => (((x / box) + 0.5f) - MathF.Floor((x / box) + 0.5f) - 0.5f) * box;
+    }
+
+    private bool SendOrder(ID3D11DeviceContext* c, uint[] ids, uint count)
+    {
+        D3D11_MAPPED_SUBRESOURCE mapped;
+        if(c->Map((ID3D11Resource*)_order, 0, D3D11_MAP.D3D11_MAP_WRITE_DISCARD, 0, &mapped).FAILED)
+            return false;
+        ids.AsSpan().CopyTo(new Span<uint>(mapped.pData, (int)count));
+        c->Unmap((ID3D11Resource*)_order, 0);
+        return true;
+    }
+
+    // Close together: a few of them only make small groups, so there's always one in the picture.
+    private static int GroupSize(ParticleSettings s) => s.Source == 0 && s.Together > 0f ? (int)Math.Clamp(s.Amount / 8f, 3f, 14f) : 0;
+
     private bool SortFarFirst(ID3D11DeviceContext* c, uint count)
     {
         var s = Settings;
-        var now = (count, s.Seed & 0xffff, s.Front, s.Source);
+        var now = (count, s.Seed & 0xffff, s.Front, s.Source, GroupSize(s));
         if(_orderFor == now)
             return true;
         var ids = new uint[count];
@@ -2153,15 +2433,12 @@ float4 PSMirror(FullOut i) : SV_Target
         for(uint i = 0; i < count; i++)
         {
             ids[i] = i;
-            var (x, y) = FirstRandom(i, (uint)now.Item2);
+            var (x, y) = FirstRandom(now.Item5 > 0 ? (i / (uint)now.Item5) + 70000 : i, (uint)now.Item2);
             keys[i] = s.Source != 0 ? i : x < Math.Clamp(s.Front, 0f, 1f) ? 1f + y : -y;
         }
         Array.Sort(keys, ids);
-        D3D11_MAPPED_SUBRESOURCE mapped;
-        if(c->Map((ID3D11Resource*)_order, 0, D3D11_MAP.D3D11_MAP_WRITE_DISCARD, 0, &mapped).FAILED)
+        if(!SendOrder(c, ids, count))
             return false;
-        ids.AsSpan().CopyTo(new Span<uint>(mapped.pData, (int)count));
-        c->Unmap((ID3D11Resource*)_order, 0);
         _orderFor = now;
         return true;
     }
@@ -2291,7 +2568,7 @@ float4 PSMirror(FullOut i) : SV_Target
     private void UpdateLight(ID3D11DeviceContext* c, ID3D11Resource* picture, in D3D11_TEXTURE2D_DESC desc, ref Values v)
     {
         // During a screenshot the last one is kept: no big copies while memory is tight.
-        if(FlatBackgroundRenderer.IsCapturing || (Settings.SceneLight <= 0f && Settings.Shape < 14))
+        if((FlatBackgroundRenderer.IsCapturing && !Clips.ClipClock.Recording) || (Settings.SceneLight <= 0f && Settings.Shape < 14))
         {
             ReleaseCopy();
             if(!_lightReady)

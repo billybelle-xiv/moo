@@ -27,6 +27,9 @@ public class EntityHierarchyView(EntityManager entityManager, GPoseService gPose
     private EntityId? _draggedEntityId;
     private EntityId? _lastSelectedId;
 
+    /// <summary>Only shows what has this in its name (folders are looked into, open or not).</summary>
+    public string Search = "";
+
     public void Draw(Entity root, Entity? debug, Entity? timeline)
     {
         if(root.IsVisible is false)
@@ -55,6 +58,8 @@ public class EntityHierarchyView(EntityManager entityManager, GPoseService gPose
         using(ImRaii.PushId($"entity_hierarchy_{root.Id}"))
         {
             BuildVisibleEtities(root, debug, timeline);
+            if(_visibleItems.Count == 0 && Search.Length > 0)
+                ImGui.TextDisabled("Nothing with that name.");
 
             var entityHeight = 24 * ImGuiHelpers.GlobalScale;
 
@@ -97,6 +102,7 @@ public class EntityHierarchyView(EntityManager entityManager, GPoseService gPose
     private void BuildVisibleEtities(Entity root, Entity? debug, Entity? timeline)
     {
         _visibleItems.Clear();
+        var search = Search.Trim();
 
         if(debug is not null)
             AppendRow(debug, 0, false);
@@ -119,6 +125,16 @@ public class EntityHierarchyView(EntityManager entityManager, GPoseService gPose
                 return;
 
             var draw = entity.Flags.HasFlag(EntityFlags.DisableDraw) == false;
+
+            if(search.Length > 0)
+            {
+                if(draw && entity.FriendlyName.Contains(search, StringComparison.OrdinalIgnoreCase))
+                    _visibleItems.Add((entity, 0, disabled));
+                if(recurseChildren && !entity.Flags.HasFlag(EntityFlags.DisableChildren))
+                    foreach(var child in entity.Children.ToList())
+                        AppendRow(child, 0, disabled);
+                return;
+            }
 
             if(draw)
             {
@@ -198,6 +214,8 @@ public class EntityHierarchyView(EntityManager entityManager, GPoseService gPose
             }
 
             DrawRowBackground(rowStart, highlighted, ImGui.IsItemHovered());
+            if(IsSpotlit(entity, isSelected))
+                Spotlight.Outline(rowStart, rowStart + new Vector2(ImGui.GetWindowContentRegionMax().X - ImGui.GetWindowContentRegionMin().X, 24 * ImGuiHelpers.GlobalScale));
 
             if(ImGui.IsItemHovered())
             {
@@ -278,6 +296,7 @@ public class EntityHierarchyView(EntityManager entityManager, GPoseService gPose
         {
             if(popup.Success)
             {
+                DrawColorTags(entity);
                 foreach(var v in entity.Capabilities)
                 {
                     if(v.Widget is not null && v.Widget.Flags.HasFlag(WidgetFlags.DrawPopup))
@@ -373,6 +392,7 @@ public class EntityHierarchyView(EntityManager entityManager, GPoseService gPose
         {
             if(popup.Success)
             {
+                DrawColorTags(entity);
                 foreach(var v in entity.Capabilities)
                 {
                     if(v.Widget is not null && v.Widget.Flags.HasFlag(WidgetFlags.DrawPopup))
@@ -382,6 +402,51 @@ public class EntityHierarchyView(EntityManager entityManager, GPoseService gPose
                 }
             }
         }
+    }
+
+    // ---------- Color dots ----------
+    private static readonly Vector4[] TagColors =
+    [
+        new(0.96f, 0.36f, 0.42f, 1f), new(1f, 0.62f, 0.26f, 1f), new(0.98f, 0.83f, 0.30f, 1f), new(0.45f, 0.80f, 0.46f, 1f),
+        new(0.33f, 0.72f, 0.96f, 1f), new(0.66f, 0.52f, 0.98f, 1f), new(1f, 0.56f, 0.78f, 1f),
+    ];
+
+    private static bool CanTag(Entity entity) => entity is FolderEntity or global::Brio.Entities.Actor.ActorEntity or global::Brio.Entities.World.LightEntity
+        or global::Brio.Entities.Camera.CameraEntity or global::Brio.Entities.WorldObjects.WorldObjectEntity;
+
+    // The top of the right-click menu: pick a color, for everything that's selected with it.
+    private void DrawColorTags(Entity entity)
+    {
+        if(!CanTag(entity))
+            return;
+        float size = ImGui.GetTextLineHeight();
+        for(int i = 0; i <= TagColors.Length; i++)
+        {
+            if(i > 0)
+                ImGui.SameLine();
+            var at = ImGui.GetCursorScreenPos();
+            bool picked = ImGui.InvisibleButton($"###tag_{i}", new Vector2(size));
+            bool hovered = ImGui.IsItemHovered();
+            var center = at + new Vector2(size * 0.5f);
+            var dl = ImGui.GetWindowDrawList();
+            if(i == 0)
+                dl.AddCircle(center, size * 0.32f, ImGui.GetColorU32(ImGuiCol.TextDisabled), 20, 1.5f);
+            else
+                dl.AddCircleFilled(center, size * 0.36f, ImGui.GetColorU32(TagColors[i - 1]), 20);
+            if(hovered || (i > 0 && entity.ColorTag == i))
+                dl.AddCircle(center, size * 0.47f, ImGui.GetColorU32(ImGuiCol.Text), 24, 1.5f);
+            if(hovered)
+                ImGui.SetTooltip(i == 0 ? "No color" : "Mark it with this color");
+            if(!picked)
+                continue;
+            if(entityManager.SelectedEntities.Contains(entity.Id))
+                foreach(var id in entityManager.SelectedEntities)
+                    if(entityManager.TryGetEntity(id, out var other) && CanTag(other))
+                        other.ColorTag = i;
+            entity.ColorTag = i;
+            ImGui.CloseCurrentPopup();
+        }
+        ImGui.Separator();
     }
 
     private void MoveDraggedSelectionTo(Entity draggedEntity, Entity newParent)
@@ -402,6 +467,17 @@ public class EntityHierarchyView(EntityManager entityManager, GPoseService gPose
             entityManager.MoveEntity(draggedEntity, newParent);
         }
     }
+
+    // The guide's Show me buttons.
+    private static bool IsSpotlit(Entity entity, bool selected) => entity switch
+    {
+        global::Brio.Entities.World.BillydropEntity => Spotlight.Is("drop"),
+        global::Brio.Entities.World.ParticlesEntity => Spotlight.Is("particles"),
+        EntityManagerContainer => Spotlight.Is("lights") || Spotlight.Is("bloom") || Spotlight.Is("filter"),
+        global::Brio.Entities.Camera.CameraEntity => selected && Spotlight.Is("camera"),
+        global::Brio.Entities.Actor.ActorEntity => selected && Spotlight.Is("pose"),
+        _ => false,
+    };
 
     // The rounded bar behind a row: soft when you point at it, tinted with a small marker when it's selected.
     private static void DrawRowBackground(Vector2 start, bool selected, bool hovered)
@@ -436,6 +512,14 @@ public class EntityHierarchyView(EntityManager entityManager, GPoseService gPose
 
         using(ImRaii.PushColor(ImGuiCol.Text, ImGui.GetStyle().Colors[(int)(highlighted ? ImGuiCol.CheckMark : ImGuiCol.TextDisabled)]))
             ImBrio.Icon(entity.Icon);
+
+        if(entity.ColorTag > 0 && entity.ColorTag <= TagColors.Length)
+        {
+            var iconMin = ImGui.GetItemRectMin();
+            var iconMax = ImGui.GetItemRectMax();
+            float unit = ImGuiHelpers.GlobalScale;
+            ImGui.GetWindowDrawList().AddCircleFilled(new Vector2(iconMin.X - (6f * unit), (iconMin.Y + iconMax.Y) * 0.5f), 3.6f * unit, ImGui.GetColorU32(TagColors[entity.ColorTag - 1]), 16);
+        }
 
         ImGui.SameLine();
 

@@ -6,8 +6,99 @@
 #   The guide only ever pops up once: the very first time someone opens BillyBrio.
 
 guide:
-  - title: "BillyDrop (solid color backdrop)"
+  - title: "Pose your character"
+    icon: "HandPaper"
+    group: "The basics"
+    intro: "Move arms, legs, fingers, faces, anything, one bone at a time."
+    show: ["pose", "overlay"]
+    steps:
+      - "Type /gpose, then click your character in the list on the main window."
+      - "Press Open the posing dots, click a dot on their body and drag the colored rings or arrows."
+      - "Made a mess? Ctrl+Z undoes. Reset Pose starts over without moving them."
+    items:
+      - "Grab tool (posing toolbar, or Ctrl+G): click an actor, prop or light's circle, or anywhere on a selected actor's body, and drag it. It slides along the ground under your mouse."
+      - "While grabbing: hold Shift to move up and down, use the mouse wheel to turn (Ctrl for fine turns), tap Alt to drop a copy of a prop right there and keep going, right-click or Esc to cancel. Everything you have selected moves together, and it works with undo."
+      - "Stick to floor (on by default): grabbed things follow steps, slopes and table tops. Snap to ground drops the selection straight onto the floor under it."
+      - "Reset Pose and Reset Position are separate: reset the bones without moving your character, or move them back without losing the pose."
+      - "Bone locks are saved with your scenes."
+
+  - title: "Take a screenshot"
+    icon: "Images"
+    intro: "A clean picture with one button: with your background, or see-through for Photoshop."
+    show: ["shot", "folder"]
+    steps:
+      - "Press the camera button on the main window, then press it again to confirm."
+      - "Hold still for a few seconds. The HUD hides by itself."
+      - "Click the popup to find your picture. Right-click the camera button for the size, see-through pictures and a self timer."
+    items:
+      - "Click twice to take a screenshot (turn it off in the button's right-click menu), and Cancel (or Esc) stops one that's in progress."
+      - "The screenshot button right next to Spawn (+) on the main window. Right-click it to choose Transparent background or Normal screenshot, the size, and the folder."
+      - "Transparent background: your characters and props with no background at all, hair strands and soft edges included, ready for Photoshop. Works even with BillyDrop off (it turns it on just for the shot)."
+      - "Normal screenshot: exactly what's on screen (BillyDrop or the world, ReShade included), with many frames averaged for an extra clean, shimmer-free shot."
+      - "Pick the size (1080p, 1440p or 4K). With the free Custom Resolution plugin, BillyBrio switches the game to that size just for the shot and back by itself."
+      - "Render at double size: made at twice the size and shrunk down for the smoothest edges (only used when your graphics card has the memory for it)."
+      - "Smoothest hair (on by default): all 12 background colors and extra frames for the cleanest fine strands. Match the backdrop to your hair (on by default) picks backdrop colors as bright as your hair, for the least color bleed."
+      - "Trim the empty space around you (on by default): transparent PNGs are cropped to your characters with a small margin."
+      - "While it works, BillyBrio hides the HUD and freezes motion and physics for you, then puts everything back."
+      - "Self timer: right-click the screenshot button and pick 3 or 10 seconds. A big countdown shows on screen, and pressing the button again stops it."
+      - "The folder button next to it opens your screenshots. A soft shutter sound plays when a shot is saved (switch it off in the right-click menu)."
+      - "When it's saved, click the popup to open the folder with your picture selected. Saved in Pictures/BillyBrio by default, or any folder you pick."
+
+  - title: "Animations and emotes"
+    icon: "Running"
+    intro: "Play any emote, then freeze it at the perfect moment."
+    show: ["animation"]
+    steps:
+      - "Select a character and open animations."
+      - "Pick an emote from the list. It has a search box."
+      - "Drag the scrubber to the moment you like. It pauses there."
+    items:
+      - "GPose starts with your character in its idle stance instead of carrying over whatever emote you were doing (Settings: Start GPose in your idle stance)."
+      - "Idle row (top of Animation Control): every /cpose stance. Pick standing, weapon drawn, sitting in a chair or on the ground, or sleeping, and click a number."
+      - "Emote picker: every body emote by name, with icons and a search box. Click one to play it. Star your favorites to keep them at the top; your recent ones are listed too."
+      - "Play on every selected actor: one click plays the emote on everyone you've selected, for group shots."
+      - "Pause: the animation holds exactly where it is, body and face. Drag the Animation Scrubber to any moment and it stays there."
+      - "Pause / play all actors at once with Ctrl+P."
+      - "On a mount? Pausing the rider pauses the mount, minion, wings or parasol with them, so nothing keeps rocking. To move just the mount, select it (it's under the rider in the list) and press Play. Still swaying hair or cloth? Freeze physics too."
+
+  - title: "Add people, props and lights"
+    icon: "Users"
+    intro: "Bring in more characters, nearby players, furniture, lights and extra cameras."
+    show: ["spawn"]
+    steps:
+      - "Press the plus button on the main window and pick what you want."
+      - "It shows up in the list. Click it there to change it."
+      - "Click the eye next to it to hide it."
+    items:
+      - "Spawn nearby players from a searchable list. Copies are linked to the real player, so they wear their current mods live. People who aren't synced also get an MCDF saved so scenes can bring them back later."
+      - "Who's that? Turn on Show names when I hover people (in the Nearby Player list, in Settings, or with /brio names), then point at anyone in GPose to see their name and world. They light up in the Nearby Player list too, and hovering a name in that list marks that person in the world."
+      - "Apply Design shows your Glamourer designs in your Glamourer folders (searching shows a flat list)."
+      - "Drag any edge or corner of the main window to resize it."
+
+  - title: "Save and load your scene"
+    icon: "FolderOpen"
+    intro: "Everything can be saved and brought back later: people, poses, lights and cameras."
+    show: ["project", "autosaves"]
+    steps:
+      - "Press Project on the main window to save or load."
+      - "Forgot to save? BillyBrio also saves by itself about every minute. Open auto-saves to get one back."
+    items:
+      - "Scenes load everyone back exactly where you left them, MCDF characters included (the MCDF is loaded again first)."
+      - "Every scene load option is on by default. Only Load Scene Entities loads just what the scene has."
+      - "Your vanilla GPose settings (filters aside) are saved and restored with each scene; a Reset button puts them back to default."
+      - "Customize+ profiles re-apply after a scene loads."
+      - "Project previews: pick a preview camera, or let BillyBrio choose the camera with the best view of your people."
+      - "Auto-save: Brio saves your scene every minute, and BillyBrio adds one more the moment the game asks End group pose?, so leaving GPose never loses your last changes. Restore them from Brio's Auto-Save window."
+      - "Clear Scene (broom button) removes everything Brio added in one go. Clean up after GPose frees leftover temporary files and memory."
+
+  - title: "Solid color background (BillyDrop)"
     icon: "FillDrip"
+    group: "Make it pretty"
+    intro: "Swaps the whole world behind your characters for one color or a gradient."
+    show: ["drop"]
+    steps:
+      - "Click BillyDrop in the list and turn it on."
+      - "Pick a color. The color square on the main window does the same: click for on and off, right-click for colors."
     items:
       - "BillyDrop puts a solid color behind your characters. It's at the top of the list: click it for its settings, or use the eye to turn it on and off."
       - "Quickest way: the color square next to Spawn (+). Click to turn it on or off, right-click for a quick color picker."
@@ -23,10 +114,16 @@ guide:
       - "World light slider dims or brightens the sun and ambient light on your characters."
       - "Smoother posing (off by default): draws the 3D scene at a lower resolution while you pose, for a smoother camera. Screenshots switch back to 100% by themselves."
 
-  - title: "Particles (snow, petals, sparkles...)"
+  - title: "Particles"
     icon: "Snowflake"
+    intro: "Snow, petals, lanterns, sparks, falling money and more, in front of and behind your characters."
+    show: ["particles"]
+    steps:
+      - "Click Particles in the list, turn them on and pick a look."
+      - "Play with Amount and Size first. Those two change the most."
+      - "Press Pause when they look good, then take your shot."
     items:
-      - "Click Particles in the list (right under BillyDrop) and pick one of the 32 looks: snow, cherry blossoms, rose petals, paper lanterns, sky lanterns, rain, beach splash, fire sparks, electricity, smoke, floor fog, magic swirl, butterflies, fireworks, falling money and more. The eye turns them on and off, and clicking a look again puts its sliders back."
+      - "Click Particles in the list (right under BillyDrop) and pick one of the 32 looks from the dropdown (the arrow next to it undoes your last pick, sliders included): snow, cherry blossoms, rose petals, paper lanterns, sky lanterns, rain, beach splash, fire sparks, electricity, smoke, floor fog, magic swirl, butterflies, fireworks, falling money and more. The eye turns them on and off, and clicking a look again puts its sliders back."
       - "They're really in the scene: some go behind your characters and some in front, and Keep faces clear (on by default) stops anything drifting over a face. In front of you and Behind you turn each side on or off."
       - "How they look: shape, two colors that mix, how many, size, softness, brightness, glow and twinkle. Match scene light makes them pick up the color and brightness around them. Shapes marked (3D) turn in the air and catch the light; the ones marked (cute) are the simple drawn versions."
       - "How they move: rise or fall, wind, sway, spin, and Streak for a slow shutter look. Shuffle gives you a new arrangement."
@@ -40,41 +137,95 @@ guide:
       - "Coins: pick Gil rain and tick the coins you want under How they look. The gil icon from the game is always there. To add your own, press Open coins folder, add two pictures named Name_front.png and Name_back.png, then Refresh. See-through parts give a coin its shape. Your pictures stay on your PC, so friends only see coins they have too."
       - "Type a name and press Save look to keep your own. Particles are saved with your scenes too."
       - "ReShade works on them like on everything else, except while BillyDrop is on (then they're drawn after it)."
+      - "Close together (under Where they are, when they come from Everywhere) gathers them into little groups that drift as one, tighter the further you push it. For more room between them, lower the amount. The other kinds have Spread there instead."
 
-  - title: "Particles as Photoshop layers"
-    icon: "LayerGroup"
+  - title: "Lights"
+    icon: "Lightbulb"
+    intro: "Light your shot like a photo studio: softboxes, colored gels, candles, neon and lightning."
+    show: ["lights", "filter"]
+    steps:
+      - "Add a light with the plus button, then click it in the list."
+      - "Drag it into place and change its color and brightness."
+      - "Not sure which light does what? Press the target icon next to it to see it alone."
     items:
-      - "With particles on, the screenshot button saves up to 3 pictures that line up exactly: your shot without particles, particles_front and particles_behind (both see-through)."
-      - "Normal screenshot: put both particle pictures on top of the shot."
-      - "Transparent screenshot: particles_front goes on top, particles_behind goes under your character."
-      - "For glowing looks (sparks, sparkles, fireflies, electricity...), set the particle layers to Linear Dodge (Add) in Photoshop."
-      - "Want them right in the picture instead? Turn off Particles as separate layers (right-click the screenshot button)."
+      - "Light shape: one click makes a light a Softbox, Umbrella, Beauty dish, Ring light, Fresnel, Grid, Snoot or Bare bulb."
+      - "Effects: Candle, Fire, TV, Neon buzz, Lightning, Police lights, Pulse, Rainbow, Color shift or Club lights, with Speed and Amount. Police lights and Color shift use a second color."
+      - "WARNING: moving lights are an early version too, so expect bugs. If a light ends up somewhere odd, set Motion back to Stays put and it returns to its own spot."
+      - "Motion (moving light): lets a light circle your character, glide side to side or up and down, drive past like headlights, swing like a lamp, drift like a candle, or fly a figure eight. Set how long one round takes and how far it goes. Move it by hand any time and it carries on from there. Good with Aim at it for spot lights."
+      - "Solo (the target icon next to a light in the list): hides every other light so you see what that one does. Click it again to bring them back. The map's own lights stay as they are."
+      - "Copy and paste settings: the copy and paste buttons of a light, or its right-click menu. It takes the color, brightness, shape and effect, and leaves the position, follow and motion alone. Select several lights and right-click one to paste onto all of them."
+      - "All lights (click Entities in the list, then open Lights): one slider that makes every light brighter or dimmer together and keeps their balance. Right-click it for 100%."
+      - "Before / after (hold), right under it: shows your picture without the camera filter and BillyBloom for as long as you hold it."
+      - "Follow and aim: pick an actor and a body part. Follow keeps the light next to it (it turns with them), Aim keeps it pointed at it. Move the light by hand and it follows from its new spot."
+      - "Negative fill (experimental): makes a light take light away instead, for more shape and contrast."
+      - "Color: a light's Color section has a Kelvin slider, a green/magenta Tint, real gels with a strength slider, and a Role (key, fill, rim, background, practical)."
+      - "Color schemes (click Entities in the list, then open Lights) recolor every light by its role in one click, or build a scheme from any color with the color wheel (complementary, triad...)."
+      - "Camera filter (click Entities in the list, then open Lights): warm/cool, tint, exposure, contrast, saturation, split toning, glow, vignette and film looks like Bleach bypass or Moody teal. Live in GPose and in normal screenshots."
+      - "Film looks (click Entities in the list, then open Lights): Haze for depth (not with BillyDrop on, both use the game's fog) and Day-for-night for a moonlit look from a daytime scene."
+      - "Effects, follow and aim are saved with your scenes, and so are each light's Flat X/Y angles, falloff mode and shadow / reflection toggles."
+      - "Undo and redo on a light cover everything: moving it, and its settings (color, brightness, range, angles, shapes, gels...). Each finished change is one step."
 
-  - title: "Screenshots (transparent or normal)"
-    icon: "Images"
+  - title: "Glowing background (BillyBloom)"
+    icon: "Sun"
+    intro: "Makes the background glow softly while your characters stay crisp."
+    show: ["bloom"]
+    steps:
+      - "Press Show me and turn it on."
+      - "Strength is how much it glows."
     items:
-      - "Click twice to take a screenshot (turn it off in the button's right-click menu), and Cancel (or Esc) stops one that's in progress."
-      - "The screenshot button right next to Spawn (+) on the main window. Right-click it to choose Transparent background or Normal screenshot, the size, and the folder."
-      - "Transparent background: your characters and props with no background at all, hair strands and soft edges included, ready for Photoshop. Works even with BillyDrop off (it turns it on just for the shot)."
-      - "Normal screenshot: exactly what's on screen (BillyDrop or the world, ReShade included), with many frames averaged for an extra clean, shimmer-free shot."
-      - "Pick the size (1080p, 1440p or 4K). With the free Custom Resolution plugin, BillyBrio switches the game to that size just for the shot and back by itself."
-      - "Render at double size: made at twice the size and shrunk down for the smoothest edges (only used when your graphics card has the memory for it)."
-      - "Smoothest hair (on by default): all 12 background colors and extra frames for the cleanest fine strands. Match the backdrop to your hair (on by default) picks backdrop colors as bright as your hair, for the least color bleed."
-      - "Trim the empty space around you (on by default): transparent PNGs are cropped to your characters with a small margin."
-      - "While it works, BillyBrio hides the HUD and freezes motion and physics for you, then puts everything back."
-      - "When it's saved, click the popup to open the folder with your picture selected. Saved in Pictures/BillyBrio by default, or any folder you pick."
+      - "BillyBloom makes the bright parts of the background glow while your characters stay clean. Click Entities at the top of the list, open Lights, then BillyBloom."
+      - "Two styles: one where only things brighter than the Threshold glow, and a very wide, soft glow over the whole background."
+      - "Strength is how much glow you get, and Width (or Size) is how far it spreads."
+      - "Spill onto characters lets a little of the glow reach them: 0 keeps them completely clean, and a little helps them sit in the scene. Soft edge is how gently the glow fades at their outlines."
+      - "It works together with ReShade. Turn the same bloom off there, so you don't get it twice (and on your characters). The Effect Shader Toggler add-on (REST) works too."
+      - "It pauses while BillyDrop is on, because there's no background to glow."
 
-  - title: "Posing and moving things"
-    icon: "HandPaper"
+  - title: "Faces and expressions"
+    icon: "Smile"
+    intro: "Sliders for smiles, winks, brows and lips, on their own or mixed."
+    show: ["pose"]
+    steps:
+      - "Select a character and open Face Control in their posing settings."
+      - "Drag a slider. They mix, so try a few at once."
+      - "Like it? Save face as slider keeps it for next time."
     items:
-      - "Grab tool (posing toolbar, or Ctrl+G): click an actor, prop or light's circle, or anywhere on a selected actor's body, and drag it. It slides along the ground under your mouse."
-      - "While grabbing: hold Shift to move up and down, use the mouse wheel to turn (Ctrl for fine turns), tap Alt to drop a copy of a prop right there and keep going, right-click or Esc to cancel. Everything you have selected moves together, and it works with undo."
-      - "Stick to floor (on by default): grabbed things follow steps, slopes and table tops. Snap to ground drops the selection straight onto the floor under it."
-      - "Reset Pose and Reset Position are separate: reset the bones without moving your character, or move them back without losing the pose."
-      - "Bone locks are saved with your scenes."
+      - "Expression sliders in the Face Control tab (ported from Ktisis): smile, frown, blink, brows, Mouth Open, Lower Lip Bite, Lower Lip Down and more."
+      - "Emote expression mixer: turn parts of the current emote up or down (Brows, Eyes, Cheeks, Mouth, Jaw). Example: Big Grin with Mouth at 0% keeps the happy eyes without the grin. Only selected bones limits it to the face bones you pick."
+      - "Save face as slider: turn any expression (an emote plus your own face bone tweaks) into your own 0 to 100% slider."
+      - "Build expression library: every one of the game's facial expressions (and the faces from body emotes like /cackle) as its own slider, made on a temporary copy so your actor is never touched. The branch button makes a version with just one part or one side (winks, smirks, one raised brow...)."
+      - "Saved faces have a search box and an In use filter. Expression slider values are saved with your scenes."
+      - "Sliders and face bone posing work together: pose any face bone with the gizmo on top of your sliders and nothing else on the face moves. If a face ever acts weird, /brio face writes the selected actor's selected bones, edited bones and slider values to the log."
+      - "Every part of the expression sliders folds away: click a heading (Emote expression, Saved face sliders, Add-on sliders, and Brows / Eyes / Cheeks / Mouth / Jaw inside it) to open or close it. BillyBrio remembers which ones you closed."
 
-  - title: "Portrait shots and post frames"
+  - title: "Cameras"
+    icon: "Camera"
+    intro: "Fly around freely, keep several cameras, and make people look at the lens."
+    show: ["camera"]
+    steps:
+      - "Hold the right mouse button to look around, and fly with W, A, S and D."
+      - "The mouse wheel changes how fast you fly."
+      - "Press the eye button on a camera to make your characters look at it."
+    items:
+      - "Jump between your cameras with the number keys 1 to 5, in the order of the list. Change or remove the keys in Settings > Input > BillyBrio."
+      - "Face this camera (the eye button on a camera): actors turn to look at it, easing in like the game's own Face Camera: eyes first, then the head, then the body. Right-click it to choose who, which parts (eyes, head, chest, waist) and how strongly."
+      - "Keep following (on by default): they smoothly keep looking at the camera as it moves. Turn it off to aim once and hold still, so you can tweak the head afterwards."
+      - "Look at an actor: in the same popup, pick someone and the others look at their face, great for couples and groups. It follows them if they move."
+      - "New cameras start as a free cam (Settings > General > GPose & Camera). Switch any camera between Brio cam and free cam with one click."
+      - "In a free cam, the mouse wheel speeds you up or slows you down (adjustable in Settings)."
+      - "Lost someone? Camera Editor > Target Entity: pick an actor and the camera points straight at them."
+      - "Camera locks: the lock button next to a camera cycles Unlocked, Soft lock (the camera can't move) and Hard lock (red: no moving, the camera's settings are greyed out and the game's own GPose settings windows can't be changed). The camera's right-click menu has all three."
+      - "The lock is also the first button in the camera window's toolbar (right-click it to pick a lock)."
+      - "Stuck with a lock? /brio unlock takes every lock off every camera."
+      - "Portrait Mode (tall shots): see Tall pictures and post shapes. The posing tools line up with BillyBrio's own previewer or ReShade's Vertical Previewer."
+
+  - title: "Tall pictures and post shapes"
     icon: "CropAlt"
+    intro: "Shows the exact shape your post will be, so nothing important gets cut off."
+    show: ["frame"]
+    steps:
+      - "Click the crop button on the main window."
+      - "Right-click it to pick a shape: square, portrait, story and more."
+      - "Your screenshots come out already cropped."
     items:
       - "Post frame: the crop button next to the screenshot button. It shows the shape your post will be and dims everything outside it, so you can pose, light and frame for the crop. Click to show or hide it, right-click for the options."
       - "Shapes: Square (1:1), Portrait (3:4, the shape of Aethergram's grid and Explore tiles), Landscape (1.91:1), Story / Reel (9:16, with shaded strips where the app's name, buttons and caption usually sit), Full portrait (your screen turned upright, nothing drawn over it) and Profile picture (the round crop). More shapes (4:5, 16:9, 2:3, 3:2, phone wallpaper, 21:9, X and Discord banners, 4:3) are in the dropdown under them."
@@ -89,41 +240,37 @@ guide:
       - "Zoom to fill the screen (frame menu, BillyBrio's previewer only): the preview zooms in until the frame fills your screen. Thirds grid in the same menu turns the grid on and off."
       - "Still using ReShade's Vertical Previewer? Normal screenshots include ReShade, so turn the shader off right after you click the screenshot button for the full size shot (or tick I leave the Vertical Previewer on for the shot in the frame's menu). Transparent shots are always full size."
 
-  - title: "Picking from the map"
-    icon: "Mountain"
+  - title: "Videos, GIFs and camera moves"
+    icon: "Film"
+    group: "Extras"
+    intro: "Records your scene as a looping clip, with gliding cameras and moving lights."
+    early: true
+    show: ["clips"]
+    steps:
+      - "Open Clips and pick a camera move, or none."
+      - "Press Preview to see it."
+      - "Press Record and hold still until it's done. Esc stops it."
     items:
-      - "Pick from the map (spawn menu): point at anything on the map (a wall, a lamp, a venue's table, a seasonal event's decorations) and it gets a yellow outline. A quick click adds it to your scene, Shift+click hides it right away. Dragging still turns the camera."
-      - "Things behind a wall can't be picked, and when pieces overlap, the smaller one wins (the lamp, not the whole street). Pointing at something already in your scene selects it."
-      - "Show dots puts a small dot on every piece near you, handy for tiny or tucked-away things. How far only counts pieces that close to your camera, so fly the camera over to narrow things down."
-      - "Once it's in your scene it works like anything you spawned: hide it (eye button), move, turn or resize it with the gizmo, copy it, rename it, undo. Holding the trash button puts it back exactly how the map had it."
-      - "Everything you changed goes back to normal when you leave GPose. Hidden and moved pieces are saved with your scenes and come back when you load the scene on the same map."
-      - "Things overlapping? Hold Alt and scroll to step through everything under your mouse, then click the outlined one."
-      - "Pieces overlap? The Under your mouse list in the picker panel shows everything your mouse points through (closest first) with Add and Hide buttons. Point at the spot, then move the mouse onto the panel and pick the right one."
-      - "Can't pick something? Point at it and type /brio whatsthis: it lists everything under your mouse in chat and says whether Pick from the map can see it."
+      - "WARNING: MP4 and GIF recording and the camera moves (dolly) are brand new and will have bugs. Save your scene before you record, check your clip before you change anything, and if something gets stuck, press Esc or leave GPose. Normal screenshots are the safe choice for anything important."
+      - "The film button on the main window opens Clips. Preview plays the camera move, the moving lights and the particles over and over; drag the slider to look at any moment. Record saves it in the Clips folder inside your screenshot folder."
+      - "The whole picture: an MP4 video or a looping GIF of what a normal screenshot shows, ReShade, camera filter and post frame included. The HUD hides by itself, and Esc stops a recording."
+      - "Only the particles: the moving snow, petals or lanterns on nothing, to lay over a still you edited. Take your screenshot first with Particles as separate layers on, then record this without moving the camera: they line up exactly."
+      - "See-through video (.mov) goes straight on a layer in Photoshop, After Effects, Premiere or DaVinci. A folder of PNGs opens in Photoshop as an Image Sequence. MP4 on black is for phone apps: set its blend mode to Screen or Add."
+      - "Hold everyone still freezes your pose while everything around you moves, like a living photo. It's made one picture at a time, so it's smooth even if the game isn't. Water, clouds and other people in the world keep going in the meantime and will look sped up: use Let them move for those."
+      - "Let them move records as it happens: dances, emotes, hair. It's as smooth as the game runs."
+      - "Loop without a jump: the end flows back into the beginning. Particles trade places a few at a time and lights are timed to come out even."
+      - "Camera moves: Push in, Slide, Rise, Arc around, Full circle, Dolly zoom, Handheld, or My own points (fly somewhere, click Add this view, and repeat). They start from the view you have, and your own camera is never touched."
+      - "During a camera move the particles stay at their own spots in the world, and there are enough of them along the whole way. They may be arranged a little differently than before you pressed Record or Preview."
+      - "Each camera has its own move, saved with your scenes. You can set a hotkey for recording in Settings > Input > BillyBrio."
 
-  - title: "Animation"
-    icon: "Running"
-    items:
-      - "GPose starts with your character in its idle stance instead of carrying over whatever emote you were doing (Settings: Start GPose in your idle stance)."
-      - "Idle row (top of Animation Control): every /cpose stance. Pick standing, weapon drawn, sitting in a chair or on the ground, or sleeping, and click a number."
-      - "Emote picker: every body emote by name, with icons and a search box. Click one to play it. Star your favorites to keep them at the top; your recent ones are listed too."
-      - "Play on every selected actor: one click plays the emote on everyone you've selected, for group shots."
-      - "Pause really pauses now: the animation holds exactly where it is, body and face. Drag the Animation Scrubber to any moment and it stays there."
-      - "Pause / play all actors at once with Ctrl+P."
-
-  - title: "Faces"
-    icon: "Smile"
-    items:
-      - "Expression sliders in the Face Control tab (ported from Ktisis): smile, frown, blink, brows, Mouth Open, Lower Lip Bite, Lower Lip Down and more."
-      - "Emote expression mixer: turn parts of the current emote up or down (Brows, Eyes, Cheeks, Mouth, Jaw). Example: Big Grin with Mouth at 0% keeps the happy eyes without the grin. Only selected bones limits it to the face bones you pick."
-      - "Save face as slider: turn any expression (an emote plus your own face bone tweaks) into your own 0 to 100% slider."
-      - "Build expression library: every one of the game's facial expressions (and the faces from body emotes like /cackle) as its own slider, made on a temporary copy so your actor is never touched. The branch button makes a version with just one part or one side (winks, smirks, one raised brow...)."
-      - "Saved faces have a search box and an In use filter. Expression slider values are saved with your scenes."
-      - "Sliders and face bone posing work together: pose any face bone with the gizmo on top of your sliders and nothing else on the face moves. If a face ever acts weird, /brio face writes the selected actor's selected bones, edited bones and slider values to the log."
-      - "Every part of the expression sliders folds away: click a heading (Emote expression, Saved face sliders, Add-on sliders, and Brows / Eyes / Cheeks / Mouth / Jaw inside it) to open or close it. BillyBrio remembers which ones you closed."
-
-  - title: "Painting (GPose only)"
+  - title: "Paint on your character"
     icon: "Palette"
+    intro: "Draw right on the skin or clothes: makeup, blood, freckles, quick fixes. Your mods are never changed."
+    show: ["paint"]
+    steps:
+      - "Open Paint, pick a texture and press Start painting."
+      - "Paint on the flat picture and watch your character change."
+      - "Leaving GPose puts everything back."
     items:
       - "BillyBrio Paint: paint right onto a character's textures. Open it with the palette button in an actor's Appearance section (or /brio paint)."
       - "Pick a texture from the list (only color textures show, no normal maps or masks) and press Start painting. It picks the face's skin texture for you (your makeup or sculpt before vanilla) and remembers what you picked for each character."
@@ -136,65 +283,58 @@ guide:
       - "Save as .tex keeps the painted texture in Downloads/BillyBrio Paint, e.g. to turn it into a mod later. Your mods are never changed."
       - "Everything goes back to normal when you leave GPose. Anyone using the exact same texture file shows the paint too (e.g. copies of the same character)."
 
-  - title: "BillyBloom (glowing backgrounds)"
-    icon: "Sun"
+  - title: "Move or hide pieces of the map"
+    icon: "Mountain"
+    intro: "Point at a wall, lamp or table and hide it, move it or copy it."
+    show: ["spawn"]
+    steps:
+      - "Press the plus button and choose Pick from the map."
+      - "Point at something and click to add it to your scene, or Shift+click to hide it."
     items:
-      - "BillyBloom makes the bright parts of the background glow while your characters stay clean. Select Lights in the list and open BillyBloom (background only)."
-      - "Two styles: one where only things brighter than the Threshold glow, and a very wide, soft glow over the whole background."
-      - "Strength is how much glow you get, and Width (or Size) is how far it spreads."
-      - "Spill onto characters lets a little of the glow reach them: 0 keeps them completely clean, and a little helps them sit in the scene. Soft edge is how gently the glow fades at their outlines."
-      - "It works together with ReShade. Turn the same bloom off there, so you don't get it twice (and on your characters). The Effect Shader Toggler add-on (REST) works too."
-      - "It pauses while BillyDrop is on, because there's no background to glow."
+      - "Pick from the map (spawn menu): point at anything on the map (a wall, a lamp, a venue's table, a seasonal event's decorations) and it gets a yellow outline. A quick click adds it to your scene, Shift+click hides it right away. Dragging still turns the camera."
+      - "Things behind a wall can't be picked, and when pieces overlap, the smaller one wins (the lamp, not the whole street). Pointing at something already in your scene selects it."
+      - "Show dots puts a small dot on every piece near you, handy for tiny or tucked-away things. How far only counts pieces that close to your camera, so fly the camera over to narrow things down."
+      - "Once it's in your scene it works like anything you spawned: hide it (eye button), move, turn or resize it with the gizmo, copy it, rename it, undo. Holding the trash button puts it back exactly how the map had it."
+      - "Everything you changed goes back to normal when you leave GPose. Hidden and moved pieces are saved with your scenes and come back when you load the scene on the same map."
+      - "Things overlapping? Hold Alt and scroll to step through everything under your mouse, then click the outlined one."
+      - "Pieces overlap? The Under your mouse list in the picker panel shows everything your mouse points through (closest first) with Add and Hide buttons. Point at the spot, then move the mouse onto the panel and pick the right one."
+      - "Can't pick something? Point at it and type /brio whatsthis: it lists everything under your mouse in chat and says whether Pick from the map can see it."
 
-  - title: "Lights like a film set"
-    icon: "Lightbulb"
+  - title: "Particles as Photoshop layers"
+    icon: "LayerGroup"
+    intro: "Get the snow or petals as their own see-through pictures, to edit separately."
+    show: ["shot"]
+    steps:
+      - "Turn on some particles and take a screenshot."
+      - "You get your shot plus one picture for the particles in front and one for those behind."
     items:
-      - "Light shape: one click makes a light a Softbox, Umbrella, Beauty dish, Ring light, Fresnel, Grid, Snoot or Bare bulb."
-      - "Effects: Candle, Fire, TV, Neon buzz, Lightning, Police lights, Pulse, Rainbow, Color shift or Club lights, with Speed and Amount. Police lights and Color shift use a second color."
-      - "Follow and aim: pick an actor and a body part. Follow keeps the light next to it (it turns with them), Aim keeps it pointed at it. Move the light by hand and it follows from its new spot."
-      - "Negative fill (experimental): makes a light take light away instead, for more shape and contrast."
-      - "Color: a light's Color section has a Kelvin slider, a green/magenta Tint, real gels with a strength slider, and a Role (key, fill, rim, background, practical)."
-      - "Color schemes (select Lights in the list) recolor every light by its role in one click, or build a scheme from any color with the color wheel (complementary, triad...)."
-      - "Camera filter (select Lights in the list): warm/cool, tint, exposure, contrast, saturation, split toning, glow, vignette and film looks like Bleach bypass or Moody teal. Live in GPose and in normal screenshots."
-      - "Film looks (select Lights in the list): Haze for depth (not with BillyDrop on, both use the game's fog) and Day-for-night for a moonlit look from a daytime scene."
-      - "Effects, follow and aim are saved with your scenes, and so are each light's Flat X/Y angles, falloff mode and shadow / reflection toggles."
-      - "Undo and redo on a light cover everything: moving it, and its settings (color, brightness, range, angles, shapes, gels...). Each finished change is one step."
+      - "With particles on, the screenshot button saves up to 3 pictures that line up exactly: your shot without particles, particles_front and particles_behind (both see-through)."
+      - "Normal screenshot: put both particle pictures on top of the shot."
+      - "Transparent screenshot: particles_front goes on top, particles_behind goes under your character."
+      - "For glowing looks (sparks, sparkles, fireflies, electricity...), set the particle layers to Linear Dodge (Add) in Photoshop."
+      - "Want them right in the picture instead? Turn off Particles as separate layers (right-click the screenshot button)."
 
-  - title: "Cameras and looking"
-    icon: "Camera"
+  - title: "Find things faster"
+    icon: "ThumbTack"
+    group: "Make it yours"
+    intro: "Search your scene, mark things with colors, and pin your favorite tools."
+    show: ["search"]
+    steps:
+      - "Type in the search box above the list."
+      - "Right-click anything in the list to give it a color dot."
+      - "Press the pin button to choose tools for the main window."
     items:
-      - "Face this camera (the eye button on a camera): actors turn to look at it, easing in like the game's own Face Camera: eyes first, then the head, then the body. Right-click it to choose who, which parts (eyes, head, chest, waist) and how strongly."
-      - "Keep following (on by default): they smoothly keep looking at the camera as it moves. Turn it off to aim once and hold still, so you can tweak the head afterwards."
-      - "Look at an actor: in the same popup, pick someone and the others look at their face, great for couples and groups. It follows them if they move."
-      - "New cameras start as a free cam (Settings > General > GPose & Camera). Switch any camera between Brio cam and free cam with one click."
-      - "In a free cam, the mouse wheel speeds you up or slows you down (adjustable in Settings)."
-      - "Lost someone? Camera Editor > Target Entity: pick an actor and the camera points straight at them."
-      - "Camera locks: the lock button next to a camera cycles Unlocked, Soft lock (the camera can't move) and Hard lock (red: no moving, the camera's settings are greyed out and the game's own GPose settings windows can't be changed). The camera's right-click menu has all three."
-      - "The lock is also the first button in the camera window's toolbar (right-click it to pick a lock)."
-      - "Stuck with a lock? /brio unlock takes every lock off every camera."
-      - "Portrait Mode (tall shots): see Portrait shots and post frames above. The posing tools line up with BillyBrio's own previewer or ReShade's Vertical Previewer."
+      - "Search above the list finds anything in your scene by name, folders included."
+      - "Color dots: right-click anything in the list and pick a color to mark it, for example all your background lights. With several things selected, they all get it. The dots are saved with your scenes."
+      - "Pinned tools: the pin button next to Search. Tick your favorites (particles, BillyBloom, camera filter, before / after, pause everyone, grab tool, paint and more) and they show up as buttons on the main window."
+      - "The small text next to Search says how long ago your scene was auto-saved."
 
-  - title: "Scenes, projects and saving"
-    icon: "FolderOpen"
-    items:
-      - "Scenes load everyone back exactly where you left them, MCDF characters included (the MCDF is loaded again first)."
-      - "Every scene load option is on by default. Only Load Scene Entities loads just what the scene has."
-      - "Your vanilla GPose settings (filters aside) are saved and restored with each scene; a Reset button puts them back to default."
-      - "Customize+ profiles re-apply after a scene loads."
-      - "Project previews: pick a preview camera, or let BillyBrio choose the camera with the best view of your people."
-      - "Auto-save: Brio saves your scene every minute, and BillyBrio adds one more the moment the game asks End group pose?, so leaving GPose never loses your last changes. Restore them from Brio's Auto-Save window."
-      - "Clear Scene (broom button) removes everything Brio added in one go. Clean up after GPose frees leftover temporary files and memory."
-
-  - title: "Actors and appearance"
-    icon: "Users"
-    items:
-      - "Spawn nearby players from a searchable list. Copies are linked to the real player, so they wear their current mods live. People who aren't synced also get an MCDF saved so scenes can bring them back later."
-      - "Who's that? Turn on Show names when I hover people (in the Nearby Player list, in Settings, or with /brio names), then point at anyone in GPose to see their name and world. They light up in the Nearby Player list too, and hovering a name in that list marks that person in the world."
-      - "Apply Design shows your Glamourer designs in your Glamourer folders (searching shows a flat list)."
-      - "Drag any edge or corner of the main window to resize it."
-
-  - title: "Colorways and the look of the windows"
+  - title: "Colors of the windows"
     icon: "Swatchbook"
+    intro: "Eight color themes, from Midnight to Strawberry Milk."
+    show: ["look"]
+    steps:
+      - "Pick a colorway and click a card. That's it."
     items:
       - "Settings > Look has eight colorways: Midnight, Sakura, Lavender, Ocean, Matcha, Peach, Noir and Strawberry Milk (the light one). Click a card and every BillyBrio window changes right away."
       - "Brio's classic themes are still there, in the dropdown under the cards."
@@ -202,17 +342,54 @@ guide:
       - "In the list, the tinted row is the one you've selected, and a lit eye means that thing is showing."
       - "Ctrl+click any slider to type an exact number."
 
-  - title: "Settings worth knowing"
+  - title: "Hotkeys and settings"
     icon: "Keyboard"
+    intro: "Shortcuts for the things you do most, and a few helpful switches."
+    show: ["keys", "settings"]
+    steps:
+      - "Open hotkeys and scroll to BillyBrio."
+      - "Click one and press the key you want."
     items:
       - "Speed readout (Settings > Advanced): how much of your PC's time BillyBrio takes each frame, and on what. BillyDrop, BillyBloom, particles and the portrait previewer cost next to nothing while they're all off."
       - "Hotkeys (Settings > Input > BillyBrio): Grab tool on/off (Ctrl+G), Pause / play all actors (Ctrl+P), plus Take screenshot, Snap to ground and Pause / play the particles (set your own keys)."
       - "Hide the game's windows in GPose: only BillyBrio's windows stay on screen (the game's questions, like End group pose?, always stay)."
       - "Save power when nothing moves (on by default): GPose draws fewer frames while the camera is still and you're not touching anything, so your PC runs cooler. Full speed the moment you move."
-      - "This guide is always here in the Guide tab of the What's New window."
+      - "Find this guide again any time: the (i) button at the top of the main window, then the Guide tab."
       - "Test builds: to try new things before everyone else, turn on Get plugin testing builds in Dalamud's settings (Experimental tab), then in the plugin installer, open BillyBrio and tick Receive plugin testing versions. Test builds are marked (test build) here."
 
 changelog:
+  - version: "1.0.76"
+    date: "December 24th 2026"
+    tagline: "Find it, pin it, light it"
+    items:
+      - "Big update! Everything from the test builds (1.0.68 to 1.0.75) is in: 32 particle looks, BillyBloom, a new look with eight colorways, clips and more. The full details are under All updates."
+      - "WARNING: clips (MP4 and GIF), camera moves and moving lights are brand new and will have bugs. Everything else is safe to use as always. Save your scene before you record, and tell us what goes wrong."
+      - "New: search box above the list, and color dots to mark things (right-click anything in the list). The dots are saved with your scenes."
+      - "New: pin your favorite tools as buttons on the main window, with the pin button next to Search."
+      - "New for lights: Solo, copy and paste settings (onto many at once too), and one All lights slider that dims everything together."
+      - "New: Before / after. Hold it to see your picture without the camera filter and BillyBloom."
+      - "New: number keys 1 to 5 jump between your cameras (Settings > Input > BillyBrio to change them)."
+      - "New: self timer for screenshots, 3 or 10 seconds (right-click the screenshot button)."
+      - "New for particles: Close together (under Where they are) gathers snow, petals, lanterns and the rest into little drifting groups."
+      - "Fix: pausing someone on a mount now stops the mount too, and with it the rocking. Minions, wings and parasols stop as well."
+      - "Fix: particles like fireworks, butterflies and electricity stood still when you changed Come from to Everywhere."
+      - "Fix: particles changed size, shuffled and turned with the camera when it moved. In clips they now hang at fixed spots in the world and the camera travels past them. While you fly around, their size, wind and swirls stay put too."
+      - "The guide is easier: every topic says what it is in one line, has a button that takes you there, and can be searched. It also points to the right place for BillyBloom, the camera filter and color schemes now (click Entities in the list, then open Lights)."
+      - "You can now see how long ago your scene was auto-saved."
+      - "The buttons for the selected thing have their own line on the main window, so nothing gets squeezed."
+
+  - version: "1.0.75"
+    date: "December 24th 2026"
+    tagline: "Lights, camera, moo"
+    items:
+      - "New (early version): Clips! The film button on the main window records your scene as an MP4 or a looping GIF, with ReShade and your post frame. Your pose can hold still while the particles, lights and camera move, or everyone can keep dancing."
+      - "New (early version): record only the moving particles as a see-through video, PNGs, or an MP4 on black, to lay over a still you edited."
+      - "New (early version): camera moves. Push in, slide, rise, arc, full circle, dolly zoom, handheld, or glide through views you saved. Your own camera isn't touched."
+      - "New (early version): moving lights (Motion, in a light's settings): circle your character, side to side, up and down, drive past, swinging lamp, drifting and figure eight."
+      - "Particle looks are now one dropdown with colorful icons, sorted by kind. The arrow next to it undoes your last pick, sliders included."
+      - "New: a folder button that opens your screenshots, and a soft shutter sound when one is saved (you can turn it off in the screenshot button's right-click menu)."
+      - "GPose now starts with the particles off. Your last look is still there when you switch them on."
+
   - version: "1.0.74"
     date: "December 24th 2026"
     tagline: "Light the lanterns"

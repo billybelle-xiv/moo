@@ -362,7 +362,7 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                     }
                     var worldObj = HasMapObject(piece.Draw) ? null : AddMapObject(piece.Draw, dto.Path, hide: dto.Hidden, select: false, gameObject: piece.Game, name: piece.Name);
                     worldObj?.SetTransform(dto.Transform); // map pieces always go back to their exact spot
-                    MoveToFolder(worldObj, folder, dto.IsTransformFrozen);
+                    MoveToFolder(worldObj, folder, dto.IsTransformFrozen, dto.ColorTag);
                 });
                 break;
             case WorldObjectType.BgObject:
@@ -370,7 +370,7 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                 {
                     var worldObj = SpawnBgObjectInternal(dto.Path);
                     worldObj?.SetTransform(transform);
-                    MoveToFolder(worldObj, folder, dto.IsTransformFrozen);
+                    MoveToFolder(worldObj, folder, dto.IsTransformFrozen, dto.ColorTag);
                 });
                 break;
             case WorldObjectType.StaticVfx:
@@ -383,7 +383,7 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                     if(dto.Color.HasValue && dto.Color.Value != Vector4.Zero && worldObj is { IsValid: true })
                         worldObj.VFX->Color = dto.Color.Value;
 
-                    MoveToFolder(worldObj, folder, dto.IsTransformFrozen);
+                    MoveToFolder(worldObj, folder, dto.IsTransformFrozen, dto.ColorTag);
                 });
                 break;
             case WorldObjectType.Furniture:
@@ -404,7 +404,7 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                         1000,
                         dontStartFor: 1);
 
-                    MoveToFolder(worldObj, folder, dto.IsTransformFrozen);
+                    MoveToFolder(worldObj, folder, dto.IsTransformFrozen, dto.ColorTag);
                 });
                 break;
             case WorldObjectType.Prop:
@@ -414,13 +414,13 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                 {
                     var worldObj = SpawnPropInternal(dto.PropModel.ToWeaponCreateInfo());
                     worldObj?.SetTransform(transform);
-                    MoveToFolder(worldObj, folder, dto.IsTransformFrozen);
+                    MoveToFolder(worldObj, folder, dto.IsTransformFrozen, dto.ColorTag);
                 });
                 break;
         }
     }
 
-    private void MoveToFolder(IWorldObject? obj, FolderEntity? folder, bool isTransformFrozen = false)
+    private void MoveToFolder(IWorldObject? obj, FolderEntity? folder, bool isTransformFrozen = false, int colorTag = 0)
     {
         if(obj is null)
             return;
@@ -429,6 +429,7 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
         if(entity is null)
             return;
 
+        entity.ColorTag = colorTag;
         if(isTransformFrozen && entity.TryGetCapability<global::Brio.Capabilities.WorldObjects.WorldObjectTransformCapability>(out var objectTransform))
             objectTransform.IsTransformFrozen = true;
 

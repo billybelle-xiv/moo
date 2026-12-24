@@ -41,7 +41,7 @@ public class LightEntity(IGameLight gameLight, IServiceProvider provider) : Tran
         }
     }
 
-    public override int ContextButtonCount => 1;
+    public override int ContextButtonCount => 2;
 
     public override bool IsVisible => true;
 
@@ -59,6 +59,15 @@ public class LightEntity(IGameLight gameLight, IServiceProvider provider) : Tran
 
     public override void DrawContextButton()
     {
+        // BillyBrio: solo, to see what one light does.
+        bool solo = LightTools.IsSolo(this);
+        using(ImRaii.PushColor(ImGuiCol.Text, solo ? 0xFF4CC8FFu : ThemeManager.CurrentTheme.Text.TextDisabled))
+        using(ImRaii.Disabled(GameLight.IsWorldLight))
+            if(ImBrio.FontIconButtonRight($"###{Id}_soloLight", FontAwesomeIcon.Bullseye, 2f,
+                solo ? "Bring the other lights back" : "Solo: hides every other light, so you see what this one does", bordered: false))
+                LightTools.ToggleSolo(this);
+        ImGui.SameLine();
+
         using(ImRaii.PushColor(ImGuiCol.Text, GameLight.IsVisible ? ThemeManager.CurrentTheme.Accent.AccentColorLight : ThemeManager.CurrentTheme.Text.TextDisabled))
         {
             string toolTip = !GameLight.IsVisible ? $"Show {FriendlyName}" : $"Hide {FriendlyName}";

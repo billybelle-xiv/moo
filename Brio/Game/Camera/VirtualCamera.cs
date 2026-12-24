@@ -40,6 +40,9 @@ public unsafe partial class VirtualCamera
     // BillyBrio: this camera's post frame (shape, size, position...), saved with the camera in scenes.
     public CameraFrameSettings? Frame { get; set; }
 
+    // BillyBrio: how this camera moves in clips.
+    public DollySettings? Dolly { get; set; }
+
     [IgnoreMember] public int CameraID { get; private set; } = -1;
 
     public Vector3 SpawnPosition = Vector3.Zero;

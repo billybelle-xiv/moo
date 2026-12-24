@@ -20,6 +20,7 @@ public class WorldObjectDTO
         var dto = new WorldObjectDTO
         {
             FriendlyName = entity.RawName,
+            ColorTag = entity.ColorTag,
             ObjectType = gameObject.ObjectType,
             Path = gameObject.Path,
             Transform = gameObject.Transform,
@@ -70,6 +71,8 @@ public class WorldObjectDTO
     // BillyBrio: map pieces (where the map put it, so we can find it again) and hidden ones
     public Vector3? MapPosition { get; set; }
     public bool Hidden { get; set; }
+
+    public int ColorTag { get; set; } // BillyBrio: the dot in the list
 }
 
 [Serializable]

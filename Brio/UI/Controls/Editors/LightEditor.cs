@@ -317,6 +317,37 @@ public class LightEditor
             }
         }
 
+        if(ImGui.CollapsingHeader("Motion (moving light)###light_motion"u8))
+        {
+            ImGui.TextColored(new Vector4(0.95f, 0.62f, 0.25f, 1f), "Early version: expect some bugs.");
+            ImGui.SetNextItemWidth(-1);
+            if(ImGui.BeginCombo("###light_motion_pick", LightFx.MotionNames[Math.Clamp(fx.Motion, 0, LightFx.MotionNames.Length - 1)]))
+            {
+                for(int i = 0; i < LightFx.MotionNames.Length; i++)
+                {
+                    if(ImGui.Selectable($"{LightFx.MotionNames[i]}###light_motion_{i}", fx.Motion == i))
+                        fxService.SetMotion(Capability.Entity as global::Brio.Entities.World.LightEntity, gameLight, i);
+                    if(ImGui.IsItemHovered())
+                        ImGui.SetTooltip(LightFx.MotionTips[i]);
+                }
+                ImGui.EndCombo();
+            }
+            ImBrio.AttachToolTip("Moves the light by itself. Move it by hand any time: it carries on from the new spot.\nIt goes around the actor picked under Follow and aim, or whoever is closest.\nIn clips every round is timed to fit, so it loops.");
+            if(fx.Motion != 0)
+            {
+                ImGui.SetNextItemWidth(-1);
+                ImBrio.FillSlider("###light_motion_time", ref fx.MotionTime, 0.5f, 30f, "One round: %.1f s", ImGuiSliderFlags.Logarithmic);
+                if(fx.Motion != 1)
+                {
+                    ImGui.SetNextItemWidth(-1);
+                    ImBrio.FillSlider("###light_motion_size", ref fx.MotionSize, 0.02f, 5f, "How far: %.2f m", ImGuiSliderFlags.Logarithmic);
+                }
+                ImBrio.Checkbox("Other way around###light_motion_back", ref fx.MotionBack);
+                if(!fx.Aim)
+                    ImGui.TextDisabled("Spot light? Turn on Aim at it below, so it stays on your character.");
+            }
+        }
+
         if(ImGui.CollapsingHeader("Follow and aim###light_follow"u8))
         {
             ImGui.TextDisabled("Keep this light with an actor: a candle in a hand, a hair light\nthat moves with the head, a spot that stays on the face.");

@@ -158,6 +158,7 @@ public class MainWindow : Window, IDisposable
 
         try
         {
+            DrawSearchRow();
             DrawEntitySelector(rootEntity);
 
             var selected = _entityManager.SelectedEntity;
@@ -176,6 +177,7 @@ public class MainWindow : Window, IDisposable
                 {
                     SpawnMenu.OpenUnifiedSpawnMenu();
                 }
+            Spotlight.Mark("spawn");
 
             // BillyBrio: transparent screenshot, right next to Spawn.
             ImGui.SameLine();
@@ -190,12 +192,34 @@ public class MainWindow : Window, IDisposable
                 {
                     global::Brio.Game.World.FlatBackgroundRenderer.RequestCaptureConfirmed();
                 }
+            Spotlight.Mark("shot");
             if(ImGui.IsItemClicked(ImGuiMouseButton.Right))
                 ImGui.OpenPopup("billybrio_png_popup");
             using(var pngPopup = ImRaii.Popup("billybrio_png_popup"))
             {
                 if(pngPopup.Success)
                     global::Brio.Game.World.FlatBackgroundRenderer.DrawPngFolderControls();
+            }
+
+            ImGui.SameLine();
+            if(ImBrio.FontIconButton("billybrio_open_folder", FontAwesomeIcon.FolderOpen, "Open the folder with your screenshots and clips"))
+                global::Brio.Game.World.FlatBackgroundRenderer.OpenFolder(global::Brio.Game.World.FlatBackgroundRenderer.TransparentPngFolder);
+
+            // BillyBrio: clips. Click = the window with everything, or stop while one is being recorded.
+            if(global::Brio.Game.World.Clips.ClipRecorder.Instance is { } clips)
+            {
+                ImGui.SameLine();
+                using(ImRaii.PushColor(ImGuiCol.Text, new System.Numerics.Vector4(1f, 0.35f, 0.45f, 1f), clips.Busy || clips.Previewing))
+                using(ImRaii.Disabled(_gPoseService.IsGPosing == false))
+                    if(ImBrio.FontIconButton("billybrio_clips", clips.Recording ? FontAwesomeIcon.Stop : FontAwesomeIcon.Film,
+                        clips.Recording ? "Stop recording" : "Clips and camera moves\nRecord a video, a looping GIF, or only the moving particles to lay over an edited still."))
+                    {
+                        if(clips.Recording)
+                            clips.Toggle();
+                        else
+                            UIManager.Instance.ToggleClipWindow();
+                    }
+                Spotlight.Mark("clips");
             }
 
             // BillyBrio: post frame (Aethergram and friends). Click = on/off, right-click = shape and options.
@@ -210,6 +234,7 @@ public class MainWindow : Window, IDisposable
                     {
                         frame.Toggle();
                     }
+                Spotlight.Mark("frame");
                 if(ImGui.IsItemClicked(ImGuiMouseButton.Right))
                     ImGui.OpenPopup("billybrio_frame_popup");
                 using(var framePopup = ImRaii.Popup("billybrio_frame_popup"))
@@ -236,7 +261,9 @@ public class MainWindow : Window, IDisposable
                     }
             }
 
-            ImBrio.VerticalSeparator(24, 1);
+            PinnedTools.DrawRow(_gPoseService.IsGPosing);
+
+            // What you can do with the selected thing gets a line of its own.
 
             var sectionEntity = _entityManager.SelectedEntities.Count > 1 ? _entityManager.EntityManagerContainer : selected;
 
@@ -246,6 +273,45 @@ public class MainWindow : Window, IDisposable
         {
             Brio.Log.Error(ex, $"Failed to draw entity section: [ {_entityManager?.SelectedEntity?.FriendlyName ?? "Unknown"} ] ");
         }
+    }
+
+    // Search, how long ago your scene was auto-saved, and the pin button.
+    private void DrawSearchRow()
+    {
+        float spacing = ImGui.GetStyle().ItemSpacing.X, pin = 25f * ImGuiHelpers.GlobalScale;
+        string saved = "";
+        if(_gPoseService.IsGPosing && _autoSaveService.LastSaved is { } at && _configurationService.Configuration.AutoSave.AutoSaveSystemEnabled)
+        {
+            var ago = DateTime.Now - at;
+            saved = ago.TotalSeconds < 60 ? $"saved {Math.Max(0, (int)ago.TotalSeconds)}s ago" : ago.TotalMinutes < 60 ? $"saved {(int)ago.TotalMinutes}m ago" : "saved a while ago";
+        }
+        float savedWidth = saved.Length > 0 ? MathF.Max(ImGui.CalcTextSize("saved 59m ago").X, ImGui.CalcTextSize(saved).X) + spacing : 0f;
+        bool searching = _entitySelector.Search.Length > 0;
+        float clear = searching ? pin + spacing : 0f;
+
+        ImGui.SetNextItemWidth(MathF.Max(60f * ImGuiHelpers.GlobalScale, ImGui.GetContentRegionAvail().X - savedWidth - clear - pin - spacing));
+        ImGui.InputTextWithHint("###brio_list_search", "Search", ref _entitySelector.Search, 60);
+        Spotlight.Mark("search");
+        if(searching)
+        {
+            ImGui.SameLine();
+            if(ImBrio.FontIconButton("brio_list_search_clear", FontAwesomeIcon.Times, "Show everything again"))
+                _entitySelector.Search = "";
+        }
+        if(saved.Length > 0)
+        {
+            ImGui.SameLine();
+            ImGui.AlignTextToFramePadding();
+            float x = ImGui.GetCursorPosX();
+            ImGui.TextDisabled(saved);
+            if(ImGui.IsItemHovered())
+                ImGui.SetTooltip("Your scene was auto-saved. Find them under Project > Auto-saves.");
+            ImGui.SameLine();
+            ImGui.SetCursorPosX(x + savedWidth);
+        }
+        else
+            ImGui.SameLine();
+        PinnedTools.DrawPinButton();
     }
 
     private float? _entitySelectorHeight;
@@ -345,6 +411,7 @@ public class MainWindow : Window, IDisposable
 
             if(ImBrio.Button("Project", FontAwesomeIcon.FileAlt, new Vector2(line1Width, 0), centerTest: true))
                 ImGui.OpenPopup("DrawProjectPopup");
+            Spotlight.Mark("project");
 
             ImGui.SameLine();
             if(ImBrio.Button("Library", FontAwesomeIcon.BookBookmark, new Vector2(line1Width, 0), centerTest: true))
