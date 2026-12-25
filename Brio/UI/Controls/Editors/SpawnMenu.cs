@@ -103,7 +103,20 @@ public class SpawnMenu
                     ImGui.OpenPopup("NearbyPlayerPopup");
                 }
                 if(ImGui.IsItemHovered())
-                    ImGui.SetTooltip("Search the players around you and spawn a copy of one");
+                    ImGui.SetTooltip("A fresh copy of someone around you, standing in front of your camera.\nTo grab them exactly as they are, use Yoink.");
+
+                if(ImBrio.IconButtonWithText(FontAwesomeIcon.HandSparkles, "Yoink...", buttonSize))
+                {
+                    ImGui.OpenPopup("YoinkPopup");
+                }
+                if(ImGui.IsItemHovered())
+                    ImGui.SetTooltip(YoinkPicker.Tooltip);
+
+                using(var yoinkPopup = ImRaii.Popup("YoinkPopup"))
+                {
+                    if(yoinkPopup.Success && YoinkPicker.Draw(_objectMonitorService.ObjectTable))
+                        ImGui.CloseCurrentPopup();
+                }
 
                 using(var nearbyPopup = ImRaii.Popup("NearbyPlayerPopup"))
                 {
@@ -190,6 +203,7 @@ public class SpawnMenu
                         if(ImBrio.IconButtonWithText(FontAwesomeIcon.Mountain, picking ? "Picking from the map..." : "Pick from the map", buttonSize))
                         {
                             picker.Picking = !picking;
+                            global::Brio.Game.Actor.HoverNamesService.Yoinking = false;
                             ImGui.CloseCurrentPopup();
                         }
                     }

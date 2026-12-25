@@ -141,7 +141,7 @@ public class VirtualCameraManager : IDisposable
             if(_createdCameras is null || _createdCameras.Count == 0 || CurrentCamera is null)
                 return false;
 
-            return _createdCameras[CurrentCamera.CameraID].IsLocked;
+            return _createdCameras.TryGetValue(CurrentCamera.CameraID, out var cam) && cam.IsLocked;
         }
     }
 
@@ -371,7 +371,10 @@ public class VirtualCameraManager : IDisposable
     {
         PreviewCamera = null;
         if(CurrentCamera?.CameraID != 0)
+        {
+            CurrentCamera?.DeactivateCamera(); // gives the game its normal zoom limits back
             CurrentCamera = null;
+        }
         foreach(var item in _createdCameras.Values)
         {
             DestroyCamera(item.CameraID);
@@ -721,7 +724,7 @@ public class VirtualCameraManager : IDisposable
         camera.Zoom = distance;
         camera.SelectedActorName = $"Selected: [ {name} ]";
 
-        Brio.Log.Info($"[Camera] {entity.FriendlyName} now looks at {name}.");
+        Brio.Log.Info($"[Camera] {entity.FriendlyName} now looks at {(global::Brio.Services.ProblemReport.Who(name))}.");
 
         // Give the view a moment to move, then turn the free camera back on from there.
         if(wasFree)

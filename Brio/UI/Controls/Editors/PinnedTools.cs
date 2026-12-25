@@ -23,9 +23,9 @@ public static class PinnedTools
 
     private static readonly Tool[] s_tools =
     [
-        new("particles", FontAwesomeIcon.Snowflake, "Particles", "Turns the particles on or off.",
+        new("particles", FontAwesomeIcon.Snowflake, "PixieDot", "Turns PixieDot on or off.",
             () => Flip(() => { if(ParticleRenderer.Instance is { } p) p.Settings.Enabled = !p.Settings.Enabled; }), () => ParticleRenderer.Instance?.Settings.Enabled == true),
-        new("freeze", FontAwesomeIcon.Pause, "Pause particles", "Holds the particles still, or lets them go on.",
+        new("freeze", FontAwesomeIcon.Pause, "Pause PixieDot", "Holds PixieDot still, or lets it go on.",
             () => ParticleRenderer.Instance?.TogglePause(), () => ParticleRenderer.Instance?.Settings.Frozen == true),
         new("bloom", FontAwesomeIcon.Sun, "BillyBloom", "Turns the glowing background on or off.",
             () => Flip(() => Ui.BackgroundBloom.Enabled = !Ui.BackgroundBloom.Enabled), () => Ui.BackgroundBloom.Enabled),
@@ -43,7 +43,7 @@ public static class PinnedTools
             () => { if(Brio.TryGetService<PosingService>(out var posing)) posing.GrabMode = !posing.GrabMode; }, () => Brio.TryGetService<PosingService>(out var posing) && posing.GrabMode),
         new("ground", FontAwesomeIcon.LevelDownAlt, "Snap to ground", "Drops what you selected onto the floor under it.",
             () => BillyBrioHotkeys.Instance?.SnapSelection()),
-        new("preview", FontAwesomeIcon.Play, "Preview clip", "Plays the camera move, moving lights and particles without recording.",
+        new("preview", FontAwesomeIcon.Play, "Preview clip", "Plays the camera move, moving lights and PixieDot without recording.",
             () => ClipRecorder.Instance?.TogglePreview(), () => ClipRecorder.Instance?.Previewing == true),
         new("record", FontAwesomeIcon.Video, "Record clip", "Starts or stops recording with your last clip settings.",
             () => ClipRecorder.Instance?.Toggle(), () => ClipRecorder.Instance?.Recording == true),

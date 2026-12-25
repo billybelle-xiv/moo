@@ -6,6 +6,7 @@ namespace Brio.UI.Widgets.Core;
 public interface IWidget
 {
     public string HeaderName { get; }
+    public string? HeaderSubtitle { get; }
     public WidgetFlags Flags { get; }
 
     public void DrawBody();
@@ -21,6 +22,8 @@ public abstract class Widget<T>(T capability) : IWidget where T : Capability
 {
     public T Capability { get; } = capability;
     public abstract string HeaderName { get; }
+    /// <summary>BillyBrio: a small second line. Gives the header its polka dots too.</summary>
+    public virtual string? HeaderSubtitle => null;
     public abstract WidgetFlags Flags { get; }
 
     public virtual void DrawBody() { }

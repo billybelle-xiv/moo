@@ -54,6 +54,12 @@ public class ReportWindow : Window
 
     public void Show(bool idea)
     {
+        if(_sending is not null)
+        {
+            IsOpen = true; // one is on its way: let it arrive first
+            BringToFront();
+            return;
+        }
         _idea = idea;
         _sent = _failed = false;
         // Two names, so each popup keeps its own size. Both open tall enough to show the note at the bottom.
@@ -73,7 +79,7 @@ public class ReportWindow : Window
             if(o is IPlayerCharacter)
                 names.Add(o.Name.TextValue);
         var about = $"BillyBrio {ConfigurationService.s_version}{(_plugin.IsTesting ? " (test build)" : "")}{(_plugin.IsDev ? " (own build)" : "")}\n"
-            + $"Dalamud {_plugin.GetDalamudVersion()}, {(Dalamud.Utility.Util.IsWine() ? "Wine" : "Windows")}, "
+            + $"Dalamud {_plugin.GetDalamudVersion().Version}, {(Dalamud.Utility.Util.IsWine() ? "Wine" : "Windows")}, "
             + $"{(int)ImGui.GetIO().DisplaySize.X}x{(int)ImGui.GetIO().DisplaySize.Y}, {(_gPose.IsGPosing ? "in GPose" : "not in GPose")}\n\n";
         // pluginConfigs\BillyBrio -> XIVLauncher\dalamud.log
         var path = Path.Combine(_plugin.ConfigDirectory.Parent?.Parent?.FullName ?? "", "dalamud.log");

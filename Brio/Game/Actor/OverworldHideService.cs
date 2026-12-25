@@ -533,7 +533,7 @@ public class OverworldHideService : IDisposable
 
         UpdateMute(filter.Players && _gPoseService.IsGPosing);
 
-        if(filter.Any && _gPoseService.IsGPosing)
+        if((filter.Any || YoinkService.Instance?.HidesAnyone == true) && _gPoseService.IsGPosing)
         {
             // Every frame: the game keeps trying to show some things again (people close to
             // you, minions, pets), and skipping frames made them blink. It's cheap anyway.
@@ -650,6 +650,9 @@ public class OverworldHideService : IDisposable
         }
     }
 
+    /// <summary>Whoever was shown for a moment can be hidden again.</summary>
+    public void EndExempt(ulong id) => _exempt.Remove(id);
+
     private bool IsExempt(ulong id)
     {
         if(!_exempt.TryGetValue(id, out var until))
@@ -698,7 +701,8 @@ public class OverworldHideService : IDisposable
 
     public unsafe int SoftHideAll(HideFilter filter, bool walkStrays = true)
     {
-        if(!_gPoseService.IsGPosing || !filter.Any)
+        var yoink = YoinkService.Instance;
+        if(!_gPoseService.IsGPosing || (!filter.Any && yoink?.HidesAnyone != true))
         {
             SoftRestoreAll();
             return 0;
@@ -717,11 +721,12 @@ public class OverworldHideService : IDisposable
                 continue;
 
             var obj = _objectTable[i];
-            if(obj is null || !filter.Wants((byte)obj.ObjectKind))
+            if(obj is null)
                 continue;
             if(localPlayerId.HasValue && obj.GameObjectId == localPlayerId.Value)
                 continue;
-            if(IsExempt(obj.GameObjectId))
+            // Yoinked: their GPose self is here, so the real one always makes room.
+            if((yoink?.HidesOriginal(obj) != true && !filter.Wants((byte)obj.ObjectKind)) || IsExempt(obj.GameObjectId))
                 continue;
 
             var native = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)obj.Address;
@@ -767,7 +772,7 @@ public class OverworldHideService : IDisposable
                 {
                     System.Threading.Interlocked.Increment(ref global::Brio.Game.World.FlatBackgroundRenderer.Perf.GameReshows);
                 }
-                else if(allowHardHide && _hardHideBudget > 0)
+                else if(allowHardHide && _hardHideBudget > 0 && yoink?.NeedsModel(obj.GameObjectId) != true)
                 {
                     _hardHideBudget--;
                     try

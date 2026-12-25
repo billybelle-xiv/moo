@@ -2,6 +2,7 @@ using Brio.Config;
 using Brio.Game.GPose;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Game.ClientState.Objects.SubKinds;
+using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
 using System;
@@ -13,7 +14,7 @@ namespace Brio.Game.Actor;
 /// BillyBrio: who's that? In GPose, with "Show names on hover" on, hovering a player in the
 /// world shows their name next to your mouse. And hovering a name in the Nearby Player list
 /// marks that player in the world (that one works with the setting off too).
-/// Only draws: it never changes anyone or catches clicks.
+/// Only draws: it never changes anyone or catches clicks (except while you're yoinking people).
 /// </summary>
 public unsafe class HoverNamesService : IDisposable
 {
@@ -31,6 +32,12 @@ public unsafe class HoverNamesService : IDisposable
 
     /// <summary>The player under the mouse in the world this frame (0 = nobody).</summary>
     public static nint WorldHovered { get; private set; }
+
+    /// <summary>Clicking people in the world yoinks them (see <see cref="YoinkService"/>).</summary>
+    public static bool Yoinking { get; set; }
+    private static nint s_pressedOn;
+    private static ulong s_pressedId;
+    private static Vector2 s_pressedAt;
 
     public HoverNamesService(IDalamudPluginInterface pluginInterface, GPoseService gPoseService, IObjectTable objectTable, IGameGui gameGui, ConfigurationService config)
     {
@@ -66,7 +73,10 @@ public unsafe class HoverNamesService : IDisposable
         try
         {
             if(!_gPoseService.IsGPosing)
+            {
+                Yoinking = false;
                 return;
+            }
 
             var draw = ImGui.GetBackgroundDrawList();
 
@@ -76,6 +86,12 @@ public unsafe class HoverNamesService : IDisposable
                 var p = FindPlayer(s_listHighlight);
                 if(p is not null)
                     DrawMarker(draw, p, ImGui.GetColorU32(new Vector4(1f, 0.85f, 0.2f, 1f)), showName: true);
+            }
+
+            if(Yoinking)
+            {
+                YoinkUnderMouse(draw);
+                return;
             }
 
             // (Not over a window: a popup like the Nearby Player list being open is fine.)
@@ -96,18 +112,77 @@ public unsafe class HoverNamesService : IDisposable
             Brio.Log.Warning(ex, "[Names] Showing names on hover failed, so it's been turned off.");
             if(Enabled)
                 Enabled = false;
+            Yoinking = false;
         }
     }
 
-    private IPlayerCharacter? FindPlayer(nint address)
+    private void YoinkUnderMouse(ImDrawListPtr draw)
+    {
+        var yoink = YoinkService.Instance;
+        if(yoink is null || !yoink.Available)
+        {
+            Yoinking = false;
+            return;
+        }
+
+        var viewport = ImGui.GetMainViewport();
+        ImGui.SetNextWindowPos(new Vector2(viewport.WorkPos.X + viewport.WorkSize.X / 2, viewport.WorkPos.Y + 40), ImGuiCond.Appearing, new Vector2(0.5f, 0));
+        if(ImGui.Begin("Yoink###billybrio_yoink", ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoFocusOnAppearing))
+        {
+            ImGui.TextUnformatted("Click someone to grab them exactly as they are.");
+            ImGui.TextDisabled(yoink.Busy ? "Yoinking..." : "Dragging still turns the camera. Right-click when you're done.");
+            if(ImGui.Button("Done###yoink_done"))
+                Yoinking = false;
+        }
+        ImGui.End();
+
+        var mouse = ImGui.GetMousePos();
+        if(ImGui.IsWindowHovered(ImGuiHoveredFlags.AnyWindow) || ImGui.IsAnyItemActive())
+        {
+            s_pressedOn = 0;
+            return;
+        }
+
+        // Right-click ends it, but holding it turns the camera.
+        if(ImGui.IsMouseReleased(ImGuiMouseButton.Right) && ImGui.GetIO().MouseDragMaxDistanceSqr[1] <= 25f)
+        {
+            Yoinking = false;
+            return;
+        }
+
+        bool turning = ImGui.IsMouseDown(ImGuiMouseButton.Right) || ImGui.IsMouseDragging(ImGuiMouseButton.Left, 5f);
+        var hovered = turning ? null : PlayerUnderMouse(mouse, yoink);
+        if(hovered is not null)
+        {
+            WorldHovered = hovered.Address;
+            DrawMarker(draw, hovered, ImGui.GetColorU32(new Vector4(1f, 0.6f, 0.85f, 1f)), showName: false);
+            DrawTag(draw, mouse + new Vector2(18, 14), hovered);
+        }
+
+        if(ImGui.IsMouseClicked(ImGuiMouseButton.Left))
+        {
+            s_pressedAt = mouse;
+            s_pressedOn = hovered?.Address ?? 0;
+            s_pressedId = hovered?.GameObjectId ?? 0;
+        }
+        // A quick click, not a drag. They're looked up again: people come and go.
+        if(ImGui.IsMouseReleased(ImGuiMouseButton.Left))
+        {
+            if(s_pressedOn != 0 && Vector2.Distance(mouse, s_pressedAt) <= 5f && FindPlayer(s_pressedOn) is { } person && person.GameObjectId == s_pressedId)
+                yoink.Yoink(person);
+            s_pressedOn = 0;
+        }
+    }
+
+    private ICharacter? FindPlayer(nint address)
     {
         for(int i = ActorTableHelpers.OverworldStart; i <= ActorTableHelpers.OverworldEnd; i++)
-            if(_objectTable[i] is IPlayerCharacter p && p.Address == address)
+            if(_objectTable[i] is ICharacter p && p.Address == address)
                 return p;
         return null;
     }
 
-    private bool TryBody(IPlayerCharacter player, out Vector2 feet, out Vector2 head)
+    private bool TryBody(ICharacter player, out Vector2 feet, out Vector2 head)
     {
         feet = head = default;
         var go = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)player.Address;
@@ -123,7 +198,7 @@ public unsafe class HoverNamesService : IDisposable
             if(TopOfBody(chara, out float top) && top > pos.Y + 0.2f)
                 height = (top - pos.Y) * 1.12f;
             if(s_measured.Add(player.Address))
-                Brio.Log.Debug($"[Names] Measured {player.Name.TextValue}: {height:0.00} m tall (game size {go->Height:0.00}).");
+                Brio.Log.Debug($"[Names] Measured {(global::Brio.Services.ProblemReport.Who(player.Name.TextValue))}: {height:0.00} m tall (game size {go->Height:0.00}).");
         }
 
         bool a = _gameGui.WorldToScreen(pos, out feet, out bool inViewA);
@@ -163,15 +238,17 @@ public unsafe class HoverNamesService : IDisposable
         return top > float.MinValue;
     }
 
-    private IPlayerCharacter? PlayerUnderMouse(Vector2 mouse)
+    private ICharacter? PlayerUnderMouse(Vector2 mouse, YoinkService? forYoink = null)
     {
         var local = _objectTable.LocalPlayer;
-        IPlayerCharacter? best = null;
+        ICharacter? best = null;
         float bestSize = 0;
 
         for(int i = ActorTableHelpers.OverworldStart; i <= ActorTableHelpers.OverworldEnd; i++)
         {
-            if(_objectTable[i] is not IPlayerCharacter player)
+            if(_objectTable[i] is not ICharacter player)
+                continue;
+            if(forYoink is null ? player is not IPlayerCharacter : !forYoink.CanYoink(player) || forYoink.IsYoinked(player))
                 continue;
             if(local is not null && player.Address == local.Address)
                 continue;
@@ -196,7 +273,7 @@ public unsafe class HoverNamesService : IDisposable
         return best;
     }
 
-    private void DrawMarker(ImDrawListPtr draw, IPlayerCharacter player, uint color, bool showName)
+    private void DrawMarker(ImDrawListPtr draw, ICharacter player, uint color, bool showName)
     {
         if(!TryBody(player, out var feet, out var head))
             return;
@@ -223,11 +300,11 @@ public unsafe class HoverNamesService : IDisposable
         }
     }
 
-    private static void DrawTag(ImDrawListPtr draw, Vector2 at, IPlayerCharacter player)
+    private static void DrawTag(ImDrawListPtr draw, Vector2 at, ICharacter player)
     {
         string name = player.Name.TextValue;
         string world = string.Empty;
-        try { world = player.HomeWorld.ValueNullable?.Name.ExtractText() ?? string.Empty; }
+        try { world = (player as IPlayerCharacter)?.HomeWorld.ValueNullable?.Name.ExtractText() ?? string.Empty; }
         catch { /* the world name is only a nice-to-have */ }
 
         var nameSize = ImGui.CalcTextSize(name);

@@ -197,8 +197,23 @@ public class ActorAppearanceCapability : ActorCharacterCapability
 
     private static unsafe bool ReadyToDraw(ICharacter actor) => actor.IsValid() && actor.Native()->IsReadyToDraw();
 
+    /// <summary>
+    /// BillyBrio: a yoinked actor and the real person are one and the same to Glamourer, Penumbra and
+    /// Customize+: changing one there would change the other too, also after GPose.
+    /// </summary>
+    private bool IsYoinked()
+    {
+        if(YoinkService.Instance?.IsCopy(GameObject) != true)
+            return false;
+        Brio.PopToast("Yoinked people share their look with the real person, so this would change them too. Use Nearby Player for a copy you can dress up.", "BillyBrio", Dalamud.Interface.ImGuiNotification.NotificationType.Warning);
+        return true;
+    }
+
     public async Task<BrioApiResult> LoadMCDF(string path, bool newActorIfSelf = true)
     {
+        if(await _framework.RunOnFrameworkThread(IsYoinked))
+            return BrioApiResult.UnknownError;
+
         bool applied;
         try
         {
@@ -224,7 +239,7 @@ public class ActorAppearanceCapability : ActorCharacterCapability
             }
             else
             {
-                Brio.Log.Warning($"[MCDF] {System.IO.Path.GetFileName(path)} wasn't applied to {Entity.FriendlyName}.");
+                Brio.Log.Warning($"[MCDF] The file wasn't applied to {(global::Brio.Services.ProblemReport.Who(Entity.FriendlyName))}.");
                 Brio.NotifyError($"The MCDF couldn't be put on {Entity.FriendlyName}. Try it on a spawned actor.");
             }
         }
@@ -268,6 +283,9 @@ public class ActorAppearanceCapability : ActorCharacterCapability
 
     public async void SetCollection(Guid collection)
     {
+        if(IsYoinked())
+            return;
+
         if(IsCollectionOverridden && collection.ToString().Equals(_oldCollection))
         {
             ResetCollection();
@@ -293,6 +311,9 @@ public class ActorAppearanceCapability : ActorCharacterCapability
 
     public void SetDesign(Guid design)
     {
+        if(IsYoinked())
+            return;
+
         IsDesignOverridden = true;
         CurrentDesign = (null, design);
         _ = _glamourerService.ApplyDesign(design, Character);
@@ -315,6 +336,9 @@ public class ActorAppearanceCapability : ActorCharacterCapability
     }
     public void SetProfile(string data)
     {
+        if(IsYoinked())
+            return;
+
         IsProfileOverridden = true;
 
         _customizePlusService.SetProfile(Character, data);
@@ -369,7 +393,7 @@ public class ActorAppearanceCapability : ActorCharacterCapability
         }
         else
         {
-            SetProfile(Convert.ToBase64String(Encoding.UTF8.GetBytes("{}")));
+            SetProfile("{}"); // an empty profile, in plain JSON (it used to be encoded, and Customize+ threw it away)
         }
     }
 
@@ -397,15 +421,22 @@ public class ActorAppearanceCapability : ActorCharacterCapability
 
     public void ImportAppearance(string file, AppearanceImportOptions options)
     {
-        var doc = ResourceProvider.Instance.GetFileDocument<AnamnesisCharaFile>(file);
-        if(doc.Race == 0 && doc.ModelType == 0)
+        AnamnesisCharaFile? doc = null;
+        try
+        {
+            doc = ResourceProvider.Instance.GetFileDocument<AnamnesisCharaFile>(file);
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Warning(ex, "Couldn't read the character appearance file.");
+        }
+        if(doc is null || (doc.Race == 0 && doc.ModelType == 0))
         {
             Brio.NotifyError("Invalid character appearance file.");
             return;
         }
 
-        if(doc != null)
-            _ = SetAppearance(doc, options);
+        _ = SetAppearance(doc, options);
     }
 
     public unsafe void ExportAppearance(string file)

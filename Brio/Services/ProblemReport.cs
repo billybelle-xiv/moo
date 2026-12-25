@@ -163,6 +163,16 @@ public static class ProblemReport
         return picked.Count == 0 ? "(Nothing from BillyBrio in the log.)" : string.Join('\n', picked);
     }
 
+    /// <summary>How somebody is called in the log: "B.B." for Billy Belle. The log can be sent along with a report, so no real names go in it.</summary>
+    public static string Who(string? name)
+    {
+        if(string.IsNullOrWhiteSpace(name))
+            return "someone";
+        if(name.StartsWith("Brio ", StringComparison.Ordinal))
+            return name; // "Brio One" and so on: BillyBrio named them itself
+        return string.Concat(System.Linq.Enumerable.Select(name.Split(' ', StringSplitOptions.RemoveEmptyEntries), part => char.ToUpperInvariant(part[0]) + "."));
+    }
+
     /// <summary>Takes out the Windows user name and the names of characters.</summary>
     public static string Clean(string text, IEnumerable<string> names, string windowsName)
     {
@@ -170,6 +180,12 @@ public static class ProblemReport
         text = Regex.Replace(text, @"(?i)(/(?:home|Users)/)[^/\s""']+", "$1(user)");
         if(windowsName.Length >= 3)
             text = Regex.Replace(text, $@"(?i)(?<!\w){Regex.Escape(windowsName)}(?!\w)", "(user)");
+        // Files are often named after a character.
+        text = Regex.Replace(text, @"(?i)[^\\/\r\n""'<>|:*?]+\.(mcdf|pose|cmp|chara|brioscn|brioproj)(?!\w)", "(file).$1");
+        // Older versions wrote names in the log, also of people who have left since.
+        text = Regex.Replace(text, @"(?m)((?:for|to) actor: )(?!\w\.)[^\r\n]+", "$1(character)");
+        text = Regex.Replace(text, @"(?m)(\[Nearby\] (?:Spawned a copy of |Couldn't spawn a copy of |Copied how )?)(?!\w\.|Couldn't|Copied|Spawned)[A-Z][\w'-]+ [A-Z][\w'-]+", "$1(character)");
+        text = Regex.Replace(text, @"(?m)(\[Face\] )[^\r\n]+? and [^\r\n]+?( now look at each other)", "$1(characters)$2");
         foreach(var name in names)
             if(name.Trim().Length >= 3)
                 text = Regex.Replace(text, $@"(?i)(?<!\w){Regex.Escape(name.Trim())}(?!\w)", "(character)");

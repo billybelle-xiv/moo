@@ -763,7 +763,7 @@ public static class CameraEditor
                     if(ImGui.Selectable($"{a.FriendlyName}###blur_focus_{a.GameObject.GameObjectId}", shown == a.FriendlyName))
                     {
                         targets.GPoseTarget = a.GameObject;
-                        Brio.Log.Info($"[Camera] Blur focus (GPose target) is now {a.FriendlyName}.");
+                        Brio.Log.Info($"[Camera] Blur focus (GPose target) is now {(global::Brio.Services.ProblemReport.Who(a.FriendlyName))}.");
                     }
                 }
             }

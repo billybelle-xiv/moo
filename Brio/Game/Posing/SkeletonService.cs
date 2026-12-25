@@ -356,7 +356,7 @@ public unsafe class SkeletonService : IDisposable
                 foreach(var charaBase in bases)
                 {
                     CacheSkeleton(charaBase.CharacterBase);
-                    Brio.Log.Debug($"Skeleton cached {actor.Name}");
+                    Brio.Log.Debug($"Skeleton cached {(global::Brio.Services.ProblemReport.Who(actor.Name.ToString()))}");
                 }
             }
         }

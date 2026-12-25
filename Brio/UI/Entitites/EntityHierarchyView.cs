@@ -89,7 +89,7 @@ public class EntityHierarchyView(EntityManager entityManager, GPoseService gPose
                         }
                         catch(Exception ex)
                         {
-                            Brio.Log.Error($"Error drawing entity {entity.FriendlyName} ({entity.Id}): {ex}");
+                            Brio.Log.Error($"Error drawing entity {(global::Brio.Services.ProblemReport.Who(entity.FriendlyName))} ({entity.Id}): {ex}");
                         }
                     }
                 }

@@ -247,6 +247,16 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
 
     public bool IsLoading { get; private set; }
 
+    /// <summary>How many things couldn't be put in the last scene that was saved.</summary>
+    public int LastSkipped { get; private set; }
+
+    /// <summary>Tells you when a save is missing something.</summary>
+    public void WarnIfSkipped()
+    {
+        if(LastSkipped > 0)
+            Brio.PopToast($"Saved, but {LastSkipped} thing(s) in the scene couldn't be read and aren't in it. If someone was still loading, save again.", "BillyBrio", NotificationType.Warning);
+    }
+
     public BrioScene CaptureScene()
     {
         BrioScene scene = new();
@@ -276,7 +286,23 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
         static string? FolderOf(Entity e)
             => e.Parent is FolderEntity f && f.IsEditable ? f.Id.Unique : null;
 
+        int skipped = 0;
         foreach(var entity in EnumerateEntities(_entityManager.EntityManagerContainer))
+        {
+            try
+            {
+                Add(entity);
+            }
+            catch(Exception ex)
+            {
+                // One thing that can't be read right now must not cost you everything else.
+                skipped++;
+                Brio.Log.Warning(ex, $"Couldn't save one {entity.GetType().Name}; the rest is saved.");
+            }
+        }
+        LastSkipped = skipped;
+
+        void Add(Entity entity)
         {
             switch(entity)
             {
@@ -305,13 +331,13 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
                         }
                         catch(Exception ex)
                         {
-                            Brio.Log.Warning(ex, "Couldn't read Customize+ profile for actor: " + actorEntity.FriendlyName);
+                            Brio.Log.Warning(ex, "Couldn't read Customize+ profile for actor: " + ProblemReport.Who(actorEntity.FriendlyName));
                         }
                     }
 
                     Brio.Log.Info(actorDto.HasCustomizePlus
-                        ? $"[C+] Saving Customize+ profile {actorDto.CustomizePlusProfile} for actor: {actorEntity.FriendlyName}"
-                        : $"[C+] No Customize+ profile found to save for actor: {actorEntity.FriendlyName}");
+                        ? $"[C+] Saving Customize+ profile {actorDto.CustomizePlusProfile} for actor: {ProblemReport.Who(actorEntity.FriendlyName)}"
+                        : $"[C+] No Customize+ profile found to save for actor: {ProblemReport.Who(actorEntity.FriendlyName)}");
                     scene.Actors.Add(actorDto);
 
                     break;
@@ -354,7 +380,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
                     break;
                 case CameraEntity cameraEntity:
                     if(cameraEntity.IsDefaultCamera)
-                        continue;
+                        return;
 
                     scene.Cameras.Add(new CameraDTO
                     {
@@ -403,9 +429,25 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
         }
     }
 
-    public unsafe void ImportScene(BrioScene scene, bool destroyAll = true, bool useRelativeLightPositions = true, bool useRelativeWorldObjectPositions = true, SceneImportOptions importOptions = SceneImportOptions.All)
+    private int _loadNumber;
+
+    public void ImportScene(BrioScene scene, bool destroyAll = true, bool useRelativeLightPositions = true, bool useRelativeWorldObjectPositions = true, SceneImportOptions importOptions = SceneImportOptions.All)
     {
+        int number = ++_loadNumber;
         IsLoading = true;
+        try
+        {
+            ImportNow(scene, number, destroyAll, useRelativeLightPositions, useRelativeWorldObjectPositions, importOptions);
+        }
+        catch
+        {
+            IsLoading = false; // or auto-saving and clearing would wait for it forever
+            throw;
+        }
+    }
+
+    private unsafe void ImportNow(BrioScene scene, int number, bool destroyAll, bool useRelativeLightPositions, bool useRelativeWorldObjectPositions, SceneImportOptions importOptions)
+    {
         global::Brio.Game.World.WorldStop.LetGo();
 
         // "Only load what's in the scene": replace the whole current scene and
@@ -514,7 +556,9 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
                             _framework.RunOnTick(() =>
                             {
                                 var entity = _entityManager.GetEntity<ActorEntity>(actorId);
-                                if(entity is not null)
+                                if(entity is null)
+                                    ActorFinished(); // gone already: don't wait for them
+                                else
                                 {
                                     entity.IsLoading = true;
                                     entity.LoadingDescription = $"Loading {actorFile.Name}...";
@@ -635,10 +679,17 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
             wrc.WorldRenderingService.IsWaterFrozen = scene.Environment.IsWaterFrozen;
         }
 
-        _framework.RunOnTick(() =>
+        // Done once everyone has arrived too (an MCDF can take a while), or after about a minute.
+        void CheckDone(int waited)
         {
-            IsLoading = false;
-        }, delayTicks: 250);
+            if(number != _loadNumber)
+                return; // another scene is being loaded by now
+            if(Volatile.Read(ref pendingActors) > 0 && waited < 3600)
+                _framework.RunOnTick(() => CheckDone(waited + 30), delayTicks: 30);
+            else
+                IsLoading = false;
+        }
+        _framework.RunOnTick(() => CheckDone(250), delayTicks: 250);
 
         //
 
@@ -675,14 +726,14 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
         if(!actorFile.HasCustomizePlus || actorFile.CustomizePlusProfile is not Guid profileId || profileId == Guid.Empty)
         {
             if(!quiet)
-                Brio.Log.Info($"[C+] No Customize+ profile was saved for actor: {actorFile.Name}");
+                Brio.Log.Info($"[C+] No Customize+ profile was saved for actor: {ProblemReport.Who(actorFile.Name)}");
             return;
         }
 
         if(!_customizePlusService.IsAvailable)
         {
             if(!quiet)
-                Brio.Log.Info($"[C+] Customize+ isn't available; skipping profile for {actorFile.Name}.");
+                Brio.Log.Info($"[C+] Customize+ isn't available; skipping profile for {ProblemReport.Who(actorFile.Name)}.");
             return;
         }
 
@@ -694,7 +745,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
                 if(quiet)
                     return;
 
-                Brio.Log.Warning($"[C+] Saved Customize+ profile {profileId} for {actorFile.Name} wasn't found.");
+                Brio.Log.Warning($"[C+] Saved Customize+ profile {profileId} for {ProblemReport.Who(actorFile.Name)} wasn't found.");
                 Brio.PopToast($"The Customize+ profile saved for {actorFile.Name} couldn't be found (was it deleted or renamed?).", "Brio Scene Import", NotificationType.Warning);
                 return;
             }
@@ -712,13 +763,13 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
             if(!actorEntity.GameObject.IsValid())
                 return;
 
-            Brio.Log.Info($"[C+] Applying Customize+ profile '{profileName}' to actor: {actorEntity.FriendlyName}");
+            Brio.Log.Info($"[C+] Applying Customize+ profile '{profileName}' to actor: {ProblemReport.Who(actorEntity.FriendlyName)}");
             appearance.SelectedDesign = (profileName, profileId);
             appearance.SetProfile(data);
         }
         catch(Exception ex)
         {
-            Brio.Log.Warning(ex, "[C+] Couldn't apply Customize+ profile for actor: " + actorFile.Name);
+            Brio.Log.Warning(ex, "[C+] Couldn't apply Customize+ profile for actor: " + ProblemReport.Who(actorFile.Name));
         }
     }
 
@@ -739,7 +790,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
         // loading screen, so wait until BillyBrio's own actors have finished loading.
         if(_actorSpawnService.AnyGPoseActorStillLoading(out var loadingName))
         {
-            Brio.Log.Info($"[Clear] Skipped: {loadingName} is still loading.");
+            Brio.Log.Info($"[Clear] Skipped: {ProblemReport.Who(loadingName)} is still loading.");
             Brio.PopToast($"{loadingName} is still loading. Give it a moment, then clear again.", "Brio", NotificationType.Warning);
             return;
         }
@@ -877,7 +928,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
                     }
                     catch(Exception ex)
                     {
-                        Brio.Log.Warning(ex, $"Couldn't reload the MCDF for {actorFile.Name}.");
+                        Brio.Log.Warning(ex, $"Couldn't reload the MCDF for {ProblemReport.Who(actorFile.Name)}.");
                     }
                     finally
                     {
@@ -889,7 +940,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
                 }
                 else if(actorFile.WasMCDF)
                 {
-                    Brio.Log.Info($"Actor {actorFile.Name} - m:{actorFile.WasMCDF} - s:{wasSync} was locked at the time of saving. Appearance will not be imported.");
+                    Brio.Log.Info($"Actor {ProblemReport.Who(actorFile.Name)} - m:{actorFile.WasMCDF} - s:{wasSync} was locked at the time of saving. Appearance will not be imported.");
                     Brio.PopToast(string.IsNullOrEmpty(actorFile.McdfPath)
                         ? $"Actor {actorFile.Name} was locked at the time of saving. Appearance will not be imported."
                         : $"{actorFile.Name}'s MCDF file wasn't found ({actorFile.McdfPath}). Appearance will not be imported.", "Brio Scene Import", NotificationType.Warning);
@@ -902,7 +953,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
 
                     if(applyGlamourer)
                     {
-                        Brio.Log.Verbose("Applying glamourer design for actor: " + actorEntity.FriendlyName);
+                        Brio.Log.Verbose("Applying glamourer design for actor: " + ProblemReport.Who(actorEntity.FriendlyName));
                         if(actorFile.GlamourerDesignBase64 is not null)
                         {
                             _glamourerService.SetState(actorEntity.GameObject, actorFile.GlamourerDesignBase64);
@@ -927,7 +978,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
 
                     if(pem && actorFile.PenumbraCollection.HasValue && _penumbraService.IsAvailable)
                     {
-                        Brio.Log.Verbose($"Applying penumbra collection for actor: {actorEntity.FriendlyName} - P:{actorFile.PenumbraCollection.Value}");
+                        Brio.Log.Verbose($"Applying penumbra collection for actor: {ProblemReport.Who(actorEntity.FriendlyName)} - P:{actorFile.PenumbraCollection.Value}");
                         _penumbraService.SetCollectionForObject(actorEntity.GameObject, actorFile.PenumbraCollection.Value);
                     }
 
@@ -941,7 +992,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
                     _ = _framework.RunOnTick(() => ApplySavedCustomizePlusProfile(actorEntity, appearanceCapability, actorFile, quiet: true), delayTicks: 180);
                 }
 
-                Brio.Log.Verbose("Importing pose for actor: " + actorFile.Name);
+                Brio.Log.Verbose("Importing pose for actor: " + ProblemReport.Who(actorFile.Name));
 
                 var mountPose = false;
                 if(actorFile.Child is not null && actorFile.Child.Companion.Kind == CompanionKind.Mount)
@@ -994,11 +1045,11 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
                 }, delayTicks: 20);
                 finishScheduled = true;
 
-                Brio.Log.Debug("Finished applying data to actor: " + actorFile.Name);
+                Brio.Log.Debug("Finished applying data to actor: " + ProblemReport.Who(actorFile.Name));
             }
             catch(Exception ex)
             {
-                Brio.Log.Error(ex, "Failed applying data to actor: " + actorFile.Name);
+                Brio.Log.Error(ex, "Failed applying data to actor: " + ProblemReport.Who(actorFile.Name));
             }
             finally
             {

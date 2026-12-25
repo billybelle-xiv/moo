@@ -53,6 +53,7 @@ public unsafe class TexturePaintService : IDisposable
     private bool _open;
     private IGameObject? _actor;
     private string _actorName = "";
+    private ActorEntity? _entity; // who _actor is in the list: once they're gone, so is their model
     private string? _pickedFile;
     private Vector3 _color = new(0.55f, 0.16f, 0.16f);
     private float _size = 24f;
@@ -86,6 +87,7 @@ public unsafe class TexturePaintService : IDisposable
             return;
         if(entity is ActorEntity actor)
         {
+            _entity = actor;
             _actor = actor.GameObject;
             _actorName = actor.FriendlyName;
             _pickedFile = null;
@@ -102,6 +104,7 @@ public unsafe class TexturePaintService : IDisposable
     {
         if(_entityManager.SelectedEntity is ActorEntity actor)
         {
+            _entity = actor;
             _actor = actor.GameObject;
             _actorName = actor.FriendlyName;
             _pickedFile = null;
@@ -254,6 +257,13 @@ public unsafe class TexturePaintService : IDisposable
         var list = new List<TexEntry>();
         try
         {
+            if(_entity is { IsAttached: false })
+            {
+                _entity = null;
+                _actor = null;
+                _actorName = "";
+                _pickedFile = null;
+            }
             if(_actor is not ICharacter chara || _actor.Address == 0)
                 return list;
             var bcb = chara.GetCharacterBase();
@@ -375,10 +385,12 @@ public unsafe class TexturePaintService : IDisposable
             if(!EnsureDevice() || !CreateOwnTexture(s))
                 throw new Exception("couldn't make the paint texture");
 
-            // Released the read hold; Attach takes its own.
+            // Attach takes its own hold. Only then let go of the one for reading: if the character was
+            // redrawn meanwhile that's the last one, and the texture would be gone before we use it.
             s.Handle = null; s.Kernel = null;
+            bool attached = Attach(s, handle);
             ((ResourceHandle*)handle)->DecRef();
-            if(!Attach(s, handle))
+            if(!attached)
                 s.Error = "The texture changed while it was being read; try again.";
             s.Ready = s.Error is null;
             Brio.Log.Info($"[Paint] Painting on {s.FileName} ({w}x{h}).");
@@ -480,10 +492,25 @@ public unsafe class TexturePaintService : IDisposable
                 s.Loading.ContinueWith(_ => Brio.Framework.RunOnFrameworkThread(() => LetGo(held)));
             }
         }
-        if(s.Srv != null) s.Srv->Release();
-        if(s.Tex != null) s.Tex->Release();
+        // The window may have put it in this frame's drawing already: let go of it a few frames later.
+        nint srv = (nint)s.Srv, tex = (nint)s.Tex;
+        if(srv != 0 || tex != 0)
+        {
+            if(_closing)
+                Release(srv, tex);
+            else
+                _ = Brio.Framework.RunOnTick(() => Release(srv, tex), delayTicks: 3);
+        }
         s.Srv = null; s.Srv1 = null; s.Tex = null;
         _sessions.Remove(s.FileName);
+    }
+
+    private bool _closing;
+
+    private static void Release(nint srv, nint tex)
+    {
+        if(srv != 0) ((ID3D11ShaderResourceView*)srv)->Release();
+        if(tex != 0) ((ID3D11Texture2D*)tex)->Release();
     }
 
     private void EndAll()
@@ -671,12 +698,25 @@ public unsafe class TexturePaintService : IDisposable
         var r = s.StrokeRect;
         if(r.IsEmpty)
             return;
-        s.Undo.Add(new UndoStep(r, Crop(s.StrokeBase, s.W, r)));
-        if(s.Undo.Count > 40)
-            s.Undo.RemoveAt(0);
+        Remember(s, new UndoStep(r, Crop(s.StrokeBase, s.W, r)));
         s.Redo.Clear();
         for(int y = r.Y0; y < r.Y1; y++)
             Array.Clear(s.StrokeMask, (y * s.W) + r.X0, r.W);
+    }
+
+    /// <summary>40 steps back, or less when they're big: a whole 4K texture is 64 MB per step.</summary>
+    private static void Remember(Session s, UndoStep step)
+    {
+        const long most = 384L * 1024 * 1024;
+        s.Undo.Add(step);
+        long size = 0;
+        foreach(var old in s.Undo)
+            size += old.Pixels.Length;
+        while(s.Undo.Count > 1 && (s.Undo.Count > 40 || size > most))
+        {
+            size -= s.Undo[0].Pixels.Length;
+            s.Undo.RemoveAt(0);
+        }
     }
 
     private static byte[] Crop(byte[] src, int w, Rect r)
@@ -695,7 +735,7 @@ public unsafe class TexturePaintService : IDisposable
 
     private static void Step(Session s, List<UndoStep> from, List<UndoStep> to)
     {
-        if(from.Count == 0)
+        if(from.Count == 0 || s.Stroking) // finish the stroke first
             return;
         var step = from[^1];
         from.RemoveAt(from.Count - 1);
@@ -707,7 +747,7 @@ public unsafe class TexturePaintService : IDisposable
     private void ResetPaint(Session s)
     {
         var all = new Rect { X0 = 0, Y0 = 0, X1 = s.W, Y1 = s.H };
-        s.Undo.Add(new UndoStep(all, (byte[])s.Painted.Clone()));
+        Remember(s, new UndoStep(all, (byte[])s.Painted.Clone()));
         s.Redo.Clear();
         Buffer.BlockCopy(s.Original, 0, s.Painted, 0, s.Original.Length);
         s.Dirty.Add(all);
@@ -716,7 +756,7 @@ public unsafe class TexturePaintService : IDisposable
     private static void EmptyLayer(Session s)
     {
         var all = new Rect { X0 = 0, Y0 = 0, X1 = s.W, Y1 = s.H };
-        s.Undo.Add(new UndoStep(all, (byte[])s.Painted.Clone()));
+        Remember(s, new UndoStep(all, (byte[])s.Painted.Clone()));
         s.Redo.Clear();
         for(int i = 0; i < s.Painted.Length; i += 4)
         {
@@ -988,7 +1028,8 @@ public unsafe class TexturePaintService : IDisposable
         }
 
         DrawToolbar(s);
-        DrawCanvas(s);
+        if(s.Srv != null) // (not when Stop was just pressed)
+            DrawCanvas(s);
     }
 
     private void DrawToolbar(Session s)
@@ -1145,6 +1186,7 @@ public unsafe class TexturePaintService : IDisposable
     public void Dispose()
     {
         _pluginInterface.UiBuilder.Draw -= OnDraw;
+        _closing = true;
         try { EndAll(); } catch { }
         if(_context != null) _context->Release();
         if(_device != null) _device->Release();

@@ -26,7 +26,7 @@ public static class GuideActions
         ["shot"] = new("Show me", "The camera button on the main window will glow.", () => Glow("shot")),
         ["folder"] = new("Open my screenshots", "Opens the folder they're saved in.", () => FlatBackgroundRenderer.OpenFolder(FlatBackgroundRenderer.TransparentPngFolder), false),
         ["drop"] = new("Show me", "Selects BillyDrop, so its settings show up on the main window.", () => Pick(BillydropEntity.FixedId, "drop")),
-        ["particles"] = new("Show me", "Selects Particles, so the looks and sliders show up on the main window.", () => Pick(ParticlesEntity.FixedId, "particles")),
+        ["particles"] = new("Show me", "Selects PixieDot, so the looks and sliders show up on the main window.", () => Pick(ParticlesEntity.FixedId, "particles")),
         ["clips"] = new("Open Clips", "Opens the window for videos, GIFs and camera moves.", () => { Glow("clips"); UIManager.Instance.ShowClipWindow(); }),
         ["frame"] = new("Show me", "The crop button on the main window will glow.", () => Glow("frame")),
         ["spawn"] = new("Show me", "The plus button on the main window will glow.", () => Glow("spawn")),

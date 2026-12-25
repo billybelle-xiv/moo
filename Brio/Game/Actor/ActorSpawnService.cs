@@ -234,7 +234,7 @@ public class ActorSpawnService : MediatorSubscriberBase
     {
         if(AnyGPoseActorStillLoading(out var loadingName))
         {
-            Brio.Log.Info($"[Clear] Skipped destroying all: {loadingName} is still loading.");
+            Brio.Log.Info($"[Clear] Skipped destroying all: {ProblemReport.Who(loadingName)} is still loading.");
             Brio.PopToast($"{loadingName} is still loading. Give it a moment, then try again.", "Brio", Dalamud.Interface.ImGuiNotification.NotificationType.Warning);
             return;
         }
@@ -366,7 +366,8 @@ public class ActorSpawnService : MediatorSubscriberBase
         foreach(var idx in indexes)
         {
             var obj = com->GetObjectByIndex(idx);
-            if(obj is not null)
+            if(obj is null)
+                continue; // nobody there (a yoinked person who hasn't arrived yet)
             {
                 try
                 {
@@ -460,7 +461,7 @@ public class ActorSpawnService : MediatorSubscriberBase
             }
             ushort newId = (ushort)idCheck;
 
-            _createdIndexes.Add(newId, flags);
+            _createdIndexes[newId] = flags; // (the game can hand out a number again)
 
             var newObject = com->GetObjectByIndex(newId);
             if(newObject == null) return false;
@@ -483,6 +484,12 @@ public class ActorSpawnService : MediatorSubscriberBase
 
         return true;
     }
+
+    /// <summary>BillyBrio: an actor the game is making for us (Yoink), so it counts as BillyBrio's.</summary>
+    internal void RememberIndex(int objectIndex) => _createdIndexes[(ushort)(objectIndex - 200)] = SpawnFlags.CopyPosition;
+
+    /// <summary>...and it didn't show up there after all.</summary>
+    internal void ForgetIndex(int objectIndex) => _createdIndexes.Remove((ushort)(objectIndex - 200));
 
     public unsafe SpawnFlags GetSpawnFlagsByIndex(ushort objectIndex)
     {

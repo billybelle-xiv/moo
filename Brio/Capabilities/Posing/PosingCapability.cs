@@ -219,7 +219,8 @@ public class PosingCapability : ActorCharacterCapability, IHistoryCompatible
 
             if(transformComponents.HasValue)
             {
-                options.TransformComponents = transformComponents.Value;
+                // (a copy: these options are shared, and the next import would get this choice too)
+                options = new PoseImporterOptions(options.BoneFilter, transformComponents.Value, options.ApplyModelTransform);
             }
 
             if(applyModelTransformOverride.HasValue)
@@ -299,12 +300,7 @@ public class PosingCapability : ActorCharacterCapability, IHistoryCompatible
 
     public void Snapshot(bool reset = true, bool reconcile = true, bool asExpression = false)
     {
-        if(_configurationService.Configuration.Posing.UndoStackSize <= 0)
-        {
-            _historyService.Snapshot(Entity.Id, this, new PoseStack(SkeletonPosing.PoseInfo.Clone(), ModelPosing.Transform));
-            return;
-        }
-
+        // (Before the undo check: with undo off, an expression still needs its second half.)
         if(asExpression == true)
         {
             ImportPose_Internal(tempPose!, new PoseImporterOptions(new BoneFilter(_posingService), TransformComponents.All, false),
@@ -314,6 +310,9 @@ public class PosingCapability : ActorCharacterCapability, IHistoryCompatible
         }
 
         _historyService.Snapshot(Entity.Id, this, new PoseStack(SkeletonPosing.PoseInfo.Clone(), ModelPosing.Transform));
+
+        if(_configurationService.Configuration.Posing.UndoStackSize <= 0)
+            return;
 
         if(SkeletonPosing.PoseInfo.HasIKStacks is false)
             ReconcileHead();
@@ -723,6 +722,8 @@ public class PosingCapability : ActorCharacterCapability, IHistoryCompatible
                     _framework.RunOnTick(() =>
                     {
                         ReconcileChildren(bone, true);
+                        // So Ctrl+Z can bring the bone back.
+                        _framework.RunOnTick(() => Snapshot(reset: false, reconcile: false), delayTicks: 2);
                     }, delayTicks: 2);
                 }
                 else

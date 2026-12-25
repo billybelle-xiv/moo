@@ -1591,7 +1591,7 @@ float4 PSMain(VSOut i) : SV_Target
             if(ImGui.IsItemHovered())
                 ImGui.SetTooltip("The first click (or hotkey press) only asks; click again within 3 seconds to take it.\nStops accidental shots. A screenshot in progress can always be cancelled (button or Esc).");
             bool layers = modeCfg.Configuration.Interface.ParticleLayers;
-            if(ImBrio.Checkbox("Particles as separate layers###billydrop_layers", ref layers))
+            if(ImBrio.Checkbox("PixieDot as separate layers###billydrop_layers", ref layers))
             {
                 modeCfg.Configuration.Interface.ParticleLayers = layers;
                 modeCfg.ApplyChange();
@@ -3369,6 +3369,7 @@ float4 PSMain(VSOut i) : SV_Target
             D3D11_MAPPED_SUBRESOURCE m;
             if(_context->Map((ID3D11Resource*)_capStaging, 0, D3D11_MAP.D3D11_MAP_READ, 0, &m).FAILED)
             {
+                ReleaseCaptureTextures();
                 FinishCapture("Couldn't read the screenshot back.", false);
                 return;
             }
@@ -3470,7 +3471,7 @@ float4 PSMain(VSOut i) : SV_Target
                         saved++;
                     }
                     if(saved > 0)
-                        s_partialNote = (s_partialNote is null ? "" : s_partialNote + "; ") + $"plus {saved} particle layer{(saved == 1 ? "" : "s")} next to it";
+                        s_partialNote = (s_partialNote is null ? "" : s_partialNote + "; ") + $"plus {saved} PixieDot layer{(saved == 1 ? "" : "s")} next to it";
                     s_lastSavedPath = path;
                     Brio.Log.Info($"[FlatBG] Transparent screenshot saved: {path}");
                     var note = s_partialNote is not null ? $"\n({s_partialNote}.)" : string.Empty;
@@ -3588,9 +3589,10 @@ float4 PSMain(VSOut i) : SV_Target
             CPUAccessFlags = (uint)D3D11_CPU_ACCESS_FLAG.D3D11_CPU_ACCESS_READ,
         };
         ID3D11Texture2D* s0; ID3D11Texture2D* s1;
-        if(_device->CreateTexture2D(&sd, null, &s0).FAILED) return false;
+        // (All or nothing: with only half of it there, the next try would copy into nothing and crash.)
+        if(_device->CreateTexture2D(&sd, null, &s0).FAILED) { ReleaseFingerprint(); return false; }
         _fpStaging0 = s0;
-        if(_device->CreateTexture2D(&sd, null, &s1).FAILED) return false;
+        if(_device->CreateTexture2D(&sd, null, &s1).FAILED) { ReleaseFingerprint(); return false; }
         _fpStaging1 = s1;
         _fpFrame = 0; _fpLast = null; _fpStable = 0; _fpWaited = 0;
         return true;
@@ -4459,6 +4461,14 @@ float4 PSMain(VSOut i) : SV_Target
                 CustomResolutionLink.Restore();
                 global::Brio.Game.GPose.GameWindowHider.CaptureHideAll = false;
                 UnfreezeAfterCapture();
+                global::Brio.Game.Core.PosingQualityService.Instance?.FullQualityForScreenshot(false);
+                if(FlatBackgroundService.Instance is { } flat)
+                {
+                    if(s_restoreEnabled.HasValue) flat.Settings.Enabled = s_restoreEnabled.Value;
+                    if(s_restoreExact.HasValue) flat.Settings.ExactColor = s_restoreExact.Value;
+                }
+                s_restoreEnabled = null;
+                s_restoreExact = null;
                 s_finished = true;
             }
             catch(Exception ex)

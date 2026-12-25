@@ -30,7 +30,8 @@ public unsafe partial class VirtualCamera
     public unsafe bool IsOverridden => DisableCollision || DelimitCamera || PositionOffset != Vector3.Zero
             | PivotRotation != 0 | FoV != 0 | Pan != Vector2.Zero | BrioCamera->Camera.Distance != 2.5f;
 
-    public bool HasDelimitOverride => delimitCameraHasOverride;
+    // (settable, so scenes and presets bring it back)
+    public bool HasDelimitOverride { get => delimitCameraHasOverride; set => delimitCameraHasOverride = value; }
 
     [IgnoreMember] public bool IsActiveCamera { get; set; } = false;
     public bool IsFreeCamera { get; set; } = false;
@@ -112,9 +113,12 @@ public unsafe partial class VirtualCamera
     [IgnoreMember]
     public bool DelimitCamera
     {
-        get => _originalZoomLimits.HasValue;
+        get => delimitCameraHasOverride;
         set
         {
+            delimitCameraHasOverride = value;
+
+            // The limits are the game's, shared by every camera: only touched while looking through this one.
             if(IsActiveCamera == false)
                 return;
 
@@ -122,8 +126,6 @@ public unsafe partial class VirtualCamera
                 DelimitCameraStart();
             else
                 DelimitCameraStop();
-
-            delimitCameraHasOverride = value;
         }
     }
 
@@ -147,6 +149,9 @@ public unsafe partial class VirtualCamera
     }
     private void DelimitCameraStart()
     {
+        if(_originalZoomLimits.HasValue)
+            return; // twice would remember the lifted limits as the game's own
+
         _originalZoomLimits = new Vector2(BrioCamera->Camera.MinDistance, BrioCamera->Camera.MaxDistance);
 
         BrioCamera->Camera.MinDistance = 0f;
@@ -161,6 +166,8 @@ public unsafe partial class VirtualCamera
         LoadCameraState();
 
         IsActiveCamera = true;
+        if(delimitCameraHasOverride)
+            DelimitCameraStart();
     }
     public void DeactivateCamera()
     {
@@ -169,6 +176,7 @@ public unsafe partial class VirtualCamera
         IsActiveCamera = false;
 
         SaveCameraState();
+        DelimitCameraStop(); // the next camera gets the normal limits back
     }
 
     public unsafe void ResetCamera()
@@ -206,8 +214,6 @@ public unsafe partial class VirtualCamera
 
         BrioCamera->Angle = Angle;
         BrioCamera->Pan = Pan;
-
-        DelimitCamera = delimitCameraHasOverride;
     }
 
     public void SetCameraID(int id)

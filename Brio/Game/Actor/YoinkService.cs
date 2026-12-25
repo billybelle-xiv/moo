@@ -1,0 +1,621 @@
+using Brio.Capabilities.Actor;
+using Brio.Capabilities.Posing;
+using Brio.Config;
+using Brio.Entities;
+using Brio.Entities.Actor;
+using Brio.Entities.Core;
+using Brio.Game.Core;
+using Brio.Game.GPose;
+using Brio.Services;
+using Dalamud.Game.ClientState.Objects.SubKinds;
+using Dalamud.Game.ClientState.Objects.Types;
+using Dalamud.Plugin.Services;
+using FFXIVClientStructs.FFXIV.Client.Game.Event;
+using FFXIVClientStructs.FFXIV.Client.Game.Object;
+using FFXIVClientStructs.FFXIV.Client.Graphics.Scene;
+using FFXIVClientStructs.FFXIV.Client.System.Memory;
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Numerics;
+using System.Runtime.InteropServices;
+using CharacterModes = FFXIVClientStructs.FFXIV.Client.Game.Character.CharacterModes;
+using HkaControl = FFXIVClientStructs.Havok.Animation.Playback.Control.Default.hkaDefaultAnimationControl;
+using NativeCharacter = FFXIVClientStructs.FFXIV.Client.Game.Character.Character;
+using NativeGameObject = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
+using ObjectType = FFXIVClientStructs.FFXIV.Client.Graphics.Scene.ObjectType;
+using ObjectKind = Dalamud.Game.ClientState.Objects.Enums.ObjectKind;
+
+namespace Brio.Game.Actor;
+
+/// <summary>
+/// BillyBrio: "Yoink". Takes someone out of the scene exactly as they are when you click: same
+/// spot, same way they're facing, same moment of whatever they're doing.
+/// (Nearby Player is the other way: a fresh copy, standing in front of the camera.)
+///
+/// The game makes the GPose version itself, with the same event it uses for you and your party.
+/// How to ask it for one was worked out by Ktisis (GPL-3.0, Ktisis/Scene/Modules/Actors/ActorSpawner.cs).
+/// What's BillyBrio's own: remembering the moment of the click, holding it, and hiding the original.
+/// </summary>
+public unsafe class YoinkService : IDisposable
+{
+    public static YoinkService? Instance { get; private set; }
+
+    /// <summary>The most people one "everyone nearby" takes.</summary>
+    public const int MostAtOnce = 30;
+
+    private readonly IObjectTable _objectTable;
+    private readonly IFramework _framework;
+    private readonly GPoseService _gPoseService;
+    private readonly EntityManager _entityManager;
+    private readonly ActorSpawnService _spawnService;
+    private readonly ObjectMonitorService _monitorService;
+    private readonly OverworldHideService _hideService;
+    private readonly ConfigurationService _config;
+
+    // ---------- The game's own "add this character to GPose" event ----------
+
+    [StructLayout(LayoutKind.Explicit, Size = 0x130)]
+    private struct GPoseActorEvent
+    {
+        [FieldOffset(0x00)] public nint* VirtualTable;
+        [FieldOffset(0x20)] public ulong EntityId;
+        [FieldOffset(0xD0)] public NativeCharacter* Character;
+    }
+
+    private const int TableSize = 9;
+    private const int FinalizeSlot = 2;
+
+    private readonly delegate* unmanaged<GPoseActorEvent*, NativeCharacter*, FFXIVClientStructs.FFXIV.Common.Math.Vector3*, uint, int, int, uint, byte, nint> _makeEvent;
+    private readonly nint* _gameTable;
+    private nint* _ourTable;
+
+    [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+    private delegate void FinalizeDelegate(GPoseActorEvent* self, nint a2, nint a3);
+    private static FinalizeDelegate? s_finalizeOriginal;
+    private static readonly FinalizeDelegate s_finalizeOurs = OnFinalize;
+
+    private static void OnFinalize(GPoseActorEvent* self, nint a2, nint a3)
+    {
+        // Without this the game mixes the new actor up with the real person.
+        if(self->Character != null)
+            self->EntityId = 0xE0000000;
+        s_finalizeOriginal!(self, a2, a3);
+    }
+
+    /// <summary>False when a game update moved things around: only yoinking is off then.</summary>
+    public bool Available => _ourTable != null;
+
+    public YoinkService(ISigScanner scanner, IObjectTable objectTable, IFramework framework, GPoseService gPoseService, EntityManager entityManager,
+        ActorSpawnService spawnService, ObjectMonitorService monitorService, OverworldHideService hideService, ConfigurationService config)
+    {
+        _objectTable = objectTable;
+        _framework = framework;
+        _gPoseService = gPoseService;
+        _entityManager = entityManager;
+        _spawnService = spawnService;
+        _monitorService = monitorService;
+        _hideService = hideService;
+        _config = config;
+
+        try
+        {
+            _gameTable = (nint*)scanner.GetStaticAddressFromSig("48 8D 05 ?? ?? ?? ?? ?? ?? ?? 33 C0 0F 11 42 ?? 0F 11 42 ?? 0F 11 42 ?? 0F 11 42 ?? 0F 11 82 ?? ?? ?? ?? 4C 89 82");
+            _makeEvent = (delegate* unmanaged<GPoseActorEvent*, NativeCharacter*, FFXIVClientStructs.FFXIV.Common.Math.Vector3*, uint, int, int, uint, byte, nint>)
+                scanner.ScanText("80 61 0C FC 48 8D 05 ?? ?? ?? ?? 4C 8B C9");
+
+            var table = (nint*)Marshal.AllocHGlobal(sizeof(nint) * TableSize);
+            for(int i = 0; i < TableSize; i++)
+                table[i] = _gameTable[i];
+            s_finalizeOriginal = Marshal.GetDelegateForFunctionPointer<FinalizeDelegate>(_gameTable[FinalizeSlot]);
+            table[FinalizeSlot] = Marshal.GetFunctionPointerForDelegate(s_finalizeOurs);
+            _ourTable = table;
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Warning(ex, "[Yoink] The game changed, so yoinking is off until BillyBrio is updated. Everything else works.");
+        }
+
+        _framework.Update += OnUpdate;
+        _gPoseService.OnGPoseStateChange += OnGPoseStateChange;
+        _monitorService.CharacterDestroyed += OnCharacterDestroyed;
+        Instance = this;
+    }
+
+    // ---------- Asking for people ----------
+
+    private enum Step { Show, Ask, Arrive, Draw, Settle }
+
+    private sealed class Job
+    {
+        public required int SourceIndex;
+        public required ulong SourceId;
+        public required string Name;      // only ever shown on screen
+        public required bool KeepMcdf;
+        public Moment? Moment;
+        public Step Step = Step.Show;
+        public readonly Stopwatch Clock = Stopwatch.StartNew();
+        public int ExpectedIndex = -1;
+        public nint[] Before = [];        // who was in each GPose slot when we asked
+        public int CopyIndex = -1;
+        public nint CopyAddress;
+        public int Frames;
+        public bool Started;
+
+        public void Go(Step next) { Step = next; Clock.Restart(); Frames = 0; }
+    }
+
+    // One after another: each one needs its own free slot.
+    private readonly List<Job> _jobs = [];
+    private int _arrived, _missed;
+
+    public bool Busy => _jobs.Count > 0;
+
+    /// <summary>Someone who can be yoinked: a player or NPC standing around in the world (not you).</summary>
+    public bool CanYoink(IGameObject? obj)
+    {
+        if(obj is not ICharacter || obj.Address == 0 || obj.ObjectIndex > ActorTableHelpers.OverworldEnd)
+            return false;
+        if(obj.ObjectKind is not (ObjectKind.Pc or ObjectKind.BattleNpc or ObjectKind.EventNpc))
+            return false;
+        if(_objectTable.LocalPlayer is { } me && (me.Address == obj.Address || me.GameObjectId == obj.GameObjectId))
+            return false;
+        return ((NativeGameObject*)obj.Address)->IsCharacter();
+    }
+
+    /// <summary>Already in the scene (or on their way)?</summary>
+    public bool IsYoinked(IGameObject obj)
+    {
+        foreach(var copy in _copies)
+            if(copy.SourceId == obj.GameObjectId)
+                return true;
+        foreach(var job in _jobs)
+            if(job.SourceId == obj.GameObjectId)
+                return true;
+        return false;
+    }
+
+    /// <summary>Is this the GPose self of someone who was yoinked?</summary>
+    public bool IsCopy(IGameObject obj)
+    {
+        foreach(var copy in _copies)
+            if(copy.Address == obj.Address && obj.Address != 0)
+                return true;
+        foreach(var job in _jobs)
+            if(job.CopyAddress != 0 && job.CopyAddress == obj.Address)
+                return true;
+        return false;
+    }
+
+    public void Yoink(IGameObject person) => Yoink([person]);
+
+    public void Yoink(IReadOnlyList<IGameObject> people)
+    {
+        if(!Available || !_gPoseService.IsGPosing)
+            return;
+        if(!Busy)
+            _arrived = _missed = 0;
+
+        foreach(var person in people)
+        {
+            if(!CanYoink(person) || IsYoinked(person))
+                continue;
+            _jobs.Add(new Job
+            {
+                SourceIndex = person.ObjectIndex,
+                SourceId = person.GameObjectId,
+                Name = person.Name.TextValue.Length > 0 ? person.Name.TextValue : "Someone",
+                KeepMcdf = people.Count == 1 && person is IPlayerCharacter,
+                // Right now, for everyone, even the ones who have to wait their turn.
+                Moment = Moment.Read((NativeCharacter*)person.Address),
+            });
+            // Hidden people get shown while we take them.
+            if(_hideService.IsHiddenIndex(person.ObjectIndex))
+                _hideService.Exempt(person, 30);
+        }
+    }
+
+    private void OnUpdate(IFramework framework)
+    {
+        ForgetGoneCopies();
+        if(_jobs.Count == 0)
+            return;
+        var job = _jobs[0];
+        try
+        {
+            if(!_gPoseService.IsGPosing)
+            {
+                _jobs.Clear();
+                return;
+            }
+            Advance(job);
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Warning(ex, $"[Yoink] Couldn't yoink {ProblemReport.Who(job.Name)}.");
+            if(job.CopyIndex < 0)
+                ForgetExpected(job);
+            Finish(job, false, $"Couldn't yoink {job.Name}. Try again.");
+        }
+    }
+
+    private void Advance(Job job)
+    {
+        switch(job.Step)
+        {
+            case Step.Show:
+            {
+                if(FindSource(job) is not { } source)
+                {
+                    Finish(job, false, $"{job.Name} left before they could be yoinked.");
+                    return;
+                }
+                var native = (NativeGameObject*)source.Address;
+                bool shown = native->DrawObject != null && native->DrawObject->IsVisible;
+                if(!shown && job.Clock.Elapsed.TotalSeconds < 3)
+                    return;
+                job.Moment ??= Moment.Read((NativeCharacter*)source.Address);
+                job.Go(Step.Ask);
+                Ask(job, source);
+                return;
+            }
+
+            case Step.Arrive:
+            {
+                if(FindArrival(job) is { } copy)
+                {
+                    job.CopyIndex = copy.ObjectIndex;
+                    job.CopyAddress = copy.Address;
+                    if(job.CopyIndex != job.ExpectedIndex)
+                    {
+                        ForgetExpected(job);
+                        _spawnService.RememberIndex(job.CopyIndex);
+                    }
+                    ((NativeGameObject*)copy.Address)->TargetableStatus |= ObjectTargetableFlags.IsTargetable;
+                    job.Go(Step.Draw);
+                }
+                else if(job.Clock.Elapsed.TotalSeconds > 10)
+                {
+                    ForgetExpected(job);
+                    Finish(job, false, global::Brio.Game.World.WorldStop.IsOn
+                        ? $"{job.Name} can't come over while time is stopped. Let it go on for a second, then try again."
+                        : $"{job.Name} didn't come over. Try again.");
+                }
+                return;
+            }
+
+            case Step.Draw:
+            {
+                if(FindCopy(job) is not { } copy)
+                {
+                    Finish(job, false, null); // deleted already
+                    return;
+                }
+                var draw = ((NativeGameObject*)copy.Address)->DrawObject;
+                bool ready = draw != null && draw->IsVisible && Capability<ActionTimelineCapability>(copy) is not null;
+                if(ready)
+                    job.Go(Step.Settle);
+                else if(job.Clock.Elapsed.TotalSeconds > 20)
+                {
+                    Arrived(job, copy); // they're there, just slow to load: leave them be
+                }
+                return;
+            }
+
+            case Step.Settle:
+            {
+                if(FindCopy(job) is not { } copy)
+                {
+                    Finish(job, false, null);
+                    return;
+                }
+                // Let their animation start and blend in before it's held.
+                if(++job.Frames < 8 || job.Clock.Elapsed.TotalSeconds < 0.5)
+                    return;
+                // Walking or a one-time emote doesn't come along by itself. (Checked only now: right after they
+                // show up nothing plays yet.) Never for people who are sitting, dancing or riding: that comes with
+                // them, and starting it by hand would take them out of their seat.
+                if(!job.Started && job.Moment is { BaseAnimation: > 0 } moment
+                    && ((NativeCharacter*)copy.Address)->Mode is CharacterModes.None or CharacterModes.Normal
+                    && ((NativeCharacter*)copy.Address)->Timeline.TimelineSequencer.TimelineIds[0] != moment.BaseAnimation
+                    && Capability<ActionTimelineCapability>(copy) is { } timeline)
+                {
+                    timeline.ApplyBaseOverride(moment.BaseAnimation, true);
+                    job.Started = true;
+                    job.Go(Step.Settle);
+                    return;
+                }
+                Settle(job, copy);
+                Arrived(job, copy);
+                return;
+            }
+        }
+    }
+
+    private void Ask(Job job, ICharacter source)
+    {
+        var manager = ClientObjectManager.Instance();
+        int free = manager == null ? -1 : (int)manager->CalculateNextAvailableIndex(false);
+        if(free < 0)
+        {
+            int waiting = _jobs.Count;
+            _missed += waiting - 1;
+            _jobs.RemoveRange(1, waiting - 1);
+            Finish(job, false, "GPose is full. Remove someone first.");
+            return;
+        }
+
+        job.ExpectedIndex = free + 200; // that list starts at 200 in the object table
+        job.Before = new nint[ActorTableHelpers.GPoseEnd + 1];
+        for(int i = ActorTableHelpers.GPoseStart; i <= ActorTableHelpers.GPoseEnd; i++)
+            job.Before[i] = _objectTable.GetObjectAddress(i);
+
+        var framework = EventFramework.Instance();
+        if(framework == null)
+            throw new InvalidOperationException("The game's event framework isn't there.");
+
+        _spawnService.RememberIndex(job.ExpectedIndex);
+
+        var native = (NativeCharacter*)source.Address;
+        // The game frees this when it's done with it.
+        var ev = (GPoseActorEvent*)IMemorySpace.GetDefaultSpace()->Malloc((ulong)sizeof(GPoseActorEvent), 8);
+        if(ev == null)
+            throw new InsufficientMemoryException();
+        NativeMemory.Clear(ev, (nuint)sizeof(GPoseActorEvent));
+        // Copy everything about them except their job and last one-time animation.
+        _makeEvent(ev, native, &native->GameObject.Position, 0x40, 30, 0, uint.MaxValue & ~0x4u & ~0x8000u, 1);
+        ev->VirtualTable = _ourTable;
+        framework->EventSceneModule.TaskManager.AddGroupPoseTask((EventSceneTaskInterface*)ev);
+
+        Brio.Log.Info($"[Yoink] Asked the game for {ProblemReport.Who(job.Name)}, expecting them at {job.ExpectedIndex}.");
+        job.Go(Step.Arrive);
+    }
+
+    // They didn't show up there. If somebody else did, that one's still BillyBrio's.
+    private void ForgetExpected(Job job)
+    {
+        if(job.ExpectedIndex >= 0 && _objectTable.GetObjectAddress(job.ExpectedIndex) == 0)
+            _spawnService.ForgetIndex(job.ExpectedIndex);
+    }
+
+    private ICharacter? FindSource(Job job)
+        => _objectTable[job.SourceIndex] is ICharacter c && c.GameObjectId == job.SourceId && c.Address != 0 ? c : null;
+
+    private ICharacter? FindCopy(Job job)
+        => _objectTable.GetObjectAddress(job.CopyIndex) == job.CopyAddress && _objectTable[job.CopyIndex] is ICharacter c ? c : null;
+
+    private ICharacter? FindArrival(Job job)
+    {
+        // (An actor you spawned meanwhile can take that spot: those are called "Brio One" and so on.)
+        if(IsNew(job.ExpectedIndex) is { } expected && (expected.Name.TextValue == job.Name || !expected.Name.TextValue.StartsWith("Brio ", StringComparison.Ordinal)))
+            return expected;
+        // Not where we thought? Someone new in GPose with their name.
+        for(int i = ActorTableHelpers.GPoseStart; i <= ActorTableHelpers.GPoseEnd; i++)
+            if(IsNew(i) is { } other && other.ObjectKind is ObjectKind.Pc or ObjectKind.BattleNpc or ObjectKind.EventNpc && other.Name.TextValue == job.Name)
+                return other;
+        return null;
+
+        ICharacter? IsNew(int index)
+        {
+            if(index < ActorTableHelpers.GPoseStart || index > ActorTableHelpers.GPoseEnd)
+                return null;
+            var address = _objectTable.GetObjectAddress(index);
+            return address != 0 && address != job.Before[index] ? _objectTable[index] as ICharacter : null;
+        }
+    }
+
+    private T? Capability<T>(IGameObject actor) where T : Capabilities.Core.Capability
+        => _entityManager.TryGetEntity(new EntityId(actor), out var entity) && entity is ActorEntity && entity.TryGetCapability<T>(out var capability) ? capability : null;
+
+    /// <summary>Puts them exactly where they were, at the exact moment, and holds it.</summary>
+    private void Settle(Job job, ICharacter copy)
+    {
+        if(job.Moment is not { } moment)
+            return;
+        var native = (NativeCharacter*)copy.Address;
+
+        // They may have walked on (or be floating, or on heels) since you clicked.
+        if(moment.Place is { } place && native->GameObject.DrawObject != null && Capability<ModelPosingCapability>(copy) is { } model)
+        {
+            var now = model.Transform;
+            bool moved = Vector3.Distance(now.Position, place.Position) > 0.01f
+                || MathF.Abs(Quaternion.Dot(Quaternion.Normalize(now.Rotation), Quaternion.Normalize(place.Rotation))) < 0.9999f;
+            if(moved)
+            {
+                now.Position = place.Position;
+                now.Rotation = place.Rotation;
+                model.Transform = now;
+            }
+        }
+
+        int matched = moment.Apply(native);
+        if(_config.Configuration.Interface.YoinkFreezes && Capability<ActionTimelineCapability>(copy) is { } timeline)
+            timeline.SetOverallSpeedOverride(0f);
+        Brio.Log.Info($"[Yoink] {ProblemReport.Who(job.Name)} is here ({matched} of {moment.Parts.Count} animation parts at the same moment).");
+    }
+
+    private void Arrived(Job job, ICharacter copy)
+    {
+        _copies.Add(new Copy(job.SourceId, job.CopyIndex, job.CopyAddress));
+        _hideService.EndExempt(job.SourceId);
+        if(job.KeepMcdf && FindSource(job) is IPlayerCharacter source
+            && global::Brio.UI.Controls.Editors.NearbyPlayerPicker.KeepMcdfOf(source, copy) is { } saving)
+        {
+            var id = job.SourceId;
+            _reading[id] = 1;
+            saving.ContinueWith(_ => _reading.TryRemove(id, out byte _));
+        }
+        Finish(job, true, null);
+    }
+
+    private void Finish(Job job, bool arrived, string? problem)
+    {
+        _jobs.Remove(job);
+        if(arrived)
+            _arrived++;
+        else
+            _missed++;
+        if(problem is not null)
+            Brio.PopToast(problem, "BillyBrio", Dalamud.Interface.ImGuiNotification.NotificationType.Warning);
+        if(_jobs.Count == 0 && _arrived + _missed > 1)
+            Brio.NotifyInfo(_missed == 0 ? $"Yoinked {_arrived} people." : $"Yoinked {_arrived} people. {_missed} didn't make it.");
+    }
+
+    // ---------- The moment ----------
+
+    /// <summary>Where someone was and how far into each animation, when you clicked.</summary>
+    private sealed class Moment
+    {
+        public readonly record struct Part(int Skeleton, int Control, float Duration, float Time);
+
+        public readonly List<Part> Parts = [];
+        public ushort BaseAnimation;
+        public (Vector3 Position, Quaternion Rotation)? Place;
+
+        /// <summary>Null when they aren't drawn right now (hidden): then there's nothing to read yet.</summary>
+        public static Moment? Read(NativeCharacter* person)
+        {
+            var draw = person->GameObject.DrawObject;
+            if(draw == null || draw->Object.GetObjectType() != ObjectType.CharacterBase)
+                return null;
+            var moment = new Moment
+            {
+                BaseAnimation = person->Timeline.TimelineSequencer.TimelineIds[0],
+                Place = ((Vector3)draw->Object.Position, (Quaternion)draw->Object.Rotation),
+            };
+            Walk((CharacterBase*)draw, (skeleton, index, control, duration) =>
+                moment.Parts.Add(new Part(skeleton, index, duration, ((HkaControl*)control)->hkaAnimationControl.LocalTime)));
+            return moment;
+        }
+
+        /// <summary>Moves the same animations on the copy to the same time.</summary>
+        public int Apply(NativeCharacter* copy)
+        {
+            var draw = copy->GameObject.DrawObject;
+            if(draw == null || draw->Object.GetObjectType() != ObjectType.CharacterBase)
+                return 0;
+            int matched = 0;
+            Walk((CharacterBase*)draw, (skeleton, index, control, duration) =>
+            {
+                Part? best = null;
+                foreach(var part in Parts)
+                {
+                    if(part.Skeleton != skeleton || MathF.Abs(part.Duration - duration) > 0.001f)
+                        continue;
+                    if(best is null || part.Control == index)
+                        best = part;
+                }
+                if(best is not { } found || !float.IsFinite(found.Time))
+                    return;
+                // Never the very last instant: the game treats that as finished.
+                ((HkaControl*)control)->hkaAnimationControl.LocalTime = Math.Clamp(found.Time, 0f, MathF.Max(0f, duration - 1f / 30f));
+                matched++;
+            });
+            return matched;
+        }
+
+        private delegate void Visit(int skeleton, int index, nint control, float duration);
+
+        private static void Walk(CharacterBase* model, Visit visit)
+        {
+            var skeleton = model->Skeleton;
+            if(skeleton == null || skeleton->PartialSkeletons == null)
+                return;
+            for(int p = 0; p < skeleton->PartialSkeletonCount; p++)
+            {
+                var animated = skeleton->PartialSkeletons[p].GetHavokAnimatedSkeleton(0);
+                if(animated == null)
+                    continue;
+                for(int c = 0; c < animated->AnimationControls.Length; c++)
+                {
+                    var control = animated->AnimationControls[c].Value;
+                    if(control == null)
+                        continue;
+                    var binding = control->hkaAnimationControl.Binding.ptr;
+                    if(binding == null || binding->Animation.ptr == null || binding->Animation.ptr->Duration <= 0f)
+                        continue;
+                    visit(p, c, (nint)control, binding->Animation.ptr->Duration);
+                }
+            }
+        }
+    }
+
+    // ---------- Who's been yoinked (the original is hidden while their yoinked self is here) ----------
+
+    private readonly record struct Copy(ulong SourceId, int Index, nint Address);
+    private readonly List<Copy> _copies = [];
+
+    /// <summary>Should the real person be hidden, because their yoinked self is standing there?</summary>
+    public bool HidesOriginal(ulong id)
+    {
+        if(_copies.Count == 0 || !_config.Configuration.Interface.YoinkHidesOriginal)
+            return false;
+        foreach(var copy in _copies)
+            if(copy.SourceId == id)
+                return true;
+        return false;
+    }
+
+    /// <summary>Same for what belongs to them: mount, minion, wings or parasol. Those come along too.</summary>
+    public bool HidesOriginal(IGameObject obj)
+        => HidesAnyone && (HidesOriginal(obj.GameObjectId) || ((byte)obj.ObjectKind is 8 or 9 or 15 or 17 && HidesOriginal((ulong)obj.OwnerId)));
+
+    // Their look is being read for an MCDF: hidden, but their model has to stay loaded.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<ulong, byte> _reading = new();
+    public bool NeedsModel(ulong id) => _reading.ContainsKey(id);
+
+    public bool HidesAnyone => _copies.Count > 0 && _config.Configuration.Interface.YoinkHidesOriginal;
+
+    private void ForgetGoneCopies()
+    {
+        for(int i = _copies.Count - 1; i >= 0; i--)
+            if(_objectTable.GetObjectAddress(_copies[i].Index) != _copies[i].Address)
+                _copies.RemoveAt(i);
+    }
+
+    private void OnCharacterDestroyed(NativeCharacter* chara)
+    {
+        // (Memory gets reused: the same address can be someone else a moment later.)
+        for(int i = _copies.Count - 1; i >= 0; i--)
+            if(_copies[i].Address == (nint)chara)
+                _copies.RemoveAt(i);
+        foreach(var job in _jobs)
+            if(job.CopyAddress == (nint)chara)
+                job.CopyAddress = -1;
+    }
+
+    private void OnGPoseStateChange(bool newState)
+    {
+        _jobs.Clear();
+        _copies.Clear();
+    }
+
+    public void Dispose()
+    {
+        _framework.Update -= OnUpdate;
+        _gPoseService.OnGPoseStateChange -= OnGPoseStateChange;
+        _monitorService.CharacterDestroyed -= OnCharacterDestroyed;
+        _jobs.Clear();
+        _copies.Clear();
+        if(Instance == this)
+            Instance = null;
+
+        if(_ourTable == null)
+            return;
+        try
+        {
+            // Anyone the game is still working on gets its own table back before ours goes away.
+            var framework = EventFramework.Instance();
+            if(framework != null)
+                foreach(var task in framework->EventSceneModule.TaskManager.GroupPoseTasks)
+                    if(task.Value != null && *(nint**)task.Value == _ourTable)
+                        *(nint**)task.Value = _gameTable;
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Warning(ex, "[Yoink] Couldn't tidy up.");
+        }
+        Marshal.FreeHGlobal((nint)_ourTable);
+        _ourTable = null;
+    }
+}

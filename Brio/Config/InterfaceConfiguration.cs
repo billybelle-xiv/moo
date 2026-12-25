@@ -22,6 +22,10 @@ public class InterfaceConfiguration
     public bool FrameCropShots { get; set; } = true;
     public bool FramePreviewerOnAtShot { get; set; } = false;
     public bool HoverNames { get; set; } = false; // BillyBrio: in GPose, hovering a player shows their name
+    public bool YoinkFreezes { get; set; } = true;       // yoinked people stay frozen at the moment you clicked
+    public bool YoinkHidesOriginal { get; set; } = true; // the real person is hidden while their yoinked self is here
+    public bool YoinkNpcs { get; set; } = false;         // NPCs in the yoink list too
+    public float YoinkRange { get; set; } = 10f;         // "everyone within ..."
     public bool ScrollChangesCameraSpeed { get; set; } = true; // free cam: mouse wheel = movement speed
     public float ScrollCameraSpeedStep { get; set; } = 15f;     // percent per wheel notch
     public bool SteadyCameraSpeed { get; set; } = false;        // free cam moves by time (same speed at any FPS) instead of a step per frame

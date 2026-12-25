@@ -139,7 +139,8 @@ public class AutoSaveService : MediatorSubscriberBase, IDisposable
             _waitingToSave = false;
             return;
         }
-        if(global::Brio.Game.World.FlatBackgroundRenderer.IsCapturing)
+        // Nor while a scene is loading: that would keep only the half that has arrived.
+        if(global::Brio.Game.World.FlatBackgroundRenderer.IsCapturing || _sceneService.IsLoading)
         {
             if(_waitingToSave)
                 return;
@@ -189,13 +190,18 @@ public class AutoSaveService : MediatorSubscriberBase, IDisposable
                         Directory.CreateDirectory(posespath);
                     }
 
+                    // Two actors can have the same name, and a name can have things in it that files don't allow.
+                    var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                     foreach(var actor in scene.Actors)
                     {
-                        ResourceProvider.Instance.SaveFileDocument(Path.Combine(posespath, $"{actor.FriendlyName}.pose"), actor.PoseFile);
+                        string plain = global::Brio.Core.SafeFile.Name(actor.FriendlyName, "Actor"), name = plain;
+                        for(int n = 2; !taken.Add(name); n++)
+                            name = $"{plain} ({n})";
+                        ResourceProvider.Instance.SaveFileDocument(Path.Combine(posespath, $"{name}.pose"), actor.PoseFile);
 
                         if(actor.HasChild && actor.Child?.PoseFile != null)
                         {
-                            ResourceProvider.Instance.SaveFileDocument(Path.Combine(posespath, $"{actor.FriendlyName}-Companion.pose"), actor.Child.PoseFile);
+                            ResourceProvider.Instance.SaveFileDocument(Path.Combine(posespath, $"{name}-Companion.pose"), actor.Child.PoseFile);
                         }
                     }
                 }
@@ -243,9 +249,9 @@ public class AutoSaveService : MediatorSubscriberBase, IDisposable
                 var savedAt = string.Empty;
                 if(timeDelta.TotalSeconds < 60)
                     savedAt = $"{(int)timeDelta.TotalSeconds}s ago";
-                if(timeDelta.TotalMinutes < 60)
+                else if(timeDelta.TotalMinutes < 60)
                     savedAt = $"{(int)timeDelta.TotalMinutes}m {timeDelta.Seconds}s ago";
-                if(timeDelta.TotalHours < 24)
+                else if(timeDelta.TotalHours < 24)
                     savedAt = $"{(int)timeDelta.TotalHours}h {timeDelta.Minutes}m ago";
                 else
                     savedAt = $"{(int)timeDelta.TotalDays}d {timeDelta.Hours}h ago";

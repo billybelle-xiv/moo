@@ -47,6 +47,8 @@ public class CleanupService : MediatorSubscriberBase
     {
         if(!inGPose)
             Request(full: true);
+        else
+            _fullPending = false; // back already: what's loaded from here on is in use. It's all tidied up when you leave again.
     }
 
     /// <summary>full = after leaving GPose (also removes leftover Penumbra collections and temp files).</summary>

@@ -79,6 +79,13 @@ public class ActorContainerWidget(ActorContainerCapability capability) : Widget<
             ImGui.EndMenu();
         }
 
+        if(ImGui.BeginMenu("Yoink...###containerwidgetpopup_yoink"))
+        {
+            if(YoinkPicker.Draw(Capability.ObjectMonitorService.ObjectTable))
+                ImGui.CloseCurrentPopup();
+            ImGui.EndMenu();
+        }
+
         if(ImGui.BeginMenu("Add from World...###containerwidgetpopup_add"))
         {
             if(ImGui.BeginMenu("Actor...###containerwidgetpopup_addActor"))

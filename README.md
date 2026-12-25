@@ -14,12 +14,12 @@
 - Screenshots at 1080p, 1440p or 4K, optionally rendered at double size and shrunk, using the free [Custom Resolution](https://gitea.0x0a.de/0x0ade/DP-CustomResolution) plugin (optional). BillyBrio hides the HUD, waits for ReShade to catch up and freezes motion and physics for you.
 
 **Clips and camera moves** *(early version, expect bugs)*
-- Record your scene as an MP4 or a looping GIF, ReShade included: a living photo where only the particles, lights and camera move, or everyone in motion.
-- Save only the moving particles (see-through video or PNGs) to lay over an edited still.
+- Record your scene as an MP4 or a looping GIF, ReShade included: a living photo where only PixieDot, the lights and the camera move, or everyone in motion.
+- Save only the moving PixieDot (see-through video or PNGs) to lay over an edited still.
 - Camera moves (push in, slide, arc, full circle, dolly zoom, handheld, your own points) and lights that circle, swing or drive past.
 - Stop time: one button freezes the whole world, and you can still fly the camera through it.
 
-**Particles**
+**PixieDot** (petals, snow, lanterns & more)
 - 32 looks that sit in your scene, some behind your characters and some in front: snow, cherry blossoms, rose petals, glowing paper lanterns, rain, beach splash, fire sparks, electricity, smoke, floor fog, butterflies, fireworks, falling money, spinning coins and more.
 - Sliders for how they look, how they move and where they come from. Save your own looks, and add your own coin pictures.
 - Screenshots save them as separate transparent layers (in front and behind), ready for Photoshop.
@@ -71,6 +71,6 @@ Want new things before everyone else? In `/xlsettings` → **Experimental**, tur
 
 BillyBrio is built on **Brio** by Minmoose, Asgard and the Brio contributors. All the core posing tools are theirs.
 Please support them: [Ko-fi](https://ko-fi.com/minmoosexiv) · [Brio Discord](https://discord.gg/GCb4srgEaH).
-Expression slider data comes from **Ktisis**. The HQ Bloom style of BillyBloom is ported from **prod80**'s ReShade shaders (MIT). BillyBrio is licensed under GPL-3.0, like Brio.
+Expression slider data comes from **Ktisis**, and so does the way Yoink asks the game for someone (GPL-3.0). The HQ Bloom style of BillyBloom is ported from **prod80**'s ReShade shaders (MIT). BillyBrio is licensed under GPL-3.0, like Brio.
 
 Problems or ideas? Click the **(i)** at the top of BillyBrio's main window, then **Report a problem** or **Suggest something**. No account needed. BillyBrio is made by one person in their spare time, so fixes and ideas happen when they can. You can also open an issue here, but please **not** on Brio's repo.

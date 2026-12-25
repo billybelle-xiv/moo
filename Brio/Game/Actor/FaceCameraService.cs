@@ -228,7 +228,7 @@ public class FaceCameraService : IDisposable
             return;
         AimOne(a, faceA, headB, () => HeadOf(b));
         AimOne(b, faceB, headA, () => HeadOf(a));
-        Brio.Log.Info($"[Face] {a.FriendlyName} and {b.FriendlyName} now look at each other ({Parts}).");
+        Brio.Log.Info($"[Face] {(global::Brio.Services.ProblemReport.Who(a.FriendlyName))} and {(global::Brio.Services.ProblemReport.Who(b.FriendlyName))} now look at each other ({Parts}).");
     }
 
     private bool AimOne(ActorEntity actor, ActorDynamicPoseCapability face, Vector3 position, Func<Vector3?>? provider)

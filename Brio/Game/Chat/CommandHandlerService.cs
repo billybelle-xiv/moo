@@ -141,6 +141,12 @@ public class CommandHandlerService : IDisposable
         _chatGui.Print("window - Toggle main Brio window");
         _chatGui.Print("settings - Toggle Brio settings window");
         _chatGui.Print("about - Toggle Brio info window");
+        _chatGui.Print("timeline - Toggle the timeline");
+        _chatGui.Print("mcdf - Toggle the MCDF window");
+        _chatGui.Print("paint - Open BillyBrio Paint");
+        _chatGui.Print("names - Show who's who when you point at someone in GPose");
+        _chatGui.Print("whatsthis - Say what you're pointing at");
+        _chatGui.Print("unlock - Take every lock off your cameras");
         _chatGui.Print("help - Print this help prompt");
     }
 
@@ -158,11 +164,11 @@ public class CommandHandlerService : IDisposable
             }
             if(!entity.TryGetCapability<global::Brio.Capabilities.Posing.PosingCapability>(out var posing, considerParents: true))
             {
-                Line($"{entity.FriendlyName}: not a posable actor.");
+                Line($"{(global::Brio.Services.ProblemReport.Who(entity.FriendlyName))}: not a posable actor.");
                 return lines;
             }
 
-            Line($"Actor: {entity.FriendlyName}");
+            Line($"Actor: {(global::Brio.Services.ProblemReport.Who(entity.FriendlyName))}");
             var selected = new System.Collections.Generic.List<string>();
             foreach(var b in posing.SelectedBones)
                 selected.Add(b.BoneName);

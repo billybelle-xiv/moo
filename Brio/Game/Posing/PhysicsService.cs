@@ -42,6 +42,13 @@ public partial class PhysicsService : MediatorSubscriberBase
         if(!scanner.TryScanText(freezePhysicsAddress, out this._freezePhysicsAddress))
             this._freezePhysicsAddress = 0;
 
+        // BillyBrio: not found after a game update? Then only freezing is off. (Reading there anyway crashed the game.)
+        if(_freezePhysicsAddress == 0)
+        {
+            Brio.Log.Warning("Couldn't find the game's physics, so freezing hair and cloth is off until an update.");
+            return;
+        }
+
         _originalPhysicsBytes1 = MemoryHelper.ReadRaw(_freezePhysicsAddress, 4);
         _originalPhysicsBytes2 = MemoryHelper.ReadRaw(_freezePhysicsAddress - 0x9, 3);
     }
@@ -63,6 +70,11 @@ public partial class PhysicsService : MediatorSubscriberBase
         // Twice in a row would save the frozen code as the game's own, and hair and cloth would never move again.
         if(IsFreezeEnabled)
             return true;
+        if(_freezePhysicsAddress == 0)
+        {
+            Brio.NotifyError("Freezing hair and cloth doesn't work on this version of the game yet.");
+            return false;
+        }
         _originalPhysicsBytes1 = ReplaceRaw(_freezePhysicsAddress, [0x90, 0x90, 0x90, 0x90]);
         _originalPhysicsBytes2 = ReplaceRaw(_freezePhysicsAddress - 0x9, [0x90, 0x90, 0x90]);
 

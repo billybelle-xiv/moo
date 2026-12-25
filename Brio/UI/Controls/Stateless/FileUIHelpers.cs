@@ -1003,14 +1003,23 @@ public class FileUIHelpers
                         ConfigurationService.Instance.Save();
                     }
 
-                    BrioScene snapshot = sceneService.CaptureScene();
-                    snapshot.Manifest.Author = author;
-                    snapshot.Manifest.Description = description;
+                    try
+                    {
+                        BrioScene snapshot = sceneService.CaptureScene();
+                        snapshot.Manifest.Author = author;
+                        snapshot.Manifest.Description = description;
 
-                    byte[] bytes = sceneService.Serialize(snapshot);
-                    File.WriteAllBytes(path, bytes);
+                        byte[] bytes = sceneService.Serialize(snapshot);
+                        global::Brio.Core.SafeFile.Write(path, bytes);
+                        sceneService.WarnIfSkipped();
 
-                    Brio.Log.Info("Finished exporting scene");
+                        Brio.Log.Info("Finished exporting scene");
+                    }
+                    catch(Exception ex)
+                    {
+                        Brio.Log.Error(ex, "Couldn't export the scene.");
+                        Brio.NotifyError($"The scene was NOT exported: {ex.Message}");
+                    }
                 }
             }, ConfigurationService.Instance.Configuration.LastScenePath, true);
     }

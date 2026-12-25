@@ -5,6 +5,8 @@ using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
+using Brio.UI.Theming;
+using System;
 using System.Collections.Generic;
 using System.Numerics;
 
@@ -39,7 +41,12 @@ public class WidgetHelpers
             if(widget is World.Lights.LightContainerWidget && (Spotlight.Opening("lights") || Spotlight.Opening("bloom") || Spotlight.Opening("filter")))
                 ImGui.SetNextItemOpen(true);
 
-            if(widget.Flags.HasFlag(WidgetFlags.HasAdvanced))
+            if(widget.HeaderSubtitle is { } subtitle)
+            {
+                if(DrawDottedHeader(widget.HeaderName, subtitle, treeFlags))
+                    widget.DrawBody();
+            }
+            else if(widget.Flags.HasFlag(WidgetFlags.HasAdvanced))
             {
                 if(DrawHeaderWithAdvancedButton(widget, treeFlags))
                 {
@@ -126,6 +133,48 @@ public class WidgetHelpers
                             .Push(ImGuiCol.HeaderActive, UIConstants.Transparent);
 
         return ImGui.CollapsingHeader(widget.HeaderName, treeFlags);
+    }
+
+    /// <summary>BillyBrio: a taller header with a small second line, on soft polka dots in the colorway's own color.</summary>
+    private static bool DrawDottedHeader(string title, string subtitle, ImGuiTreeNodeFlags treeFlags)
+    {
+        var style = ImGui.GetStyle();
+        var drawList = ImGui.GetWindowDrawList();
+        float scale = ImGuiHelpers.GlobalScale;
+        float line = ImGui.GetTextLineHeight();
+        float height = MathF.Round((line * 2f) + (11f * scale));
+        var min = ImGui.GetCursorScreenPos();
+        var max = min + new Vector2(ImGui.GetContentRegionAvail().X, height);
+
+        bool hovered = ImGui.IsWindowHovered() && ImGui.IsMouseHoveringRect(min, max - new Vector2(0.001f, 0f));
+        drawList.AddRectFilled(min, max, ImGui.GetColorU32(!hovered ? ImGuiCol.Header : ImGui.IsMouseDown(ImGuiMouseButton.Left) ? ImGuiCol.HeaderActive : ImGuiCol.HeaderHovered), style.FrameRounding);
+
+        // Every other row is shifted by half a step. Barely there, so the text stays easy to read.
+        uint dot = ImGui.GetColorU32((ThemeManager.CurrentTheme.Accent.AccentColorLight & 0x00FFFFFFu) | (26u << 24));
+        float step = 13f * scale, radius = 2.4f * scale, corner = style.FrameRounding;
+        drawList.PushClipRect(min, max, true);
+        int row = 0;
+        for(float y = min.Y + (step * 0.3f); y < max.Y + radius; y += step * 0.62f, row++)
+            for(float x = min.X + (step * (row % 2 == 0 ? 0.45f : 0.95f)); x < max.X + radius; x += step)
+            {
+                // Not over the rounded corners.
+                bool nearSide = x - radius < min.X + corner || x + radius > max.X - corner, nearEdge = y - radius < min.Y + corner || y + radius > max.Y - corner;
+                if(!(nearSide && nearEdge))
+                    drawList.AddCircleFilled(new Vector2(x, y), radius, dot, 12);
+            }
+        drawList.PopClipRect();
+
+        bool open;
+        using(ImRaii.PushColor(ImGuiCol.Header, UIConstants.Transparent).Push(ImGuiCol.HeaderHovered, UIConstants.Transparent).Push(ImGuiCol.HeaderActive, UIConstants.Transparent))
+        using(ImRaii.PushStyle(ImGuiStyleVar.FramePadding, new Vector2(style.FramePadding.X, (height - line) * 0.5f)))
+            open = ImGui.CollapsingHeader("###header", treeFlags);
+
+        var text = new Vector2(min.X + line + (style.FramePadding.X * 3f), min.Y + MathF.Round(5f * scale));
+        drawList.PushClipRect(min, max - new Vector2(style.FramePadding.X, 0f), true);
+        drawList.AddText(text, ImGui.GetColorU32(ImGuiCol.Text), title);
+        drawList.AddText(text + new Vector2(0f, line + scale), ImGui.GetColorU32(ImGuiCol.TextDisabled), subtitle);
+        drawList.PopClipRect();
+        return open;
     }
 
     public static void DrawQuickIcons(IEnumerable<Capability> capabilities)

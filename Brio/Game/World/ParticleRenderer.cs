@@ -1905,7 +1905,7 @@ float4 PSMirror(FullOut i) : SV_Target
         catch(Exception ex)
         {
             Brio.Log.Error(ex, "[Particles] Couldn't make the separate layers.");
-            Brio.PopToast($"The particle layers couldn't be saved ({ex.Message}). Your screenshot is fine.");
+            Brio.PopToast($"The PixieDot layers couldn't be saved ({ex.Message}). Your screenshot is fine.");
         }
         finally
         {
@@ -1968,7 +1968,7 @@ float4 PSMirror(FullOut i) : SV_Target
                 return;
             if(!FindDepth(out var depth, out var depthUv))
             {
-                Status = "The game's depth isn't available right now, so the particles are paused.";
+                Status = "The game's depth isn't available right now, so PixieDot is paused.";
                 return;
             }
             if((NeedsSurface && _surfaceSrv == null) || (NeedsCoins && _coins.Count == 0))
@@ -2878,7 +2878,7 @@ float4 PSMirror(FullOut i) : SV_Target
     {
         if(!ShaderCache.EnsureReady(ShaderSource, ShaderName, Shaders))
         {
-            Status = "Getting the particles ready...";
+            Status = "Getting PixieDot ready...";
             return false;
         }
         var handle = _pluginInterface.UiBuilder.DeviceHandle;
@@ -2889,7 +2889,7 @@ float4 PSMirror(FullOut i) : SV_Target
         if((_vs = MakeVs(device, "VSParticle")) == null || (_vsFull = MakeVs(device, "VSFull")) == null
             || (_ps = MakePs(device, "PSParticle")) == null || (_psLight = MakePs(device, "PSLight")) == null
             || (_vsSheet = MakeVs(device, "VSSheet")) == null || (_psSheet = MakePs(device, "PSSheet")) == null || (_psMirror = MakePs(device, "PSMirror")) == null)
-            return Fail("Couldn't create the particle shaders (see log).");
+            return Fail("Couldn't get PixieDot ready (see log).");
 
         var cbDesc = new D3D11_BUFFER_DESC
         {
@@ -2982,7 +2982,7 @@ float4 PSMirror(FullOut i) : SV_Target
         _device = null;
 
         if(_cb == null || _clamped == null || _raster == null || _noDepth == null || _over == null || _write == null || _light == null || _fine == null || _orderSrv == null || _mirror == null || _overAll == null)
-            return Fail("Couldn't create the particles' drawing objects.");
+            return Fail("Couldn't get PixieDot's drawing ready.");
 
         ID3D11DeviceContext* context;
         device->GetImmediateContext(&context);

@@ -1426,7 +1426,7 @@ public class SettingsWindow : Window
         ImGui.TextUnformatted($"BillyBrio's own work: {total:0.00} ms per frame ({total * fps / 10.0:0.0}% of the frame)");
         for(int i = 0; i < Core.SpeedMeter.Names.Length; i++)
             ImGui.TextDisabled($"{Core.SpeedMeter.Names[i]}: {Core.SpeedMeter.Ms((Core.SpeedMeter.Part)i):0.000} ms");
-        ImGui.TextWrapped("This is processor time. Blur, BillyBloom and particles use the graphics card instead.");
+        ImGui.TextWrapped("This is processor time. Blur, BillyBloom and PixieDot use the graphics card instead.");
 
         ImBrio.SeparatorText("Advanced");
 
@@ -1615,7 +1615,7 @@ public class SettingsWindow : Window
             InputAction.BillyBrio_StopTime => "Stop time / let it go on",
             InputAction.BillyBrio_Screenshot => "Take screenshot (transparent or normal, as picked)",
             InputAction.BillyBrio_SnapToGround => "Snap selection to the ground",
-            InputAction.BillyBrio_PauseParticles => "Pause / play the particles",
+            InputAction.BillyBrio_PauseParticles => "Pause / play PixieDot",
             InputAction.BillyBrio_RecordClip => "Start / stop recording a clip",
             >= InputAction.BillyBrio_Camera1 and <= InputAction.BillyBrio_Camera5 => $"Jump to camera {(int)(keyAction - InputAction.BillyBrio_Camera1) + 1} (in the order of the list)",
             _ => Localize.Get($"keys.{keyAction}") ?? keyAction.ToString(),

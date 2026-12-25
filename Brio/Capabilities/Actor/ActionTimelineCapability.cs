@@ -271,6 +271,8 @@ public class ActionTimelineCapability : ActorCharacterCapability
             Brio.Log.Warning(ex, "[BillyBrio] Couldn't hold the paused animation; letting it go.");
             _held.Clear();
             _holding = false;
+            _framework.Update -= OnHoldUpdate;
+            _holdHooked = false;
         }
     }
 

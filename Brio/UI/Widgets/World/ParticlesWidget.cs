@@ -12,15 +12,16 @@ using System.Numerics;
 
 namespace Brio.UI.Widgets.World;
 
-/// <summary>BillyBrio particles: pick a look, then play with the sliders.</summary>
+/// <summary>PixieDot, BillyBrio's particles: pick a look, then play with the sliders.</summary>
 public class ParticlesWidget(ParticlesCapability capability) : Widget<ParticlesCapability>(capability)
 {
-    public override string HeaderName => "Particles";
+    public override string HeaderName => "PixieDot";
+    public override string? HeaderSubtitle => "petals, snow, lanterns & more";
     public override WidgetFlags Flags => WidgetFlags.DefaultOpen | WidgetFlags.DrawBody;
 
-    public const string LayersTip = "On: you get up to 3 pictures that line up exactly, ready to stack in Photoshop:\n- your shot without particles\n- particles_front: only the ones in front of you\n- particles_behind: only the ones behind you\n"
+    public const string LayersTip = "On: you get up to 3 pictures that line up exactly, ready to stack in Photoshop:\n- your shot without PixieDot\n- particles_front: only the ones in front of you\n- particles_behind: only the ones behind you\n"
         + "With a normal screenshot, both go on top (the ones behind are already cut out around you).\nWith a transparent one, put particles_behind under your character.\nGlowing looks (sparkles, sparks, lightning...) match best with the layer set to Linear Dodge (Add).\n\n"
-        + "Off: the particles are simply part of a normal screenshot, ReShade included.\nTransparent screenshots leave them out then.";
+        + "Off: PixieDot is simply part of a normal screenshot, ReShade included.\nTransparent screenshots leave it out then.";
     private static string s_newName = "";
     private static bool s_changed;
     private static ParticleSettings? s_before; // how it was before you picked the current look
@@ -45,7 +46,7 @@ public class ParticlesWidget(ParticlesCapability capability) : Widget<ParticlesC
         float pauseWidth = ImGui.CalcTextSize("Pause").X + (44f * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale);
         using(ImRaii.PushColor(ImGuiCol.Button, UI.Theming.ThemeManager.CurrentTheme.Accent.AccentColor, s.Frozen))
             if(ImBrio.Button($"{(s.Frozen ? "Play" : "Pause")}###pt_pause", s.Frozen ? Dalamud.Interface.FontAwesomeIcon.Play : Dalamud.Interface.FontAwesomeIcon.Pause, new Vector2(pauseWidth, 0), s.Frozen ? "They're holding still, right where they are. Click to let them move again."
-                     : "Holds every particle exactly where it is: falling, spinning, glowing, everything.\nThe pause button next to Particles in the list does the same, and you can set a hotkey for it.\nScreenshots always hold them still by themselves."))
+                     : "Holds every particle exactly where it is: falling, spinning, glowing, everything.\nThe pause button next to PixieDot in the list does the same, and you can set a hotkey for it.\nScreenshots always hold them still by themselves."))
                 renderer.TogglePause();
         ImGui.SameLine();
         if(ImGui.Button("Shuffle###pt_shuffle"))
@@ -74,7 +75,7 @@ public class ParticlesWidget(ParticlesCapability capability) : Widget<ParticlesC
     // Like the animation scrubber: drag to any moment and they stay there until you press Play.
     private static void DrawScrubber(ParticleRenderer renderer, ParticleSettings s)
     {
-        ImBrio.SeparatorText("Particle Scrubber");
+        ImBrio.SeparatorText("PixieDot Scrubber");
 
         float step = 25f * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale;
         float spacing = ImGui.GetStyle().ItemSpacing.X;

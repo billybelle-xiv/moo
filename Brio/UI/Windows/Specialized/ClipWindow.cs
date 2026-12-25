@@ -80,7 +80,7 @@ public class ClipWindow : Window, IDisposable
             bool playing = _clips.Previewing && !_clips.PreviewPaused;
             using(ImRaii.Disabled(_clips.Busy))
                 if(ImBrio.Button(playing ? "Stop###clip_preview" : "Preview###clip_preview", playing ? FontAwesomeIcon.Stop : FontAwesomeIcon.Play, new Vector2(half, 0),
-                    "Plays the camera move, the lights and the particles over and over, without recording.\nEverything goes back when you stop."))
+                    "Plays the camera move, the lights and PixieDot over and over, without recording.\nEverything goes back when you stop."))
                     _clips.TogglePreview();
         }
 
@@ -119,10 +119,10 @@ public class ClipWindow : Window, IDisposable
         if(ImGui.RadioButton("The whole picture###clip_whole", !s.OnlyParticles))
             Set(() => s.OnlyParticles = false);
         ImBrio.AttachToolTip("What a normal screenshot shows, moving. ReShade, BillyDrop, the camera filter and your post frame included.");
-        if(ImGui.RadioButton("Only the particles###clip_particles", s.OnlyParticles))
+        if(ImGui.RadioButton("Only PixieDot###clip_particles", s.OnlyParticles))
             Set(() => s.OnlyParticles = true);
-        ImBrio.AttachToolTip("The moving particles on nothing, to lay over a still you edited.\nThey're cut out around your characters, so the ones behind stay behind.\n\n"
-            + "Take your screenshot first (with Particles as separate layers on, so there are none in it),\nthen record this without moving the camera. They line up exactly.");
+        ImBrio.AttachToolTip("The moving snow, petals or lanterns on nothing, to lay over a still you edited.\nThey're cut out around your characters, so the ones behind stay behind.\n\n"
+            + "Take your screenshot first (with PixieDot as separate layers on, so there are none in it),\nthen record this without moving the camera. They line up exactly.");
 
         ImGui.SetNextItemWidth(-1);
         if(!s.OnlyParticles)
@@ -144,7 +144,7 @@ public class ClipWindow : Window, IDisposable
             if(ImBrio.Checkbox("Front and behind as two files###clip_split", ref split))
                 Set(() => s.SplitLayers = split);
             if(ParticleRenderer.Instance is not { Settings.Enabled: true })
-                ImGui.TextColored(new Vector4(1f, 0.55f, 0.55f, 1f), "The particles are off right now.");
+                ImGui.TextColored(new Vector4(1f, 0.55f, 0.55f, 1f), "PixieDot is off right now.");
         }
     }
 
@@ -174,7 +174,7 @@ public class ClipWindow : Window, IDisposable
         bool still = !s.Live;
         if(ImGui.RadioButton("Hold everyone still###clip_still", still))
             Set(() => s.Live = false);
-        ImBrio.AttachToolTip("Your pose stays frozen while the particles, lights and camera move: a living photo.\nMade one picture at a time, so it's perfectly smooth however slow the game runs.");
+        ImBrio.AttachToolTip("Your pose stays frozen while PixieDot, the lights and the camera move: a living photo.\nMade one picture at a time, so it's perfectly smooth however slow the game runs.");
         if(ImGui.RadioButton("Let them move###clip_live", s.Live))
             Set(() => s.Live = true);
         ImBrio.AttachToolTip("Records as it happens: dances, emotes, moving hair, waves.\nIt's as smooth as the game runs.");
@@ -185,7 +185,7 @@ public class ClipWindow : Window, IDisposable
             Set(() => s.Loop = loop);
             _clips.StopPreview();
         }
-        ImBrio.AttachToolTip("The end flows back into the beginning, so it can repeat forever.\nParticles trade places a few at a time, and lights are timed to come out even.");
+        ImBrio.AttachToolTip("The end flows back into the beginning, so it can repeat forever.\nPixieDot trades places a few at a time, and lights are timed to come out even.");
         if(s.Loop && !_dolly.Loops)
             ImGui.TextColored(new Vector4(0.95f, 0.62f, 0.25f, 1f), "This camera move ends somewhere else, so it will jump.\nTurn on There and back to fix that.");
         else if(s.Loop && s.Live && !s.OnlyParticles)

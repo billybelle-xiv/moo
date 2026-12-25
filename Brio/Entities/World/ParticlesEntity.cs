@@ -13,14 +13,14 @@ using System;
 namespace Brio.Entities.World;
 
 /// <summary>
-/// BillyBrio particles (snow, petals, sparkles...), as their own entry in the list. Click it for
+/// PixieDot: BillyBrio's particles (snow, petals, sparkles...), as their own entry in the list. Click it for
 /// the looks and sliders; the eye turns them on and off.
 /// </summary>
 public class ParticlesEntity(IServiceProvider provider) : Entity(FixedId, provider)
 {
     public const string FixedId = "billyparticles";
 
-    public override string FriendlyName => "Particles";
+    public override string FriendlyName => "PixieDot"; // only what it's called on screen: the id stays, so saved things keep working
     public override FontAwesomeIcon Icon => FontAwesomeIcon.Snowflake;
 
     public override int ContextButtonCount => 2;
@@ -37,14 +37,14 @@ public class ParticlesEntity(IServiceProvider provider) : Entity(FixedId, provid
         using(ImRaii.Disabled(!on))
         using(ImRaii.PushColor(ImGuiCol.Text, paused ? ThemeManager.CurrentTheme.Accent.AccentColorLight : ThemeManager.CurrentTheme.Text.TextDisabled))
             if(ImBrio.FontIconButtonRight($"###{Id}_pause", paused ? FontAwesomeIcon.Play : FontAwesomeIcon.Pause, 2f,
-                paused ? "Let the particles move again" : "Pause the particles", bordered: false))
+                paused ? "Let PixieDot move again" : "Pause PixieDot", bordered: false))
                 renderer.TogglePause();
 
         ImGui.SameLine();
         using(ImRaii.PushColor(ImGuiCol.Text, on ? ThemeManager.CurrentTheme.Accent.AccentColorLight : ThemeManager.CurrentTheme.Text.TextDisabled))
         {
             if(ImBrio.FontIconButtonRight($"###{Id}_toggle", on ? FontAwesomeIcon.Eye : FontAwesomeIcon.EyeSlash, 1f,
-                on ? "Turn the particles off" : "Turn the particles on", bordered: false))
+                on ? "Turn PixieDot off" : "Turn PixieDot on", bordered: false))
                 SetVisibility(!on);
         }
     }

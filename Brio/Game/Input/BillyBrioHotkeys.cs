@@ -61,7 +61,7 @@ public class BillyBrioHotkeys : IDisposable
                 && global::Brio.Game.World.ParticleRenderer.Instance is { Settings.Enabled: true } particles)
             {
                 particles.TogglePause();
-                Brio.PopToast(particles.Settings.Frozen ? "Particles paused" : "Particles playing", "BillyBrio");
+                Brio.PopToast(particles.Settings.Frozen ? "PixieDot paused" : "PixieDot playing", "BillyBrio");
             }
 
             if(InputManagerService.ActionKeysPressedLastFrame(InputAction.BillyBrio_SnapToGround))

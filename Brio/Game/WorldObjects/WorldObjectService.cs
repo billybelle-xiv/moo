@@ -473,6 +473,8 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                 {
                     var worldObj = SpawnStaticVfxInternal(obj.Path);
                     worldObj?.SetTransform(currentTransform);
+                    if(obj is StaticVfxObject { IsValid: true } from && worldObj is { IsValid: true } && (Vector4)from.VFX->Color != Vector4.Zero)
+                        worldObj.VFX->Color = from.VFX->Color; // the color you gave it
                 });
                 break;
             case WorldObjectType.Furniture:

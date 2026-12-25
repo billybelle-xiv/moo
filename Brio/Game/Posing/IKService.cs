@@ -71,7 +71,7 @@ public unsafe class IKService : IDisposable
             {
                 var boneList = bone.GetBonesToDepth(twoJoint.FirstBone, true);
 
-                if(boneList.Count < twoJoint.FirstBone)
+                if(boneList.Count <= Math.Max(twoJoint.FirstBone, Math.Max(twoJoint.SecondBone, twoJoint.EndBone)))
                     return;
 
                 TwoJointIKSetup* setup = (TwoJointIKSetup*)_twoJointSetupAddr.Aligned;

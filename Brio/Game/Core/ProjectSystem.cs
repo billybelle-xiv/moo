@@ -100,15 +100,34 @@ public class ProjectSystem : IDisposable
         Directory.CreateDirectory(ProjectSaveFolder);
 
         LoadProjectData();
-        FillInMissingLocations();
+        try
+        {
+            FillInMissingLocations();
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Warning(ex, "Couldn't look up where the projects were saved.");
+        }
 
         gPoseService.OnGPoseStateChange += OnGPoseStateChange;
     }
 
 
+    // Saving while a scene is still coming in would keep only the half that's there already.
+    private bool StillLoading()
+    {
+        if(!_sceneService.IsLoading)
+            return false;
+        Brio.PopToast("The scene is still loading. Give it a moment, then save again.", "BillyBrio", Dalamud.Interface.ImGuiNotification.NotificationType.Warning);
+        return true;
+    }
+
     public void NewProject(string projectName, string? Description)
     {
-        var path = Path.Combine(ProjectSaveFolder, $"{projectName}-{DateTime.Now:yyyy-MM-dd-hh-mm-ss}.brioproj");
+        if(StillLoading())
+            return;
+
+        var path = Path.Combine(ProjectSaveFolder, $"{SafeFile.Name(projectName, "Project")}-{DateTime.Now:yyyy-MM-dd-HH-mm-ss}.brioproj");
 
         try
         {
@@ -117,7 +136,8 @@ public class ProjectSystem : IDisposable
             Brio.Log.Verbose($"saving new project: {path}");
 
             byte[] bytes = _sceneService.Serialize(scene);
-            File.WriteAllBytes(path, bytes);
+            SafeFile.Write(path, bytes);
+            _sceneService.WarnIfSkipped();
 
             var project = new Project { Name = projectName, Path = path, Description = Description, Created = DateTime.UtcNow, Location = GetLocationName(scene.Manifest.MetaData?.Territory ?? 0) };
             BrioProjects.Projects.Add(project);
@@ -130,18 +150,23 @@ public class ProjectSystem : IDisposable
         }
         catch(Exception ex)
         {
-            Brio.Log.Error(ex, $"Exception while saving new project: {projectName}");
+            Brio.Log.Error(ex, "Exception while saving a new project.");
+            Brio.NotifyError($"\"{projectName}\" was NOT saved: {ex.Message}");
         }
     }
 
     public void SaveProject(Project project)
     {
+        if(StillLoading())
+            return;
+
         try
         {
             var scene = _sceneService.CaptureScene();
 
             byte[] bytes = _sceneService.Serialize(scene);
-            File.WriteAllBytes(project.Path, bytes);
+            SafeFile.Write(project.Path, bytes, keepOld: true); // the save before this one stays as ".bak"
+            _sceneService.WarnIfSkipped();
 
             project.LastModified = DateTime.UtcNow;
             project.Location = GetLocationName(scene.Manifest.MetaData?.Territory ?? 0);
@@ -152,7 +177,8 @@ public class ProjectSystem : IDisposable
         }
         catch(Exception ex)
         {
-            Brio.Log.Error(ex, $"Exception while saving project: {project.Name}");
+            Brio.Log.Error(ex, "Exception while saving a project.");
+            Brio.NotifyError($"\"{project.Name}\" was NOT saved: {ex.Message}");
         }
     }
 
@@ -160,25 +186,42 @@ public class ProjectSystem : IDisposable
 
     public void LoadProject(Project project, bool destroyAll, bool useRelativeLightPositions = true, bool useRelativeWorldObjectPositions = true, SceneImportOptions importOptions = SceneImportOptions.All)
     {
-        var result = _sceneService.Deserialize(File.ReadAllBytes(project.Path));
-        _sceneService.ImportScene(result, destroyAll, useRelativeLightPositions, useRelativeWorldObjectPositions, importOptions);
-
-        CurrentProject = project;
+        try
+        {
+            var result = _sceneService.Deserialize(File.ReadAllBytes(project.Path));
+            _sceneService.ImportScene(result, destroyAll, useRelativeLightPositions, useRelativeWorldObjectPositions, importOptions);
+            CurrentProject = project;
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Error(ex, "Exception while loading a project.");
+            Brio.NotifyError(File.Exists(project.Path)
+                ? $"\"{project.Name}\" couldn't be loaded. An auto-save may still have it."
+                : $"The file of \"{project.Name}\" is gone, so it can't be loaded.");
+        }
     }
 
     public void DeleteProject(Project project)
     {
-        if(File.Exists(project.Path))
+        try
         {
-            File.Delete(project.Path);
-
-            BrioProjects.Projects.Remove(project);
-            DeletePreviewFile(project.ImagePath);
+            // Already gone (deleted by hand): it still has to leave the list.
+            if(File.Exists(project.Path))
+                File.Delete(project.Path);
+            if(File.Exists(project.Path + ".bak"))
+                File.Delete(project.Path + ".bak");
 
             if(CurrentProject is not null && CurrentProject.Equals(project))
                 CurrentProject = null;
 
+            BrioProjects.Projects.Remove(project);
+            DeletePreviewFile(project.ImagePath);
             SaveProjectData();
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Error(ex, "Exception while deleting a project.");
+            Brio.NotifyError($"\"{project.Name}\" couldn't be deleted: {ex.Message}");
         }
     }
 
@@ -620,11 +663,54 @@ public class ProjectSystem : IDisposable
 
     private void LoadProjectData()
     {
-        if(File.Exists(BrioDataPath))
+        // The list is a small file of its own. If it got damaged, the one before it, or the project files
+        // themselves, bring the projects back. (It used to keep all of BillyBrio from starting.)
+        if(TryReadList(BrioDataPath, out var list))
         {
-            var bytes = File.ReadAllBytes(BrioDataPath);
+            BrioProjects = list;
+            return;
+        }
+        bool damaged = File.Exists(BrioDataPath);
+        BrioProjects = TryReadList(BrioDataPath + ".bak", out var before) ? before : new BrioProjects();
+        try
+        {
+            int found = 0;
+            foreach(var file in Directory.EnumerateFiles(ProjectSaveFolder, "*.brioproj").Order())
+            {
+                if(BrioProjects.Projects.Exists(p => string.Equals(p.Path, file, StringComparison.OrdinalIgnoreCase)))
+                    continue;
+                // "My project-2026-12-25-11-02-33" was called "My project".
+                var name = System.Text.RegularExpressions.Regex.Replace(Path.GetFileNameWithoutExtension(file), @"-\d{4}(-\d\d){5}$", "");
+                BrioProjects.Projects.Add(new Project { Name = name.Length > 0 ? name : "Project", Path = file, Created = File.GetCreationTimeUtc(file) });
+                found++;
+            }
+            if(!damaged && BrioProjects.Projects.Count == 0)
+                return; // simply nothing saved yet
+            if(damaged)
+                File.Copy(BrioDataPath, BrioDataPath + ".damaged", true);
+            SaveProjectData();
+            Brio.Log.Warning($"The project list couldn't be read, so it was made again: {BrioProjects.Projects.Count} project(s), {found} of them from their own files.");
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Error(ex, "Couldn't make the project list again.");
+        }
+    }
 
-            BrioProjects = MessagePackSerializer.Deserialize<BrioProjects>(bytes);
+    private static bool TryReadList(string path, out BrioProjects list)
+    {
+        list = new BrioProjects();
+        try
+        {
+            if(!File.Exists(path) || MessagePackSerializer.Deserialize<BrioProjects>(File.ReadAllBytes(path)) is not { Projects: not null } read)
+                return false;
+            list = read;
+            return true;
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Warning(ex, "Couldn't read the project list.");
+            return false;
         }
     }
 
@@ -632,7 +718,7 @@ public class ProjectSystem : IDisposable
     {
         byte[] bytes = MessagePackSerializer.Serialize(BrioProjects);
 
-        File.WriteAllBytes(BrioDataPath, bytes);
+        SafeFile.Write(BrioDataPath, bytes, keepOld: true);
     }
 
     public void DeleteAllProjects()

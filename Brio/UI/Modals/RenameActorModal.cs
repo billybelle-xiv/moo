@@ -60,7 +60,7 @@ public class RenameActorModal : Modal
                 {
                     if(_currentActorEntity.IsAttached)
                     {
-                        Brio.Log.Verbose($"Renamed {_currentActorEntity.FriendlyName} -> {_currentActorName}");
+                        Brio.Log.Verbose($"Renamed an actor");
 
                         _currentActorEntity.FriendlyName = _currentActorName;
                     }
@@ -91,7 +91,7 @@ public class RenameActorModal : Modal
             {
                 if(!string.IsNullOrEmpty(_currentActorName) && _currentActorEntity.IsAttached)
                 {
-                    Brio.Log.Verbose($"Renamed {_currentActorEntity.FriendlyName} -> {_currentActorName} (via Enter Key)");
+                    Brio.Log.Verbose($"Renamed an actor (via Enter Key)");
                     _currentActorEntity.FriendlyName = _currentActorName;
                 }
 

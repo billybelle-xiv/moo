@@ -98,7 +98,7 @@ public class CustomizePlusService : BrioIPC
 
     public bool RemoveTemporaryProfile(IGameObject? character)
     {
-        if(IsAvailable == false && character is not null)
+        if(IsAvailable == false || character is null)
             return false;
 
         _customizeplusDeleteTemporaryProfile.InvokeFunc(character!.ObjectIndex);
@@ -118,7 +118,7 @@ public class CustomizePlusService : BrioIPC
 
     public (string?, Guid?) GetActiveProfile(IGameObject? character)
     {
-        if(IsAvailable == false && character is not null)
+        if(IsAvailable == false || character is null)
             return (string.Empty, null);
 
         var (_, id) = _customizeplusGetActiveProfileId.InvokeFunc(character!.ObjectIndex);
@@ -132,7 +132,7 @@ public class CustomizePlusService : BrioIPC
 
     public (int, string?) GetProfile(Guid id)
     {
-        if(IsAvailable == false && id != default)
+        if(IsAvailable == false || id == default)
             return (255, string.Empty);
 
         return _customizeplusGetProfileById.InvokeFunc(id);
@@ -140,7 +140,7 @@ public class CustomizePlusService : BrioIPC
 
     public bool SetProfile(IGameObject? character, string profileData)
     {
-        if(IsAvailable == false && string.IsNullOrEmpty(profileData) && character is null)
+        if(IsAvailable == false || string.IsNullOrEmpty(profileData) || character is null)
             return false;
 
         _customizeplusSetTemporaryProfile.InvokeFunc(character!.ObjectIndex, profileData);

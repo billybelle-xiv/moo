@@ -214,7 +214,7 @@ public class MainWindow : Window, IDisposable
                 using(ImRaii.PushColor(ImGuiCol.Text, new System.Numerics.Vector4(1f, 0.35f, 0.45f, 1f), clips.Busy || clips.Previewing))
                 using(ImRaii.Disabled(_gPoseService.IsGPosing == false))
                     if(ImBrio.FontIconButton("billybrio_clips", clips.Recording ? FontAwesomeIcon.Stop : FontAwesomeIcon.Film,
-                        clips.Recording ? "Stop recording" : "Clips and camera moves\nRecord a video, a looping GIF, or only the moving particles to lay over an edited still."))
+                        clips.Recording ? "Stop recording" : "Clips and camera moves\nRecord a video, a looping GIF, or only the moving PixieDot to lay over an edited still."))
                     {
                         if(clips.Recording)
                             clips.Toggle();
@@ -255,7 +255,7 @@ public class MainWindow : Window, IDisposable
                 using(ImRaii.Disabled(_gPoseService.IsGPosing == false || global::Brio.Game.World.FlatBackgroundRenderer.IsCapturing))
                     if(ImBrio.FontIconButton("billybrio_stop_time", FontAwesomeIcon.Stopwatch,
                         stopped ? "Time is stopped\nClick to let the world go on."
-                                : "Stop time\nFreezes the whole world: everyone, hair and cloth, weather, effects, water, lights and particles.\nYou can still move the camera and pose. Early version: expect some bugs."))
+                                : "Stop time\nFreezes the whole world: everyone, hair and cloth, weather, effects, water, lights and PixieDot.\nYou can still move the camera and pose. Early version: expect some bugs."))
                         world.Toggle();
                 Spotlight.Mark("stoptime");
             }
@@ -287,7 +287,7 @@ public class MainWindow : Window, IDisposable
         }
         catch(Exception ex)
         {
-            Brio.Log.Error(ex, $"Failed to draw entity section: [ {_entityManager?.SelectedEntity?.FriendlyName ?? "Unknown"} ] ");
+            Brio.Log.Error(ex, $"Failed to draw entity section: [ {(global::Brio.Services.ProblemReport.Who(_entityManager?.SelectedEntity?.FriendlyName))} ] ");
         }
     }
 

@@ -157,7 +157,7 @@ public sealed class ClipRecorder : IDisposable
         var s = S;
         if(s.OnlyParticles && ParticleRenderer.Instance is not { Settings.Enabled: true })
         {
-            Brio.PopToast("Turn on the particles first: this clip is only made of them.", "BillyBrio");
+            Brio.PopToast("Turn on PixieDot first: this clip is made of nothing else.", "BillyBrio");
             return;
         }
         StopPreview();

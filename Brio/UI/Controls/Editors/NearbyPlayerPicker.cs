@@ -105,7 +105,7 @@ public static class NearbyPlayerPicker
 
                         if(spawnService.CloneCharacter(player, out var copy, SpawnFlags.CopyPosition | SpawnFlags.InFrontOfCamera, disableSpawnCompanion: true))
                         {
-                            Brio.Log.Info($"[Nearby] Spawned a copy of {player.Name.TextValue}.");
+                            Brio.Log.Info($"[Nearby] Spawned a copy of {(global::Brio.Services.ProblemReport.Who(player.Name.TextValue))}.");
                             spawned = true;
 
                             // Give them their own mods, effects, Glamourer and Customize+ (never yours).
@@ -135,7 +135,7 @@ public static class NearbyPlayerPicker
                                     catch { locked = false; }
                                     if(locked)
                                     {
-                                        Brio.Log.Info($"[Nearby] {source.Name.TextValue} is synced through a sync service: their copy shows their mods live, nothing is saved.");
+                                        Brio.Log.Info($"[Nearby] {(global::Brio.Services.ProblemReport.Who(source.Name.TextValue))} is synced through a sync service: their copy shows their mods live, nothing is saved.");
                                         Brio.NotifyInfo(linked
                                             ? $"{source.Name.TextValue} is synced: their copy shows their mods live while they're here, but can't be saved for scenes."
                                             : $"{source.Name.TextValue} is synced through a sync service, so their mods can't be copied. The copy keeps their plain in-game look.");
@@ -148,7 +148,7 @@ public static class NearbyPlayerPicker
                         }
                         else
                         {
-                            Brio.Log.Warning($"[Nearby] Couldn't spawn a copy of {player.Name.TextValue} (out of GPose actor slots?).");
+                            Brio.Log.Warning($"[Nearby] Couldn't spawn a copy of {(global::Brio.Services.ProblemReport.Who(player.Name.TextValue))} (out of GPose actor slots?).");
                         }
                     }
                 }
@@ -178,7 +178,7 @@ public static class NearbyPlayerPicker
                 return;
             await Task.Delay(100).ConfigureAwait(false);
         }
-        Brio.Log.Info($"[Nearby] {source.Name.TextValue} wasn't drawn in time; the copy keeps their in-game gear.");
+        Brio.Log.Info($"[Nearby] {(global::Brio.Services.ProblemReport.Who(source.Name.TextValue))} wasn't drawn in time; the copy keeps their in-game gear.");
     }
 
     private static unsafe bool TryCopyVisibleLook(IPlayerCharacter source, Dalamud.Game.ClientState.Objects.Types.ICharacter copy)
@@ -213,7 +213,7 @@ public static class NearbyPlayerPicker
             dst->DrawData.GlassesIds[0] = human->Glasses0.Id;
             changed++;
         }
-        Brio.Log.Info($"[Nearby] Copied how {source.Name.TextValue} looks on screen ({changed} gear pieces different from their in-game gear).");
+        Brio.Log.Info($"[Nearby] Copied how {(global::Brio.Services.ProblemReport.Who(source.Name.TextValue))} looks on screen ({changed} gear pieces different from their in-game gear).");
         return true;
     }
 
@@ -234,6 +234,24 @@ public static class NearbyPlayerPicker
         if(!string.Equals(entry.Name, copy.Name.TextValue, StringComparison.Ordinal) || !System.IO.File.Exists(entry.Path))
             return null;
         return entry.Path;
+    }
+
+    /// <summary>Same for someone who was yoinked. Synced people are never read or saved.</summary>
+    internal static Task? KeepMcdfOf(IPlayerCharacter source, Dalamud.Game.ClientState.Objects.Types.ICharacter copy)
+    {
+        if(global::Brio.MCDF.Game.Services.MCDFService.Instance is not { } mcdf)
+            return null;
+        try
+        {
+            if(mcdf.IsLockedBySyncService(source))
+                return null;
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Debug(ex, "[Yoink] Couldn't tell if they're synced, so nothing is saved.");
+            return null;
+        }
+        return Task.Run(() => SaveMcdfForCopy(mcdf, source, copy));
     }
 
     private static async Task SaveMcdfForCopy(global::Brio.MCDF.Game.Services.MCDFService mcdf, IPlayerCharacter source, Dalamud.Game.ClientState.Objects.Types.ICharacter copy)

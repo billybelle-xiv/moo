@@ -118,7 +118,7 @@ public class MCDFService : IDisposable
     }
     public async Task SaveMCDF(string path, string description, IGameObject gameObject)
     {
-        UiBlockingComputation = Task.Run(async () => await SaveCharaFileAsync(description, path, gameObject).ConfigureAwait(false));
+        UiBlockingComputation = Task.Run(async () => await SaveOrSay(description, path, gameObject).ConfigureAwait(false));
 
         await UiBlockingComputation.ConfigureAwait(false);
     }
@@ -143,6 +143,7 @@ public class MCDFService : IDisposable
         bool applied = false;
 
         var name = gameObject.Name.TextValue;
+        var header = LoadedMcdfHeader; // the file asked for now, also when another one is opened meanwhile
 
         _currentApplicationCount++;
 
@@ -156,15 +157,15 @@ public class MCDFService : IDisposable
             {
                 Guid applicationId = Guid.NewGuid();
 
-                if(LoadedMcdfHeader == null)
+                if(header == null)
                 {
                     logger.Warning("MCDF header not loaded; aborting ApplyMCDF.");
                     return;
                 }
 
-                if(!LoadedMcdfHeader.IsCompletedSuccessfully)
+                if(!header.IsCompletedSuccessfully)
                 {
-                    logger.Warning("MCDF header task not completed successfully (Status: {Status}); aborting ApplyMCDF.", LoadedMcdfHeader.Status);
+                    logger.Warning("MCDF header task not completed successfully (Status: {Status}); aborting ApplyMCDF.", header.Status);
                     return;
                 }
 
@@ -181,8 +182,8 @@ public class MCDFService : IDisposable
                     return;
                 }
 
-                long expectedExtractedSize = LoadedMcdfHeader.Result.ExpectedLength;
-                var charaFile = LoadedMcdfHeader.Result.LoadedFile;
+                long expectedExtractedSize = header.Result.ExpectedLength;
+                var charaFile = header.Result.LoadedFile;
 
                 DataApplicationProgress = "Extracting MCDF data";
                 logger.Information("Extracting MCDF data");
@@ -213,7 +214,9 @@ public class MCDFService : IDisposable
                 // delete extracted files
                 foreach(var file in actuallyExtractedFiles)
                 {
-                    File.Delete(file);
+                    // Still being read by the game? Then it's cleaned up later. It loaded fine.
+                    try { File.Delete(file); }
+                    catch(Exception ex) { logger.Debug(ex, "Couldn't delete an extracted MCDF file yet"); }
                 }
             }
         }));
@@ -269,9 +272,11 @@ public class MCDFService : IDisposable
 
         long totalRead = 0;
         Dictionary<string, string> gamePathToFilePath = new(StringComparer.Ordinal);
+        // Its own names: two MCDFs with the same mod would delete each other's file.
+        var own = Guid.NewGuid().ToString("N")[..8];
         foreach(var fileData in charaFileHeader.CharaFileData.Files)
         {
-            var fileName = Path.Combine(_fileCacheService.CacheFolder, "brio_" + fileData.Hash + ".tmp");
+            var fileName = Path.Combine(_fileCacheService.CacheFolder, $"brio_{own}_{fileData.Hash}.tmp");
             extractedFiles.Add(fileName);
             var length = fileData.Length;
             var bufferSize = length;
@@ -282,7 +287,7 @@ public class MCDFService : IDisposable
             wr.Write(buffer);
             wr.Flush();
             wr.Close();
-            if(buffer.Length == 0) throw new EndOfStreamException("Unexpected EOF");
+            if(buffer.Length != length) throw new EndOfStreamException("The MCDF ends too early: it's damaged or wasn't downloaded all the way.");
             foreach(var path in fileData.GamePaths)
             {
                 gamePathToFilePath[path] = fileName;
@@ -481,7 +486,7 @@ public class MCDFService : IDisposable
         if(gposeTaget is not null && gposeTaget.Address == IntPtr.Zero)
             return;
 
-        await Task.Run(async () => await SaveCharaFileAsync(description, filePath, gposeTaget!).ConfigureAwait(false));
+        await Task.Run(async () => await SaveOrSay(description, filePath, gposeTaget!).ConfigureAwait(false));
     }
     public async Task ExportTargetAsMCDFAsync(string description, string filePath)
     {
@@ -490,10 +495,22 @@ public class MCDFService : IDisposable
         if(gposeTaget.CanApply == false)
             return;
 
-        await Task.Run(async () => await SaveCharaFileAsync(description, filePath, gposeTaget.GameObject).ConfigureAwait(false));
+        await Task.Run(async () => await SaveOrSay(description, filePath, gposeTaget.GameObject).ConfigureAwait(false));
     }
 
-    internal async Task SaveCharaFileAsync(string description, string filePath, IGameObject gameObject)
+    // BillyBrio: an export you asked for doesn't fail without a word.
+    private async Task SaveOrSay(string description, string filePath, IGameObject gameObject)
+    {
+        if(await SaveCharaFileAsync(description, filePath, gameObject).ConfigureAwait(false))
+            return;
+        _ = _framework.RunOnFrameworkThread(() =>
+        {
+            if(!_glamourerService.CheckForLock(gameObject)) // (that one already got its own message)
+                Brio.NotifyError("The MCDF couldn't be saved. Make sure they're on screen, then try again.");
+        });
+    }
+
+    internal async Task<bool> SaveCharaFileAsync(string description, string filePath, IGameObject gameObject)
     {
         var tempFilePath = filePath + ".tmp";
 
@@ -502,7 +519,7 @@ public class MCDFService : IDisposable
             Brio.Log.Info("Starting MCDF export...");
 
             var data = await CreatePlayerData(gameObject).ConfigureAwait(false);
-            if(data == null) return;
+            if(data == null) return false;
 
             MareCharaFileData mareCharaFileData = new MareCharaFileData(_fileCacheService, "", data);
             MareCharaFileHeader output = new(MareCharaFileHeader.CurrentVersion, mareCharaFileData);
@@ -524,7 +541,7 @@ public class MCDFService : IDisposable
                     {
                         using var br = new BinaryReader(fsRead);
                         byte[] buffer = new byte[item.Length];
-                        br.Read(buffer, 0, item.Length);
+                        br.BaseStream.ReadExactly(buffer, 0, item.Length); // half a file would only break when it's loaded
                         writer.Write(buffer);
                     }
                 }
@@ -537,11 +554,14 @@ public class MCDFService : IDisposable
 
                 Brio.Log.Info("MCDF export complete!");
             });
+            return true;
         }
         catch(Exception ex)
         {
             Brio.Log.Warning(ex, "Failure Saving Mare Chara File, deleting output");
-            File.Delete(tempFilePath);
+            try { File.Delete(tempFilePath); }
+            catch(Exception again) { Brio.Log.Debug(again, "Couldn't delete the half-saved MCDF."); }
+            return false;
         }
     }
 
@@ -688,30 +708,36 @@ public class MCDFService : IDisposable
             ct.ThrowIfCancellationRequested();
         }
 
+        var (manipulations, sameMods) = await _penumbraService.GetMetaManipulationsOf(playerRelatedObject).ConfigureAwait(false);
+
         await _transientResourceService.WaitForRecording(ct).ConfigureAwait(false);
 
         ct.ThrowIfCancellationRequested();
 
         Brio.Log.Verbose("Handling transient update for {obj}", playerRelatedObject);
 
-        // remove all potentially gathered paths from the transient resource manager that are resolved through static resolving
-        _transientResourceService.ClearTransientPaths(API.Data.Enum.ObjectKind.Player, fragment.FileReplacements.SelectMany(c => c.GamePaths).ToList());
-
-        // get all remaining paths and resolve them
-        var transientPaths = ManageSemiTransientData(API.Data.Enum.ObjectKind.Player);
-        var resolvedTransientPaths = await GetFileReplacementsFromPaths(transientPaths, new HashSet<string>(StringComparer.Ordinal)).ConfigureAwait(false);
-
-        Brio.Log.Verbose("== Transient Replacements ==");
-        foreach(var replacement in resolvedTransientPaths.Select(c => new FileReplacement([.. c.Value], c.Key)).OrderBy(f => f.ResolvedPath, StringComparer.Ordinal))
+        // BillyBrio: these effects were remembered from your own character. Someone with other mods never gets them.
+        if(sameMods)
         {
-            Brio.Log.Verbose("=> {repl}", replacement);
-            fragment.FileReplacements.Add(replacement);
+            // remove all potentially gathered paths from the transient resource manager that are resolved through static resolving
+            _transientResourceService.ClearTransientPaths(API.Data.Enum.ObjectKind.Player, fragment.FileReplacements.SelectMany(c => c.GamePaths).ToList());
+
+            // get all remaining paths and resolve them
+            var transientPaths = ManageSemiTransientData(API.Data.Enum.ObjectKind.Player);
+            var resolvedTransientPaths = await GetFileReplacementsFromPaths(transientPaths, new HashSet<string>(StringComparer.Ordinal)).ConfigureAwait(false);
+
+            Brio.Log.Verbose("== Transient Replacements ==");
+            foreach(var replacement in resolvedTransientPaths.Select(c => new FileReplacement([.. c.Value], c.Key)).OrderBy(f => f.ResolvedPath, StringComparer.Ordinal))
+            {
+                Brio.Log.Verbose("=> {repl}", replacement);
+                fragment.FileReplacements.Add(replacement);
+            }
+
+            // clean up all semi transient resources that don't have any file replacement (aka null resolve)
+            _transientResourceService.CleanUpSemiTransientResources(API.Data.Enum.ObjectKind.Player, [.. fragment.FileReplacements]);
+
+            ct.ThrowIfCancellationRequested();
         }
-
-        // clean up all semi transient resources that don't have any file replacement (aka null resolve)
-        _transientResourceService.CleanUpSemiTransientResources(API.Data.Enum.ObjectKind.Player, [.. fragment.FileReplacements]);
-
-        ct.ThrowIfCancellationRequested();
 
         // make sure we only return data that actually has file replacements
         fragment.FileReplacements = new HashSet<FileReplacement>(fragment.FileReplacements.Where(v => v.HasFileReplacement).OrderBy(v => v.ResolvedPath, StringComparer.Ordinal), FileReplacementComparer.Instance);
@@ -732,7 +758,7 @@ public class MCDFService : IDisposable
         if(objectKind == ObjectKind.Pc)
         {
             var playerFragment = (fragment as CharacterDataFragmentPlayer)!;
-            playerFragment.ManipulationString = _penumbraService.GetMetaManipulations();
+            playerFragment.ManipulationString = manipulations;
 
             //    playerFragment!.HonorificData = await getHonorificTitle.ConfigureAwait(false);
             //    Brio.Log.Verbose("Honorific is now: {data}", playerFragment!.HonorificData);
