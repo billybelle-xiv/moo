@@ -12,8 +12,8 @@ namespace Brio.Game.World;
 /// <summary>
 /// BillyBrio: stops time. The game's own clock is slowed down until nothing moves any more (weather, effects,
 /// passers-by, water), and what doesn't listen to that clock is held on its own: your actors, hair and cloth,
-/// the time of day, BillyBrio's particles and moving lights. Cameras still work. A clip's camera move, lights and
-/// particles do too, for a frozen moment you fly through.
+/// the time of day, BillyBrio's particles and moving lights. Cameras still work, and so does
+/// a clip's camera move: a frozen moment you fly through.
 /// </summary>
 public sealed unsafe class WorldStop : IDisposable
 {
@@ -50,7 +50,31 @@ public sealed unsafe class WorldStop : IDisposable
     private bool _heldPhysics, _heldTime, _heldWeather, _heldWater;
     private float _factorBefore;
 
-    public WorldStop(IFramework framework, GPoseService gPose, EntityManager entities, PhysicsService physics, TimeService time, EnvironmentService environment, WorldRenderingService rendering)
+    // The game's own windows fade in and out on the same clock. While time stands still, End group pose? would open
+    // and stay invisible. So when a window opens or closes, or you press Escape, the clock runs for a moment.
+    // Your actors, hair, weather and so on are held on their own and stay as they are.
+    private readonly IAddonLifecycle _windows;
+    private long _breatheUntil;
+
+    private void Breathe(double seconds)
+        => _breatheUntil = Math.Max(_breatheUntil, System.Diagnostics.Stopwatch.GetTimestamp() + (long)(seconds * System.Diagnostics.Stopwatch.Frequency));
+
+    private void OnWindow(Dalamud.Game.Addon.Lifecycle.AddonEvent type, Dalamud.Game.Addon.Lifecycle.AddonArgTypes.AddonArgs args)
+    {
+        if(IsOn)
+            Breathe(1.0);
+    }
+
+    private static bool QuestionIsOpen()
+    {
+        var windows = FFXIVClientStructs.FFXIV.Client.UI.RaptureAtkUnitManager.Instance();
+        if(windows == null)
+            return false;
+        var question = windows->GetAddonByName("SelectYesno");
+        return question != null && question->IsVisible;
+    }
+
+    public WorldStop(IFramework framework, GPoseService gPose, EntityManager entities, PhysicsService physics, TimeService time, EnvironmentService environment, WorldRenderingService rendering, IAddonLifecycle windows)
     {
         Instance = this;
         _framework = framework;
@@ -61,6 +85,11 @@ public sealed unsafe class WorldStop : IDisposable
         _environment = environment;
         _rendering = rendering;
         _framework.Update += OnUpdate;
+        _windows = windows;
+        _windows.RegisterListener(Dalamud.Game.Addon.Lifecycle.AddonEvent.PostSetup, OnWindow);
+        _windows.RegisterListener(Dalamud.Game.Addon.Lifecycle.AddonEvent.PreFinalize, OnWindow);
+        _windows.RegisterListener(Dalamud.Game.Addon.Lifecycle.AddonEvent.PostOpen, OnWindow);
+        _windows.RegisterListener(Dalamud.Game.Addon.Lifecycle.AddonEvent.PreClose, OnWindow);
         _gPose.OnGPoseStateChange += OnGPose;
     }
 
@@ -111,6 +140,7 @@ public sealed unsafe class WorldStop : IDisposable
         if(!IsOn)
             return;
         IsOn = false;
+        _breatheUntil = 0;
         var game = GameFramework.Instance();
         if(game != null)
             game->FrameDeltaFactor = _factorBefore == Crawl ? 0f : _factorBefore;
@@ -154,10 +184,18 @@ public sealed unsafe class WorldStop : IDisposable
             Release();
             return;
         }
+        if(QuestionIsOpen())
+            Breathe(4.0); // and a bit longer: after Yes the picture fades out on that clock too
+        else if((GetAsyncKeyState(0x1B) & 0x8000) != 0)
+            Breathe(1.5);
         var game = GameFramework.Instance();
         if(game != null)
-            game->FrameDeltaFactor = Crawl;
+            game->FrameDeltaFactor = System.Diagnostics.Stopwatch.GetTimestamp() < _breatheUntil && !FlatBackgroundRenderer.IsCapturing
+                ? (_factorBefore == Crawl ? 0f : _factorBefore) : Crawl;
     }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern short GetAsyncKeyState(int key);
 
     private void OnGPose(bool inGPose)
     {
@@ -168,6 +206,10 @@ public sealed unsafe class WorldStop : IDisposable
     public void Dispose()
     {
         _framework.Update -= OnUpdate;
+        _windows.UnregisterListener(Dalamud.Game.Addon.Lifecycle.AddonEvent.PostSetup, OnWindow);
+        _windows.UnregisterListener(Dalamud.Game.Addon.Lifecycle.AddonEvent.PreFinalize, OnWindow);
+        _windows.UnregisterListener(Dalamud.Game.Addon.Lifecycle.AddonEvent.PostOpen, OnWindow);
+        _windows.UnregisterListener(Dalamud.Game.Addon.Lifecycle.AddonEvent.PreClose, OnWindow);
         _gPose.OnGPoseStateChange -= OnGPose;
         Release();
         if(Instance == this)

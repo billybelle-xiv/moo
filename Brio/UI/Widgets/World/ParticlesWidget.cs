@@ -59,12 +59,14 @@ public class ParticlesWidget(ParticlesCapability capability) : Widget<ParticlesC
         if(renderer.Status.Length > 0 && s.Enabled)
             ImGui.TextColored(new Vector4(1f, 0.6f, 0.6f, 1f), renderer.Status);
 
+        (s_now, s_usual) = (s, Usual(s));
         using(ImRaii.Disabled(!s.Enabled))
             DrawScrubber(renderer, s);
 
         DrawLooks(renderer, config);
         s = renderer.Settings; // picking a look replaces it
 
+        (s_now, s_usual) = (s, Usual(s));
         using(ImRaii.Disabled(!s.Enabled))
             DrawSliders(renderer, s);
 
@@ -130,11 +132,14 @@ public class ParticlesWidget(ParticlesCapability capability) : Widget<ParticlesC
             ("Rain", FontAwesomeIcon.CloudRain, new(0.45f, 0.65f, 0.95f)), ("Beach splash", FontAwesomeIcon.Water, new(0.25f, 0.70f, 0.92f)),
             ("Water on the lens", FontAwesomeIcon.Tint, new(0.40f, 0.72f, 1f)), ("Underwater", FontAwesomeIcon.Fish, new(0.20f, 0.68f, 0.80f)),
             ("Bubbles", FontAwesomeIcon.Soap, new(0.70f, 0.75f, 1f)), ("Floor fog", FontAwesomeIcon.Smog, new(0.66f, 0.70f, 0.78f)),
+            ("Sweat", FontAwesomeIcon.Dumbbell, new(0.52f, 0.72f, 0.92f)),
             ("Steam", FontAwesomeIcon.HotTub, new(0.55f, 0.80f, 0.86f)),
             ("Smoke", FontAwesomeIcon.Smoking, new(0.60f, 0.60f, 0.66f))]),
         ("Mud", [
             ("Mud splash", FontAwesomeIcon.Motorcycle, new(0.72f, 0.48f, 0.28f)), ("Muddy", FontAwesomeIcon.ShoePrints, new(0.62f, 0.42f, 0.26f)),
             ("Mud on the lens", FontAwesomeIcon.Camera, new(0.78f, 0.58f, 0.36f))]),
+        ("Battle and spooky", [
+            ("Blood splatter", FontAwesomeIcon.Khanda, new(0.80f, 0.16f, 0.20f)), ("Slime", FontAwesomeIcon.Flask, new(0.42f, 0.82f, 0.28f))]),
         ("Fire and light", [
             ("Fire sparks", FontAwesomeIcon.Fire, new(1f, 0.50f, 0.15f)), ("Embers", FontAwesomeIcon.Burn, new(0.98f, 0.36f, 0.18f)),
             ("Electricity", FontAwesomeIcon.Bolt, new(0.98f, 0.80f, 0.20f)), ("Fireflies", FontAwesomeIcon.Lightbulb, new(0.66f, 0.85f, 0.25f)),
@@ -288,7 +293,7 @@ public class ParticlesWidget(ParticlesCapability capability) : Widget<ParticlesC
         ImGui.Spacing();
         if(ImGui.CollapsingHeader("How they look###pt_h_look", ImGuiTreeNodeFlags.DefaultOpen))
         {
-            ImGui.SetNextItemWidth(-1);
+            ImGui.SetNextItemWidth(MathF.Max(60f, ImGui.GetContentRegionAvail().X - ResetWidth));
             int shape = Math.Clamp(s.Shape, 0, ParticleLooks.ShapeNames.Length - 1);
             if(ImGui.BeginCombo("###pt_shape", $"Shape: {ParticleLooks.ShapeNames[shape]}"))
             {
@@ -301,6 +306,9 @@ public class ParticlesWidget(ParticlesCapability capability) : Widget<ParticlesC
                 ImGui.EndCombo();
             }
 
+            if(s_usual is { } usualShape && usualShape.Shape != s.Shape && ResetArrow("shape"))
+                s.Shape = usualShape.Shape;
+
             if(s.Shape == 31)
                 DrawCoins(renderer.Coins, s);
 
@@ -308,12 +316,14 @@ public class ParticlesWidget(ParticlesCapability capability) : Widget<ParticlesC
             if(ImGui.ColorEdit3("Color###pt_c1", ref color, ImGuiColorEditFlags.NoInputs))
                 s.Color = color;
             s_changed |= ImGui.IsItemDeactivatedAfterEdit();
+            ResetColor(nameof(s.Color));
             ImGui.SameLine();
             color = s.Color2;
             if(ImGui.ColorEdit3("Second color###pt_c2", ref color, ImGuiColorEditFlags.NoInputs))
                 s.Color2 = color;
             s_changed |= ImGui.IsItemDeactivatedAfterEdit();
             Tip("Each one gets a random mix of the two colors.");
+            ResetColor(nameof(s.Color2));
 
             Slider("amount", s.Amount, 5f, 12000f, s.Amount <= 0f ? "None in the air" : "About %.0f on screen", "How many you see at once. Stays about the same at any zoom.", x => s.Amount = x, log: true);
             Slider("size", s.Size, 0.2f, 120f, "Size %.2f", "Bigger or smaller, all of them.", x => s.Size = x, log: true);
@@ -321,6 +331,13 @@ public class ParticlesWidget(ParticlesCapability capability) : Widget<ParticlesC
             Slider("opacity", s.Opacity, 0f, 1f, "Opacity %.2f", "How solid they are.", x => s.Opacity = x);
             Slider("soft", s.Softness, 0.02f, 1f, "Softness %.2f", "Crisp edges on the left, fluffy on the right.", x => s.Softness = x);
             Slider("bright", s.Brightness, 0f, 3f, "Brightness %.2f", "Makes the colors themselves brighter.\nWith ReShade bloom on, bright ones glow more.", x => s.Brightness = x);
+            if(s.Shape == 39)
+            {
+                Slider("shine", s.Shine, 0f, 2f, "Shine %.2f", ShineTip, x => s.Shine = x);
+                Slider("runny", s.Runny ?? ParticleLooks.UsualRunny(s.OnYou), 0f, 1f, "Thick  <  %.2f  >  Runny", RunnyTip, x => s.Runny = x);
+                if(s.OnYou is 0 or 1)
+                    Slider("grit", s.Grit, 0f, 1f, s.Grit <= 0f ? "Dirt and grit: off" : "Dirt and grit %.2f", GritTip, x => s.Grit = x);
+            }
             Slider("glow", s.Glow, 0f, 1f, "Glow %.2f", "A soft halo around each one.", x => s.Glow = x);
             Slider("twinkle", s.Twinkle, 0f, 1f, "Twinkle %.2f", "They fade in and out, each at its own time.", x => s.Twinkle = x);
             Slider("add", s.Additive, 0f, 1f, "Paint  <  %.2f  >  Light", "Left: solid, like snow or petals.\nRight: they only add light, like sparks. (Light hardly shows on a white backdrop.)", x => s.Additive = x);
@@ -354,7 +371,7 @@ public class ParticlesWidget(ParticlesCapability capability) : Widget<ParticlesC
             }
             Tip("Show the ones behind your character.");
 
-            ImGui.SetNextItemWidth(-1);
+            ImGui.SetNextItemWidth(MathF.Max(60f, ImGui.GetContentRegionAvail().X - ResetWidth));
             string[] ways = ParticleLooks.SourceNames;
             int way = Math.Clamp(s.Source, 0, ways.Length - 1);
             if(ImGui.BeginCombo("###pt_source", $"Come from: {ways[way]}"))
@@ -369,12 +386,28 @@ public class ParticlesWidget(ParticlesCapability capability) : Widget<ParticlesC
                 ImGui.EndCombo();
             }
             Tip("Works with every shape: try hearts or confetti bursting from a spot.");
+            if(s_usual is { } usualWay && usualWay.Source != s.Source && ResetArrow("source"))
+                s.Source = usualWay.Source;
 
             if(way == 1)
             {
                 Slider("sx", s.SourceX, -1.5f, 1.5f, "Left  <  Spot %.2f  >  Right", "Where the spot is in the picture. -1 and 1 are the edges.", x => s.SourceX = x);
                 Slider("sy", s.SourceY, -1.5f, 1.5f, "Down  <  Spot %.2f  >  Up", "Where the spot is in the picture. -1 is the bottom edge, 1 the top.\nA bit past the edge hides where they start.", x => s.SourceY = x);
                 Slider("sz", s.SourceZ, -3f, 5f, "In front  <  Spot %.2f m  >  Behind", "How far behind your character the spot is (or in front of them).", x => s.SourceZ = x);
+                bool stays = s.Rooted();
+                if(ImBrio.Checkbox("Stay in one place###pt_root", ref stays))
+                {
+                    s.StayPut = stays;
+                    s_changed = true;
+                }
+                Tip("On: it has its own spot in the world, like the lanterns. Move the camera and it stays right there.\nOff: it comes along with your picture.");
+                if(stays)
+                {
+                    ImGui.SameLine();
+                    if(ImGui.SmallButton("Place it here###pt_place"))
+                        renderer.PlaceAgain();
+                    Tip("Moved the camera somewhere else? This puts it back into the picture, where the three sliders above say.\nMoving one of them does the same.");
+                }
                 Slider("power", s.Power, 0f, 5f, "Burst strength %.2f", "How fast they shoot out. Rise / Fall pulls on them like gravity.", x => s.Power = x);
                 Slider("waves", s.Waves, 0f, 1f, "Steady  <  %.2f  >  In waves", "Left: a constant stream. Right: separate bursts, one after the other.", x => s.Waves = x);
             }
@@ -412,7 +445,7 @@ public class ParticlesWidget(ParticlesCapability capability) : Widget<ParticlesC
             if(s.KeepFacesClear)
                 Slider("facesize", s.FaceSize, 0.3f, 3f, "Clear area %.2f", "How much room around each face.", x => s.FaceSize = x);
         }
-        DrawExtras(s);
+        DrawExtras(renderer, s);
         var config = ConfigurationService.Instance;
         bool layers = config.Configuration.Interface.ParticleLayers;
         if(ImBrio.Checkbox("Screenshots: save as separate layers###pt_layers", ref layers))
@@ -424,50 +457,112 @@ public class ParticlesWidget(ParticlesCapability capability) : Widget<ParticlesC
         ImGui.TextDisabled("Saved with your scenes.");
     }
 
+    private const string GritTip = "Sand, little stones, patches of other soil and dry, crusty edges.\n0 = smooth, like chocolate. The same for what's flying and what's on you.";
+    private const string RunnyTip = "Thick and lumpy on the left. On the right it's thin and see-through, with long drips.\nThe same for what's flying and what's on you.";
+    private const string ShineTip = "How strongly mud, drops and wet cloth catch the light. 0 = matte.\nThe same for what's flying and what's on you.";
+
     // Three things that go with any look: snow with frost, petals with a magic circle...
-    private static void DrawExtras(ParticleSettings s)
+    private static void DrawTargets(ParticleRenderer renderer, ParticleSettings s)
     {
-        if(ImGui.CollapsingHeader(s.OnYou switch { 1 => "On your character: mud###pt_h_onyou", 2 => "On your character: frost###pt_h_onyou", 3 => "On your character: water###pt_h_onyou", _ => "On your character###pt_h_onyou" }, s.OnYou != 0 ? ImGuiTreeNodeFlags.DefaultOpen : ImGuiTreeNodeFlags.None))
+        var targets = renderer.CoatTargets();
+        if(targets.Count == 0)
+            return;
+        int on = targets.Count(t => t.On);
+        if(!ImGui.TreeNode($"Who gets it: {on} of {targets.Count}###pt_oy_who"))
+            return;
+        bool props = false;
+        foreach(var target in targets)
         {
-            ReadOnlySpan<string> kinds = ["Nothing", "Mud", "Frost", "Water"];
+            if(target.Prop && !props)
+            {
+                props = true;
+                ImGui.TextDisabled("Props");
+                Tip("The floor right under a prop, and things standing very close to it, can get a little too.");
+            }
+            bool gets = target.On;
+            if(ImBrio.Checkbox($"{target.Name}###pt_who_{target.Id.Unique}", ref gets))
+            {
+                // A new list each time: saved looks and scenes keep theirs.
+                if(target.Prop)
+                    s.CoatAlso = gets ? [.. s.CoatAlso ?? [], target.Key] : [.. (s.CoatAlso ?? []).Where(k => k != target.Key)];
+                else
+                    s.CoatNot = gets ? [.. (s.CoatNot ?? []).Where(k => k != target.Key)] : [.. s.CoatNot ?? [], target.Key];
+                s_changed = true;
+            }
+        }
+        ImGui.TextDisabled("Up to 8 characters and 8 props at once.");
+        ImGui.TreePop();
+    }
+
+    private static void DrawExtras(ParticleRenderer renderer, ParticleSettings s)
+    {
+        if(ImGui.CollapsingHeader(s.OnYou switch { 1 => "On your character: mud###pt_h_onyou", 2 => "On your character: frost###pt_h_onyou", 3 => "On your character: water###pt_h_onyou", 4 => "On your character: blood###pt_h_onyou", 5 => "On your character: slime###pt_h_onyou", 6 => "On your character: sweat###pt_h_onyou", _ => "On your character###pt_h_onyou" }, s.OnYou != 0 ? ImGuiTreeNodeFlags.DefaultOpen : ImGuiTreeNodeFlags.None))
+        {
+            ReadOnlySpan<string> kinds = ["Nothing", "Mud", "Frost", "Water", "Blood", "Slime", "Sweat"];
             for(int i = 0; i < kinds.Length; i++)
             {
-                if(i > 0)
+                if(i is not (0 or 3 or 5)) // three rows, so it fits a narrow window
                     ImGui.SameLine();
                 if(ImGui.RadioButton($"{kinds[i]}###pt_onyou_{i}", s.OnYou == i) && s.OnYou != i)
                 {
                     s.OnYou = i;
-                    if(i is 1 or 2)
+                    s.Runny = null;
+                    // Slime on you while mud flies past: then each keeps its own color.
+                    s.OnYouSame = s.Shape == 39 && (i is 1 or 4 or 5) && Vector3.Distance(s.Color, ParticleLooks.UsualColor(i)) < 0.25f;
+                    if(i is 3 or 6)
+                        s.Shine = 1f;
+                    if(i is not (0 or 3 or 6))
                     {
-                        s.OnYouColor = i == 1 ? ParticleLooks.MudColor : ParticleLooks.FrostColor;
-                        s.OnYouColor2 = i == 1 ? ParticleLooks.MudColor2 : ParticleLooks.FrostColor2;
+                        s.Shine = i == 1 ? 0.4f : i == 4 ? 0.6f : i == 5 ? 1.2f : s.Shine;
+                        s.OnYouColor = i switch { 1 => ParticleLooks.MudColor, 4 => ParticleLooks.BloodColor, 5 => ParticleLooks.SlimeColor, _ => ParticleLooks.FrostColor };
+                        s.OnYouColor2 = i switch { 1 => ParticleLooks.MudColor2, 4 => ParticleLooks.BloodColor2, 5 => ParticleLooks.SlimeColor2, _ => ParticleLooks.FrostColor2 };
                     }
                     s_changed = true;
                 }
-                Tip("Sticks to skin, hair and clothes and stays put in every pose. Goes with any look.\nIt's on the first 8 characters in your scene.");
+                Tip("Sticks to skin, hair and clothes and stays put in every pose. Goes with any look.\nWho gets it, below, is where you pick characters and props.");
             }
             if(s.OnYou != 0)
             {
-                bool mud = s.OnYou == 1, water = s.OnYou == 3;
-                Slider("oy_much", s.OnYouAmount, 0f, 1f, mud ? "How much mud %.2f" : water ? "How wet %.2f" : "How much frost %.2f", mud ? "A few splats on the left, caked on the right." : water ? "A few wet spots on the left, soaked through on the right." : "A light dusting on the left, frozen solid on the right.", x => s.OnYouAmount = x);
-                Slider("oy_reach", s.OnYouReach, 0.1f, 2f, mud || water ? "How far up %.2f" : "How far in %.2f", mud || water ? "Only the feet and legs on the left, all the way up on the right." : "Fingers and toes on the left, the whole body on the right.", x => s.OnYouReach = x);
+                bool blood = s.OnYou == 4, slime = s.OnYou == 5, sweat = s.OnYou == 6, mud = s.OnYou == 1 || blood || slime, water = s.OnYou == 3 || sweat;
+                Slider("oy_much", s.OnYouAmount, 0f, 1f, slime ? "How much slime %.2f" : sweat ? "How sweaty %.2f" : blood ? "How much blood %.2f" : mud ? "How much mud %.2f" : water ? "How wet %.2f" : "How much frost %.2f", sweat ? "A light glow on the left, dripping on the right." : slime ? "A few drips on the left, covered on the right." : blood ? "A few drops on the left, a lot more on the right." : mud ? "A few splats on the left, caked on the right." : water ? "A few wet spots on the left, soaked through on the right." : "A light dusting on the left, frozen solid on the right.", x => s.OnYouAmount = x);
+                Slider("oy_reach", s.OnYouReach, 0.1f, 2f, slime || sweat ? "How far down %.2f" : mud || water ? "How far up %.2f" : "How far in %.2f", slime || sweat ? "Only the head and shoulders on the left, all the way down on the right." : mud || water ? "Only the feet and legs on the left, all the way up on the right." : "Fingers and toes on the left, the whole body on the right.", x => s.OnYouReach = x);
                 Slider("oy_size", s.OnYouSize, 0.3f, 3f, mud ? "Splat size %.2f" : water ? "Drop size %.2f" : "Crystal size %.2f", mud ? "Little specks, or big splats." : water ? "The drops on the skin, and the wet patches with them." : "Fine frost, or big ice needles.", x => s.OnYouSize = x);
                 if(mud)
-                    Slider("oy_wet", s.OnYouWet, 0f, 1f, "Dry  <  %.2f  >  Wet", "Dusty and dried on the left, dark and shiny on the right.", x => s.OnYouWet = x);
+                    Slider("oy_wet", s.OnYouWet, 0f, 1f, "Dry  <  %.2f  >  Wet", "Light and dusty on the left, dark and wet on the right.", x => s.OnYouWet = x);
+                if(mud)
+                    Slider("oy_runny", s.Runny ?? ParticleLooks.UsualRunny(s.OnYou), 0f, 1f, "Thick  <  %.2f  >  Runny", RunnyTip, x => s.Runny = x);
+                if(s.OnYou == 1)
+                    Slider("oy_grit", s.Grit, 0f, 1f, s.Grit <= 0f ? "Dirt and grit: off" : "Dirt and grit %.2f", GritTip, x => s.Grit = x);
+                if(mud || water)
+                    Slider("oy_shine", s.Shine, 0f, 2f, "Shine %.2f", ShineTip, x => s.Shine = x);
                 if(mud || water)
                     Slider("oy_soak", s.OnYouSoak, 0f, 1f, s.OnYouSoak <= 0f ? "Wet cloth: off" : "Wet cloth %.2f", mud ? "Soaks the clothes around the mud: darker, shiny and clinging.\nHigher spreads further. 0 = only the mud." : "Makes the clothes darker, shiny and clinging where the water hit.\n0 = only drops, like steam on your skin.", x => s.OnYouSoak = x);
-                if(!water)
+                if(mud && s.Shape == 39)
+                {
+                    bool same = s.OnYouFollows();
+                    if(ImBrio.Checkbox("Same color as in the air###pt_oy_same", ref same))
+                    {
+                        if(!same)
+                            (s.OnYouColor, s.OnYouColor2) = (s.Color, s.Color2); // go on from there
+                        s.OnYouSame = same;
+                        s_changed = true;
+                    }
+                    Tip("On: it follows the two colors under How they look.\nOff: pick its own.");
+                }
+                if(!water && !s.OnYouFollows())
                 {
                     var color = s.OnYouColor;
-                    if(ImGui.ColorEdit3($"{(mud ? "Mud" : "Frost")} color###pt_oy_c1", ref color, ImGuiColorEditFlags.NoInputs))
+                    if(ImGui.ColorEdit3($"{(slime ? "Slime" : blood ? "Blood" : mud ? "Mud" : "Frost")} color###pt_oy_c1", ref color, ImGuiColorEditFlags.NoInputs))
                         s.OnYouColor = color;
                     s_changed |= ImGui.IsItemDeactivatedAfterEdit();
+                    ResetColor(nameof(s.OnYouColor));
                     ImGui.SameLine();
                     color = s.OnYouColor2;
                     if(ImGui.ColorEdit3("Second color###pt_oy_c2", ref color, ImGuiColorEditFlags.NoInputs))
                         s.OnYouColor2 = color;
                     s_changed |= ImGui.IsItemDeactivatedAfterEdit();
                     Tip(mud ? "Where it's thickest." : "In the thin parts.");
+                    ResetColor(nameof(s.OnYouColor2));
                 }
                 bool face = s.OnYouFace;
                 if(ImBrio.Checkbox("On the face and hair too###pt_oy_face", ref face))
@@ -475,6 +570,7 @@ public class ParticlesWidget(ParticlesCapability capability) : Widget<ParticlesC
                     s.OnYouFace = face;
                     s_changed = true;
                 }
+                DrawTargets(renderer, s);
             }
         }
 
@@ -495,6 +591,7 @@ public class ParticlesWidget(ParticlesCapability capability) : Widget<ParticlesC
                 if(ImGui.ColorEdit3("Circle color###pt_ci_c", ref color, ImGuiColorEditFlags.NoInputs))
                     s.CircleColor = color;
                 s_changed |= ImGui.IsItemDeactivatedAfterEdit();
+                ResetColor(nameof(s.CircleColor));
             }
         }
 
@@ -548,13 +645,66 @@ public class ParticlesWidget(ParticlesCapability capability) : Widget<ParticlesC
         Tip("Looks in the folder again after you add or change pictures.");
     }
 
-    private static void Slider(string id, float value, float min, float max, string format, string tip, Action<float> set, bool log = false)
+    // ---------- Putting one setting back ----------
+
+    /// <summary>How the look you picked starts out (or the plain settings, for a look of your own).</summary>
+    private static ParticleSettings Usual(ParticleSettings s)
     {
-        ImGui.SetNextItemWidth(-1);
+        ParticleSettings? look = null;
+        foreach(var entry in ParticleLooks.All)
+            if(entry.Name == s.Look)
+                look = entry.Settings;
+        var usual = (look ?? new()).Clone();
+        if(usual.OnYou != s.OnYou)
+        {
+            // Something else on you than the look has: what's usual for that.
+            var plain = new ParticleSettings();
+            (usual.OnYouAmount, usual.OnYouReach, usual.OnYouSize, usual.OnYouWet, usual.OnYouSoak) = (plain.OnYouAmount, plain.OnYouReach, plain.OnYouSize, plain.OnYouWet, plain.OnYouSoak);
+            usual.Shine = ParticleLooks.UsualShine(s.OnYou);
+            usual.OnYouColor = ParticleLooks.UsualColor(s.OnYou);
+            usual.OnYouColor2 = ParticleLooks.UsualColor2(s.OnYou);
+        }
+        usual.Runny ??= ParticleLooks.UsualRunny(s.OnYou);
+        return usual;
+    }
+
+    private static ParticleSettings? s_now, s_usual;
+    private static float ResetWidth => (25f * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale) + ImGui.GetStyle().ItemInnerSpacing.X;
+
+    // A little arrow behind something you changed.
+    private static bool ResetArrow(string id)
+    {
+        ImGui.SameLine(0, ImGui.GetStyle().ItemInnerSpacing.X);
+        bool clicked = ImBrio.FontIconButton($"pt_reset_{id}", FontAwesomeIcon.Undo, "Only this one: back to how the look starts out.");
+        s_changed |= clicked;
+        return clicked;
+    }
+
+    private static object? UsualOf(string name) => typeof(ParticleSettings).GetProperty(name)?.GetValue(s_usual);
+
+    // For the last color picker.
+    private static void ResetColor(string name)
+    {
+        if(s_now is not { } s || UsualOf(name) is not Vector3 usual || typeof(ParticleSettings).GetProperty(name) is not { } property)
+            return;
+        if(property.GetValue(s) is Vector3 now && Vector3.Distance(now, usual) > 0.004f && ResetArrow(name))
+            property.SetValue(s, usual);
+    }
+
+    private static void Slider(string id, float value, float min, float max, string format, string tip, Action<float> set, bool log = false,
+        [System.Runtime.CompilerServices.CallerArgumentExpression(nameof(value))] string from = "")
+    {
+        // The setting it's for, from the call: s.Size is Size.
+        var name = from.StartsWith("s.", StringComparison.Ordinal) ? from[2..].Split(' ')[0] : "";
+        float? usual = s_usual is not null && UsualOf(name) is float found ? found : null;
+        bool differs = usual is { } u && MathF.Abs(u - value) > 0.0005f * MathF.Max(1f, MathF.Abs(u));
+        ImGui.SetNextItemWidth(MathF.Max(60f, ImGui.GetContentRegionAvail().X - ResetWidth)); // room for the arrow, so nothing jumps
         if(ImBrio.FillSlider($"###pt_{id}", ref value, min, max, format, log ? ImGuiSliderFlags.Logarithmic : ImGuiSliderFlags.None))
             set(value);
         s_changed |= ImGui.IsItemDeactivatedAfterEdit();
         Tip(tip);
+        if(differs && ResetArrow(id))
+            set(usual!.Value);
     }
 
     private static void Tip(string text)

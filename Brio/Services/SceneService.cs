@@ -626,7 +626,10 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
             if(savedMeta?.FlatBackground is not null && global::Brio.Game.World.FlatBackgroundService.Instance is { } flatBackground)
                 flatBackground.Settings = savedMeta.FlatBackground.Clone();
             if(savedMeta?.Particles is not null && global::Brio.Game.World.ParticleRenderer.Instance is { } particles)
+            {
                 particles.Settings = savedMeta.Particles.Clone();
+                particles.RestoreSpot();
+            }
 
             // The game's own GPose settings.
             if(savedMeta?.VanillaGPose is not null && ConfigurationService.Instance.Configuration.Interface.SaveVanillaGPoseSettings)

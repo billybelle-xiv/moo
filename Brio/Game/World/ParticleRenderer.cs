@@ -1,12 +1,14 @@
 using Brio.Config;
 using Brio.Core;
 using Brio.Entities;
+using Brio.Entities.Core;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Plugin;
 using FFXIVClientStructs.FFXIV.Client.Graphics.Render;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using TerraFX.Interop.DirectX;
@@ -56,18 +58,21 @@ cbuffer Particles : register(b0)
     float4 Purse;    // how many kinds of coins, clip loop: how far they've changed over, 1 = these go out, 2 = these come in, size of the groups + how close together (0 = on their own)
     float4 Faces[8]; // x, y, radius (pixels), distance
     float4 Still;    // the distance sizes are meant for, places along a clip's camera move (0 = not a clip, -1 = hung up around Path[0], w = how far)
-    float4 RefCam;   // the camera fireworks are placed for: where it was when the clip began
+    float4 RefCam;   // the camera fireworks are placed for: where it was when the clip began. w = 1: a burst with its own spot in the world
     float4 RefRight; // right, projection x
     float4 RefUp;    // up, projection y
     float4 RefFwd;
     float4 Path[32]; // along the camera's move: where it is, which way it looks
-    float4 Coat;     // what's on your characters (0 nothing, 1 mud, 2 frost, 3 water), how much, how far it reaches, pattern size
+    float4 Coat;     // what's on your characters (0 nothing, 1 mud, 2 frost, 3 water, 4 blood, 5 slime, 6 sweat), how much, how far it reaches, pattern size
     float4 Coat1;    // rgb, how wet it is
     float4 Coat2;    // rgb, 1 = on the face too
     float4 Ring;     // magic circle: its middle seen from the camera, radius (0 = none)
     float4 RingLook; // rgb, strength
     float4 Wanted;   // draw the coat, the circle in front, the circle behind, ice on the lens
-    float4 Bodies;   // how many characters, how soaked the cloth around mud is, unused, 1 = the light of the picture is known
+    float4 Bodies;   // how many characters, how soaked the cloth around mud is, shine, 1 = the light of the picture is known
+    float4 Goo;      // how runny it is, how many props, how much dirt and grit is in it
+    float4 On[2];    // per character: 0 = stays clean, otherwise a number of its own for its splats
+    float4 Boxes[24]; // 8 props, 3 each: middle (w = 1: the game marks it like a character), half its size (w = its lowest point), how it's turned the other way
     float4 Bones[576]; // 8 characters x 24 bones, 3 each: from (w = how far out on the body, 100 = hands and feet, plus how high up on it, 0 to 0.9), to (w = the same), how it's turned.
 };
 
@@ -383,7 +388,7 @@ bool Find(uint id, out Spot o)
     // Only the ones in front, or only the ones behind.
     if (z < Place.y ? Extra.y < 0.5 : Extra.z < 0.5)
         return false;
-    bool fixed3 = way == 0 && Still.y < -0.5;
+    bool fixed3 = way == 0 && Still.y < -0.5 || way == 1 && RefCam.w > 0.5;
     float r = 3.0 * Look.x * vary * Screen.z * pow(closer, fixed3 ? 1.0 : 0.85);
     if (way == 0) // big ones melt away before they'd fill the picture as you pass them
     {
@@ -508,7 +513,7 @@ PIn VSParticle(uint vid : SV_VertexID, uint nr : SV_InstanceID)
         float2 way = ToScreen(s.rel + s.vel * 0.004).xy - s.px;
         float len = length(way);
         up = len > 0.0001 ? float2(way.x, -way.y) / len : up;
-        stretch = 1.0 + min(len * Flow.z / R, 60.0) * (1.0 - 0.7 * s.blurred);
+        stretch = 1.0 + min(len * Flow.z / R, 60.0) * (1.0 - 0.7 * s.blurred) * (shape == 39 ? 0.5 + 1.6 * Goo.x : 1.0);
         if (shape == 18 && e.z < 0.16)
             stretch = 1.0;
     }
@@ -935,9 +940,11 @@ float4 PSParticle(PIn i) : SV_Target
     {
         bool lens = Source.w > 4.5 && Source.w < 5.5;
         float t = atan2(p.y, p.x);
-        float2 q1 = p * 2.3 + i.rnd.xy * 40.0;
+        float runny = Goo.x; // thin and smooth, or thick and lumpy
+        float2 q1 = p * lerp(2.6, 1.1, runny) + i.rnd.xy * 40.0;
         float lump = Bumpy(q1) * 0.65 + Bumpy(q1 * 2.7 + 9.0) * 0.35;
         float rr = 0.80 + 0.16 * sin(2.0 * t + i.rnd.x * 6.28) + 0.10 * sin(3.0 * t + i.rnd.y * 6.28) + 0.20 * (lump - 0.5);
+        rr = lerp(rr, 0.90, 0.75 * runny);
         if (lens)
         {
 float arms = pow(saturate(0.5 + 0.5 * sin(t * floor(4.0 + 4.0 * i.rnd.x) + i.rnd.y * 6.28 + 1.6 * sin(t * 2.0 + i.rnd.x * 9.0))), 2.2);
@@ -955,8 +962,14 @@ float arms = pow(saturate(0.5 + 0.5 * sin(t * floor(4.0 + 4.0 * i.rnd.x) + i.rnd
         float light1 = saturate(dot(n, normalize(float3(-0.35, 0.65, 0.65))));
         float wet = pow(saturate(dot(n, normalize(float3(-0.28, 0.45, 0.85)))), 26.0) * (1.0 - melt0(i.info.y));
         float3 around = LightTex.SampleLevel(Clamped, i.pos.xy / Screen.xy + float2(n.x, -n.y) * 0.25, 0).rgb;
-        col = col * (0.34 + 0.66 * light1) * (0.80 + 0.36 * lump) + wet * (lens ? 0.10 : 0.34) * (0.3 + around);
-        m *= lens ? 0.97 : 1.0;
+        col = col * (0.34 + 0.66 * light1) * (0.80 + 0.36 * lump) + wet * Bodies.z * (lens ? 0.10 : 0.34) * (0.3 + around);
+        if (Goo.z > 0.0 && !lens)
+        {
+            float soil = Bumpy(q1 * 1.3 + 31.0), sand = Bumpy(q1 * 9.0 + 5.0) * 0.6 + Bumpy(q1 * 19.0) * 0.4;
+            col *= lerp(float3(1, 1, 1), lerp(float3(0.62, 0.64, 0.68), float3(1.45, 1.28, 1.00), smoothstep(0.3, 0.7, soil)) * (0.62 + 0.76 * sand), Goo.z);
+            col = lerp(col, float3(0.42, 0.37, 0.30) * i.tint.rgb / max(max(i.tint.r, max(i.tint.g, i.tint.b)), 0.05) * 0.5 * (0.5 + 0.6 * light1), smoothstep(0.64, 0.76, sand) * 0.55 * Goo.z);
+        }
+        m *= (lens ? 0.97 : 1.0) * lerp(1.0, 0.72 + 0.28 * saturate(g), runny); // thin stuff is see-through in the middle
     }
     else if (shape == 40) // a glowing rune
     {
@@ -1130,7 +1143,7 @@ void Seedling(uint vid, uint id, inout SIn o)
             return;
         s.px = mid.xy;
         s.z = mid.z;
-        s.r = 3.0 * Look.x * Screen.z * pow(Still.x / mid.z, 0.85);
+        s.r = 3.0 * Look.x * Screen.z * pow(Still.x / mid.z, RefCam.w > 0.5 ? 1.0 : 0.85);
         s.alpha = Look.w * CamFwd.w;
         float ct = 1.0 - (id - 0.5) / 149.0 * 1.93, st = sqrt(saturate(1.0 - ct * ct)), az = id * 2.39996;
         up = normalize(float3(st * cos(az), ct, st * sin(az)) + (s.c - 0.5) * 0.16);
@@ -1993,7 +2006,8 @@ float4 PSCover(FullOut i) : SV_Target
     if (dot(N, P) > 0)
         N = -N;
 
-    if (Misc.z > 0 && z > Misc.z * 0.985)
+    bool painted = Misc.z > 0 && z > Misc.z * 0.985;
+    if (painted)
     {
         // BillyDrop painted over the floor: the circle lies where the floor was.
         float3 ray = RayAt(i.uv);
@@ -2054,8 +2068,39 @@ float4 PSCover(FullOut i) : SV_Target
             }
         }
     }
-    bool mud = Coat.x < 1.5, water = Coat.x > 2.5, frost = !mud && !water;
+    int stuff = (int)(Coat.x + 0.5);
+    bool blood = stuff == 4, slime = stuff == 5, sweat = stuff == 6; // the first two are thick like mud, sweat is clear like water
+    bool mud = stuff == 1 || blood || slime, water = stuff == 3 || sweat, frost = stuff == 2;
     float2 h = 0, soak = 0;
+    float3 dirt = 0; // patches of other soil, grains, little stones
+    float moist = 0; // sweat: how much the skin glows
+    // Props: only what's inside their box. A hand that holds one stays a hand.
+    int box = -1;
+    float3 inBox = 0;
+    if (Wanted.x > 0.5 && Coat.x > 0.5 && !painted)
+    {
+        [loop] for (int b1 = 0; b1 < (int)Goo.y; b1++)
+        {
+            float4 mid4 = Boxes[b1 * 3], extent4 = Boxes[b1 * 3 + 1];
+            float3 at3 = TurnBy(Boxes[b1 * 3 + 2], P - mid4.xyz);
+            float3 out3 = abs(at3) - extent4.xyz - 0.008;
+            bool ground = P.y < extent4.w + 0.025 && N.y > 0.7; // the floor it stands on
+            bool body = Screen.w > 0.5 && someone && (mid4.w < 0.5 || best < 0.055);
+            if (max(out3.x, max(out3.y, out3.z)) < 0.0 && !ground && !body)
+            {
+                box = b1;
+                inBox = at3;
+            }
+        }
+    }
+    if (box >= 0)
+    {
+        which = box * 3;
+        best = second = third = 0;
+        which2 = which3 = -1;
+    }
+    else if (which >= 0 && On[which / 288][(which / 72) & 3] < 0.5)
+        which = -1; // this one stays clean
     if (which >= 0 && best < (Screen.w > 0.5 ? 0.55 : 0.17)) // without the game's marks it could also be a wall
     {
         // Soft where one bone's part goes over into the next one's: everything about as close has a say.
@@ -2063,7 +2108,7 @@ float4 PSCover(FullOut i) : SV_Target
         parts *= parts;
         parts /= parts.x + parts.y + parts.z;
         float body0 = floor((float)which / 72.0) * 72.0;
-        bool face = which == (int)body0 + 15;
+        bool face = box < 0 && which == (int)body0 + 15;
         [loop] for (int turn = 0; turn < 3; turn++)
         {
 float part = parts[turn];
@@ -2075,32 +2120,52 @@ float part = parts[turn];
             float along = saturate(dot(P - Bones[row].xyz, bone1) / max(dot(bone1, bone1), 1e-6));
             float up = lerp(frac(Bones[row].w), frac(Bones[row + 1].w), along) / 0.9;
             float outer = lerp(floor(Bones[row].w), floor(Bones[row + 1].w), along) / 100.0;
-            float3 own = TurnBy(Bones[row + 2], P - Bones[row].xyz) + (float)(row / 3) * 1.37 + frac(Misc.x * 0.61803) * 20.0; // Shuffle: other splats
+            float4 turned = Bones[row + 2];
+            float3 own = TurnBy(turned, P - Bones[row].xyz) + (float)((row / 3) % 24) * 1.37 + On[row / 288][(row / 72) & 3] * 2.71;
+            float3 downhill = TurnBy(turned, normalize(bone1 + float3(0, 1e-5, 0)));
+            if (box >= 0) // a prop: its own up and down, and its corners count as far out
+            {
+                float3 size3 = max(Boxes[box * 3 + 1].xyz, 0.01);
+                turned = Boxes[box * 3 + 2];
+                own = inBox + 40.0 + box * 3.3;
+                up = saturate(inBox.y / size3.y * 0.5 + 0.5);
+                float3 far3 = abs(inBox) / size3;
+                outer = saturate(max(far3.x, max(far3.y, far3.z)) * 1.4 - 0.4);
+                downhill = float3(0, 1, 0);
+            }
+            own += frac(Misc.x * 0.61803) * 20.0; // Shuffle: other splats
             if (!frost)
             {
                 // Mud, thrown up from the wheels: caked at the bottom, less and less further up.
                 // Water, a wave: soaked at the bottom, splashes further up, and drops that stay on the skin.
                 float reach = max(Coat.z, 0.05), size = Coat.w;
-                float much = Coat.y * (water ? 0.62 + 1.45 * exp(-up * up * 5.0 / (reach * reach)) : 0.42 + 1.75 * exp(-up * up * 7.0 / (reach * reach))) * smoothstep(1.35, 0.75, up / reach * 0.62);
+                float much = Coat.y * (blood ? 0.80 : slime ? 0.55 + 1.15 * up * up : sweat ? 0.45 + 0.65 * up : water ? 0.62 + 1.45 * exp(-up * up * 5.0 / (reach * reach)) : 0.42 + 1.75 * exp(-up * up * 7.0 / (reach * reach))) * (slime || sweat ? smoothstep(1.02 - 0.55 * reach, 1.22 - 0.55 * reach, up + 0.1) : smoothstep(1.35, 0.75, up / reach * 0.62)); // slime and sweat come from the top
                 float share = saturate(much);
+                if (mud) // the runnier it is, the longer the drips, down the arms and legs
+                    own -= downhill * dot(own, downhill) * 0.80 * Goo.x;
                 float3 warped = own + (float3(Noise3(own * 55.0), Noise3(own * 55.0 + 9.0), Noise3(own * 55.0 + 21.0)) - 0.5) * 0.012;
                 float crust = Noise3(warped * 13.0 / size) * 0.60 + Noise3(warped * 34.0 / size) * 0.40;
-                float thick = Field(water ? own : warped, water ? 2 : 3, (water ? float3(0.022, 0.011, 1.0) : float3(0.150, 0.062, 0.026)) * size,
-                    share * (water ? float3(0.45, 0.55, 0.0) : float3(0.95, 0.85, 0.75)), water ? float3(0.12, 0.10, 0.0) : float3(0.75, 0.35, 0.30),
+                float thick = Field(water ? own : warped, water ? 2 : 3, (sweat ? float3(0.015, 0.0075, 1.0) : water ? float3(0.022, 0.011, 1.0) : slime ? float3(0.130, 0.058, 0.030) : float3(0.150, 0.062, 0.026)) * size,
+                    share * (water ? float3(0.45, 0.55, 0.0) : float3(0.95, 0.85, 0.75)), water ? float3(0.12, 0.10, 0.0) : lerp(float3(0.85, 0.40, 0.32), float3(0.22, 0.12, 0.08), Goo.x),
                     water ? 0.85 : 1.0, water ? float3(1.0, 0.7, 0.0) : float3(1.0, 0.75, 0.50));
-                if (mud) // where it's thickest it runs together into a crust
+                if (mud && !blood) // where it's thickest it runs together into a crust
                     thick = max(thick, saturate((much - 1.70 + crust * 1.30) * 1.6));
                 h.x += part * thick;
+                if (Goo.z > 0.0 && stuff == 1)
+                    dirt += part * float3(Noise3(own * 21.0) * 0.55 + Noise3(own * 62.0) * 0.45, Noise3(own * 430.0) * 0.6 + Noise3(own * 950.0) * 0.4,
+                        max(Splats(own + 5.0, 0.021, 0.34 * Goo.z, 0.35, 0.62), 0.8 * Splats(own + 11.0, 0.010, 0.42 * Goo.z, 0.35, 0.70)));
+                moist += sweat ? part * share : 0.0;
                 float soaked = Bodies.y;
                 if (soaked > 0.0)
                 {
                     // The water soaks out of the same splats into the cloth around them, and runs down a bit.
-                    float3 low = warped + TurnBy(Bones[row + 2], float3(0, water ? 0.014 : 0.008, 0));
+                    float3 low = warped + TurnBy(turned, float3(0, water ? 0.014 : 0.008, 0));
                     float wide1 = water ? 1.5 : 1.0, far1 = 1.35 + 0.95 * soaked;
                     float w = Field(low, 2, float3(0.150, 0.062, 1.0) * size * wide1, share * float3(0.95, 0.85, 0.0), float3(0.45, 0.25, 0.0), float3(far1, far1 * 1.25, 1.0), 1.0);
                     // Fuzzy, uneven edges, the way water creeps along threads.
                     w = smoothstep(0.0, 0.50, w - 0.16 * (Noise3(own * 40.0) * 0.6 + Noise3(own * 130.0) * 0.4));
-                    w = max(w, smoothstep(0.0, 0.55, much - 1.25 - 0.35 * soaked + crust * 1.10));
+                    if (!blood)
+                        w = max(w, smoothstep(0.0, 0.55, much - 1.25 - 0.35 * soaked + crust * 1.10));
                     float folds = 1.0 - abs(Noise3(own * float3(34.0, 17.0, 34.0) + 3.0) * 2.0 - 1.0); // cloth that clings
                     soak += part * float2(w, folds * folds);
                 }
@@ -2113,19 +2178,25 @@ float part = parts[turn];
             }
         }
         if (face && Coat2.w < 0.5)
-            h = soak = 0;
+            h = soak = moist = 0;
         if (face)
             soak.x *= water ? 0.40 : 0.25; // skin and hair get shiny, but hardly darker
     }
     float wetCloth = mud ? soak.x * saturate(Bodies.y * 1.7) : water ? soak.x * saturate(Bodies.y * 1.3) : 0.0;
     // The relief, from how it changes on screen. (Out here: that can't be asked for inside a branch.)
     float3 px = ddx(P), py = ddy(P);
-    float height = mud ? sqrt(saturate(h.x)) * 0.010 * Coat.w + wetCloth * soak.y * 0.0035 : water ? sqrt(saturate(h.x)) * 0.0045 * Coat.w + wetCloth * soak.y * 0.0035 : h.x * (0.3 + 0.7 * h.y) * 0.0020 * Coat.w;
+    float height = mud ? sqrt(saturate(h.x)) * (blood ? 0.004 : slime ? 0.018 : 0.0105) * lerp(1.1, 0.35, Goo.x) * Coat.w + wetCloth * soak.y * 0.0035 : water ? sqrt(saturate(h.x)) * 0.0045 * Coat.w + wetCloth * soak.y * 0.0035 : h.x * (0.3 + 0.7 * h.y) * 0.0020 * Coat.w;
+    // Too far away to see single grains: they'd only flicker.
+    float metre = Screen.y * abs(CamUp.w) * 0.5 / max(z, 0.05); // pixels per metre
+    float grit = stuff == 1 ? Goo.z : 0.0, near2 = saturate(metre * 0.0022 - 0.35);
+    float stone = smoothstep(0.04, 0.22, dirt.z) * grit * smoothstep(0.10, 0.25, h.x);
+    if (grit > 0.0)
+        height += smoothstep(0.02, 0.12, h.x) * (dirt.y * 0.0016 * near2 + dirt.x * 0.0030 + stone * 0.0032) * grit;
     float2 climb = float2(ddx(height), ddy(height));
     float3 fromRing = P - Ring.xyz;
     float rr = length(fromRing.xz) / max(Ring.w, 0.01);
     float px1 = z * 2.0 / (abs(CamUp.w) * Screen.y) / max(Ring.w, 0.01) / max(-dot(N, normalize(P)), 0.15) * 0.8;
-    if (h.x > 0.0 || wetCloth > 0.0)
+    if (h.x > 0.0 || wetCloth > 0.0 || moist > 0.0)
     {
         float3 r1 = cross(py, N), r2 = cross(N, px);
         float det = dot(px, r1);
@@ -2142,7 +2213,11 @@ float part = parts[turn];
             float drop = smoothstep(0.02, 0.16, h.x), damp = saturate(wetCloth);
             float gleam = (pow(ndh, 26.0) * 0.46 + pow(ndh, 7.0) * 0.08 + pow(1.0 - saturate(dot(Nb, V)), 4.0) * 0.10) * (0.35 + 0.65 * amb);
             float glint = pow(ndh, 48.0) * 1.5 + 0.22 * saturate(-dot(Nb, L) * 0.5 + 0.5) * saturate(dot(Nb, V));
-            sum = gleam * light * damp * (1.0 - drop) + glint * light * drop;
+            // Sweat: skin glows all over, not just where it's wet.
+            if (sweat)
+                gleam = (pow(ndh, 12.0) * 0.40 + pow(ndh, 40.0) * 0.35 + pow(1.0 - saturate(dot(Nb, V)), 3.0) * 0.14) * (0.35 + 0.65 * amb);
+            float glowing = max(damp, moist);
+            sum = (gleam * glowing * (1.0 - drop) + glint * drop) * light * Bodies.z;
             cover = saturate(damp * 0.44 * (1.0 - drop) + drop * (0.05 + 0.26 * (1.0 - saturate(dot(Nb, V)))));
         }
         else if (mud)
@@ -2151,13 +2226,33 @@ float part = parts[turn];
             float dry = saturate(1.0 - Coat1.w);
             float3 c = lerp(Coat1.rgb, Coat2.rgb, saturate(h.x * 1.1));
             c *= lerp(0.78, 1.0, dry) * (0.45 + 0.85 * lit);
-            float wet = pow(ndh, lerp(14.0, 70.0, Coat1.w)) * Coat1.w * 0.85;
+            if (grit > 0.0)
+            {
+                // Real dirt: other soil in patches, sand, little stones, and it dries pale and crusty from the edges in.
+                float3 ochre = float3(1.30, 1.12, 0.80), clay = float3(0.80, 0.84, 0.92);
+                c *= lerp(float3(1, 1, 1), lerp(clay * 0.72, ochre * 1.18, smoothstep(0.28, 0.72, dirt.x)), grit);
+                c = lerp(c, dot(c, float3(0.35, 0.55, 0.10)) * float3(1.12, 1.0, 0.84), 0.38 * grit); // less orange
+                float crumb = (1.0 - smoothstep(0.08, 0.55, h.x + 0.35 * (dirt.x - 0.5))) * grit;
+                c = lerp(c, (dot(c, float3(0.3, 0.6, 0.1)) * 0.5 + c * 0.5) * 1.75 + 0.015, crumb * 0.65);
+                float grain = (dirt.y - 0.5) * near2 * grit;
+                c *= 1.0 + grain * 1.5;
+                c = lerp(c, float3(0.50, 0.43, 0.33) * (0.45 + 0.70 * lit), smoothstep(0.66, 0.78, dirt.y) * 0.55 * near2 * grit);
+                float3 rock = lerp(float3(0.27, 0.26, 0.25), float3(0.44, 0.38, 0.31), smoothstep(0.35, 0.65, dirt.x)) * (0.40 + 0.80 * lit) * (0.85 + 0.3 * dirt.y);
+                c = lerp(c, rock, stone * 0.85);
+            }
+            float wet = pow(ndh, lerp(14.0, 70.0, Coat1.w)) * Coat1.w * 0.85 * Bodies.z * lerp(1.0, 0.15 + 0.85 * smoothstep(0.45, 0.75, dirt.x) * (0.4 + 0.8 * dirt.y), grit); // only the wet patches glisten
             c = c * light + wet * light * (0.35 + 0.65 * wide);
-            m *= 0.97;
+            m *= 0.97 * lerp(1.0, 0.58 + 0.42 * saturate(h.x * 2.2), Goo.x); // thin where it runs
+            if (slime) // clear goo: you see through where it's thin, light gets stuck in it, and its rim is brighter
+            {
+                float rim2 = pow(1.0 - saturate(dot(Nb, V)), 2.0);
+                c = lerp(Coat1.rgb, Coat2.rgb, saturate(h.x * 1.1)) * (0.55 + 0.55 * lit + 0.55 * rim2) * light + wet * light * (0.45 + 0.55 * wide) + pow(ndh, 90.0) * 0.9 * light * Bodies.z;
+                m *= saturate(0.50 + 0.42 * saturate(h.x * 1.6) + 0.30 * rim2);
+            }
             // Wet cloth: darker, with a soft shine on the folds that cling.
             float damp = saturate(wetCloth) * (1.0 - m);
             float gleam = (pow(ndh, 26.0) * 0.42 + pow(1.0 - saturate(dot(Nb, V)), 4.0) * 0.10) * (0.35 + 0.65 * amb);
-            sum = c * m + gleam * light * damp;
+            sum = c * m + (gleam * Bodies.z + (blood ? Coat2.rgb * (0.30 + 0.45 * lit) * 0.50 : 0)) * light * damp; // blood leaves a stain
             cover = m + damp * 0.50;
         }
         else
@@ -2268,7 +2363,7 @@ float4 PSMirror(FullOut i) : SV_Target
         [("VSParticle", "vs_5_0"), ("PSParticle", "ps_5_0"), ("VSSheet", "vs_5_0"), ("PSSheet", "ps_5_0"), ("VSFull", "vs_5_0"), ("PSLight", "ps_5_0"), ("PSMirror", "ps_5_0"), ("PSCover", "ps_5_0")];
 
     private const int MaxFaces = 8;
-    private const int MaxBodies = 8, BodyBones = 24;
+    private const int MaxBodies = 8, BodyBones = 24, MaxProps = 8;
     private const int MaxDrawn = 160000;     // most of them are outside the picture and cost next to nothing
     private const int MaxPlaced = 24000;     // solid ones get sorted out here first, only what's in the picture is drawn
     private const int MaxSheets = 6000;      // real 3D pieces have 128 triangles each
@@ -2284,7 +2379,9 @@ float4 PSMirror(FullOut i) : SV_Target
         public fixed float Faces[MaxFaces * 4];
         public Vector4 Still, RefCam, RefRight, RefUp, RefFwd;
         public fixed float Path[PathStops * 8];
-        public Vector4 Coat, Coat1, Coat2, Ring, RingLook, Wanted, Bodies;
+        public Vector4 Coat, Coat1, Coat2, Ring, RingLook, Wanted, Bodies, Goo;
+        public fixed float On[8];
+        public fixed float Boxes[MaxProps * 12];
         public fixed float Bones[MaxBodies * BodyBones * 12];
     }
 
@@ -2355,6 +2452,14 @@ float4 PSMirror(FullOut i) : SV_Target
     private Vector3 _hungAt;
     private float _hungShare;            // how many of them the camera sees
     private Vector3 _wind = Vector3.UnitX;
+
+    // Bursts have their own spot in the world, and everything holds still while time does, wherever the camera goes.
+    private ParticleSettings? _rootOf;   // the look this was worked out for
+    private int _rootSource;
+    private Vector3 _rootSpot, _rootBody, _rootLevel, _rootAsked;
+    private float _rootFrame, _rootFloor;
+    private (Vector3 Camera, Vector3 Right, Vector3 Up, Vector3 Forward, float X, float Y) _rootView;
+    private bool _placeAgain, _restoreSpot;
     private (Vector3 Camera, Vector3 Forward, float Tan) _lastView;
     private float _stillFor;
     private Vector3 _velocity;                 // how fast they're drifting right now
@@ -2368,6 +2473,10 @@ float4 PSMirror(FullOut i) : SV_Target
     private readonly List<Vector3> _middles = []; // the floor right under each one
     private readonly (Vector3 From, float Out, Vector3 To, float OutTo, Quaternion Back)[] _bones = new (Vector3, float, Vector3, float, Quaternion)[MaxBodies * BodyBones];
     private int _bodies;
+    private readonly float[] _bodyOn = new float[MaxBodies];
+    private readonly (Vector3 Middle, Vector3 Half, Quaternion Back, float Lowest, bool Marked)[] _boxes = new (Vector3, Vector3, Quaternion, float, bool)[MaxProps];
+    private int _props;
+    private readonly global::Brio.Game.WorldObjects.WorldObjectService _worldObjects;
 
     // Where mud, frost and water hold on: from one bone to the next, how far out on the body that is (hands and feet: 100),
     // and how high up it is on someone standing straight (0 = soles, 1 = top of the head). The sixth is the head (the shader counts on it).
@@ -2399,9 +2508,10 @@ float4 PSMirror(FullOut i) : SV_Target
         ("n_sippo_d", "n_sippo_e", 85, 100, 0.3f, 0.24f),
     ];
 
-    public ParticleRenderer(IDalamudPluginInterface pluginInterface, ConfigurationService config, EntityManager entityManager, CoinPurse coins)
+    public ParticleRenderer(IDalamudPluginInterface pluginInterface, ConfigurationService config, EntityManager entityManager, CoinPurse coins, global::Brio.Game.WorldObjects.WorldObjectService worldObjects)
     {
         Instance = this;
+        _worldObjects = worldObjects;
         _pluginInterface = pluginInterface;
         _config = config;
         _entityManager = entityManager;
@@ -2419,6 +2529,12 @@ float4 PSMirror(FullOut i) : SV_Target
     private bool ShouldRun => !_failed && Settings.Enabled && FilmLook.InGPose;
 
     public CoinPurse Coins => _coins;
+
+    /// <summary>Puts the burst down again, where the sliders say it is in the picture right now.</summary>
+    public void PlaceAgain() => _placeAgain = true;
+
+    /// <summary>A scene was loaded: its burst goes back to where it was, not to where the camera happens to look.</summary>
+    public void RestoreSpot() => _restoreSpot = true;
 
     /// <summary>Holds all of them still, or lets them go on from there.</summary>
     public void TogglePause()
@@ -2473,6 +2589,8 @@ float4 PSMirror(FullOut i) : SV_Target
                     injector.WantParticles = false;
                 ReleasePictures();
                 _lastTick = 0;
+                if(!FilmLook.InGPose)
+                    _rootOf = null; // a new GPose, a new picture
                 return;
             }
             if(_device == null && !Initialize())
@@ -2729,7 +2847,7 @@ float4 PSMirror(FullOut i) : SV_Target
             bool front = Settings.ShowFront && (part is Part.Everything or Part.Together or Part.OnlyFront), behind = Settings.ShowBehind && part != Part.OnlyFront;
             v.Extra = new Vector4(v.Extra.X, front ? 1f : 0f, behind ? 1f : 0f, part == Part.OnlyBehindUncut ? 1f : 0f);
             // On your characters belongs to what's in front; the circle on the floor is split like the rest.
-            bool coat = Settings.OnYou != 0 && _bodies > 0 && part is (Part.Everything or Part.Together or Part.OnlyFront);
+            bool coat = Settings.OnYou != 0 && (_bodies > 0 || _props > 0) && part is (Part.Everything or Part.Together or Part.OnlyFront);
             bool circle = Settings.Circle && v.Ring.W > 0f, inFront = part is Part.Everything or Part.Together or Part.OnlyFront, inBack = part != Part.OnlyFront;
             float ice = inFront ? Math.Clamp(Settings.LensIce, 0f, 1f) : 0f;
             if(!front && !behind && !coat && !circle && ice <= 0f)
@@ -2987,7 +3105,64 @@ float4 PSMirror(FullOut i) : SV_Target
             _hungOf = null;
             _layoutDistance = 0f;
         }
+        // Bursts have their own spot. While time stands still (or they're paused), the rest keeps its place too.
+        int fromWay = Math.Clamp(s.Source, 0, ParticleLooks.SourceNames.Length - 1);
+        bool stopped = s.Frozen || WorldStop.IsOn, rooted = s.Rooted(), anchored = !hung && (rooted || stopped), place = false, waiting = false;
+        float fadeBefore = _fade;
+        bool nudged = false;
+        if(!anchored)
+        {
+            _restoreSpot = false; // this scene has nothing to put back
+            if(_rootOf is not null && fromWay == 6)
+                _fade = 0f; // fireworks go back to the picture's sky
+            _rootOf = null;
+        }
+        else
+        {
+            var asked = new Vector3(s.SourceX, s.SourceY, s.SourceZ);
+            bool other = !ReferenceEquals(_rootOf, s) || _rootSource != fromWay;
+            if(other && rooted && _restoreSpot && s.SpotKnown && s.SpotLayout.X > 0f)
+            {
+                // Until everyone from the scene is there, it's only put down for now.
+                waiting = _middles.Count == 0 || (Brio.TryGetService<global::Brio.Services.SceneService>(out var scenes) && scenes.IsLoading);
+                if(!waiting)
+                {
+                    other = false;
+                    _restoreSpot = false;
+                    _rootOf = s;
+                    _rootSource = fromWay;
+                    _rootAsked = asked;
+                    _rootSpot = _middles[0] + s.SpotOff;
+                    _rootLevel = s.SpotWind.LengthSquared() > 0.01f ? Vector3.Normalize(s.SpotWind) : Vector3.UnitX;
+                    _rootBody = closest;
+                    _rootFloor = floor;
+                    _rootView = (camera, right, up, forward, proj.M11, proj.M22);
+                    _layoutDistance = s.SpotLayout.X;
+                    _layoutFrame = _rootFrame = s.SpotLayout.Y;
+                    _layoutZoom = s.SpotLayout.Z;
+                    _layoutView = diagonal;
+                }
+            }
+            nudged = !other && fromWay == 1 && asked != _rootAsked; // its sliders were moved
+            bool gone = false;
+            if(!other && _heads.Count > 0 && fromWay is >= 1 and <= 4)
+            {
+                // Everyone went somewhere else.
+                gone = fromWay != 1 || still;
+                foreach(var head in _heads)
+                    gone &= Vector3.Distance(head, fromWay == 1 ? _rootSpot : _rootBody) > (fromWay == 1 ? 9f : 1f);
+            }
+            if(!waiting)
+                _restoreSpot = false;
+            place = other || ((nudged || gone || _placeAgain) && !(clip && !newClip));
+            _placeAgain = false;
+            if(place && rooted)
+                _layoutDistance = 0f; // sized for this picture
+        }
         if(hung)
+        {
+        }
+        else if(anchored && !(clip && fromWay == 0) && _layoutDistance > 0 && (fromWay != 0 || diagonal <= _layoutView * 1.3f))
         {
         }
         else if(clip && !newClip && _layoutDistance > 0)
@@ -3004,6 +3179,8 @@ float4 PSMirror(FullOut i) : SV_Target
             _layoutZoom = 1f / tanY;
             _fade = 0f;
         }
+        if(nudged)
+            _fade = fadeBefore; // no blinking while you drag the sliders
         float cover = _layoutView * 2f * 1.35f;
 
         // Time stands still while frozen, and during a screenshot (many frames are averaged into one).
@@ -3021,7 +3198,22 @@ float4 PSMirror(FullOut i) : SV_Target
         }
         if(_velocity == Vector3.Zero)
             _wind = level;
+        if(place)
+        {
+            _rootLevel = rooted ? level : _wind;
+            _rootFrame = frame;
+            _rootBody = closest;
+            _rootFloor = floor;
+            _rootView = (camera, right, up, forward, proj.M11, proj.M22);
+        }
         level = _wind;
+        if(anchored)
+        {
+            level = _rootLevel;
+            frame = _rootFrame;
+            closest = _rootBody;
+            floor = _rootFloor;
+        }
         float speed = Math.Clamp(s.Speed, 0.05f, 4f); // slow motion or fast forward
         if(newClip)
         {
@@ -3031,7 +3223,7 @@ float4 PSMirror(FullOut i) : SV_Target
             _clipLevel = level;
             _clipBody = closest;
             _clipFloor = floor;
-            _clipView = (camera, right, up, forward, proj.M11, proj.M22);
+            _clipView = anchored ? _rootView : (camera, right, up, forward, proj.M11, proj.M22);
             _clipCount = 0;
         }
         if(clip)
@@ -3055,17 +3247,20 @@ float4 PSMirror(FullOut i) : SV_Target
             else if(s.Frozen)
                 KeepMoment();
         }
-        if(newClip && !s.Frozen && _clock < Clips.ClipClock.Length * speed)
+        if(newClip && !s.Frozen && !WorldStop.IsOn && _clock < Clips.ClipClock.Length * speed)
         {
             // A loop also shows the moments before its beginning: leave room for them.
             float more = Clips.ClipClock.Length * speed;
             _clock += more;
             _drift += velocity * more;
         }
-        // In a clip they always move, from the moment they're at (also when that one is paused).
+        // In a clip they move from the moment they're at, also when that one is paused. Only with time stopped they don't: that's the frozen moment you fly through.
         float clock = _clock;
         var drift = _drift;
-        if(clip)
+        if(clip && WorldStop.IsOn)
+        {
+        }
+        else if(clip)
         {
             float into = Clips.ClipClock.Time * speed;
             clock += into;
@@ -3086,7 +3281,7 @@ float4 PSMirror(FullOut i) : SV_Target
         upright = upright.LengthSquared() > 1e-4f ? Vector2.Normalize(upright) : Vector2.UnitY;
 
         // Only part of each box is in the picture: draw more, so the amount on screen is what was asked for.
-        int source = Math.Clamp(s.Source, 0, ParticleLooks.SourceNames.Length - 1);
+        int source = fromWay;
         float inView = source == 0 ? 4f * tanX * tanY / (cover * cover) : 1f;
         count = (uint)Math.Clamp(s.Amount / MathF.Max(inView, 0.02f), 1f, IsSheet(s.Shape) ? MaxSheets : MaxDrawn);
         if(s.Amount <= 0f)
@@ -3147,6 +3342,23 @@ float4 PSMirror(FullOut i) : SV_Target
         var spot = (forward * spotAt)
             + (pictureRight * (s.SourceX * (sideways ? tanY : tanX) * spotAt))
             + (pictureUp * (s.SourceY * (sideways ? tanX : tanY) * spotAt));
+        if(place)
+        {
+            _rootSpot = camera + spot;
+            _rootAsked = new Vector3(s.SourceX, s.SourceY, s.SourceZ);
+            _rootSource = fromWay;
+            _rootOf = waiting ? null : s;
+        }
+        if(anchored)
+            spot = _rootSpot - camera;
+        if(rooted && !waiting && _middles.Count > 0)
+        {
+            // For the next time this scene is loaded.
+            s.SpotKnown = true;
+            s.SpotOff = _rootSpot - _middles[0];
+            s.SpotWind = _rootLevel;
+            s.SpotLayout = new Vector3(_layoutDistance, _rootFrame, _layoutZoom);
+        }
         if(newClip)
             _clipSpot = camera + spot;
         if(clip)
@@ -3176,21 +3388,41 @@ float4 PSMirror(FullOut i) : SV_Target
         v.Source = new Vector4(spot, source);
         v.Burst = new Vector4(Math.Clamp(s.Power, 0f, 5f), Math.Clamp(s.Spread, 0f, 3f), Math.Clamp(s.Waves, 0f, 1f), frame);
         v.Body = new Vector4(closest - camera - (Vector3.UnitY * MathF.Min(0.45f, frame * 0.25f)), s.Wind * frame);
-        float change = Clips.ClipClock.ChangeOver;
+        float change = WorldStop.IsOn ? 0f : Clips.ClipClock.ChangeOver;
         v.Purse = new Vector4(_coins.Count, change, change > 0f ? 1f : 0f, GroupSize(s) is var size and > 0 ? size + Math.Clamp(s.Together, 0.001f, 0.995f) : 0f);
         // Zooming in makes them bigger, like everything else.
         v.Still = new Vector4(_layoutDistance / (tanY * _layoutZoom), stops, level.X, level.Z);
-        var seen = clip ? _clipView : (camera, right, up, forward, proj.M11, proj.M22);
-        v.RefCam = new Vector4(seen.Item1, 0f);
+        var seen = clip ? _clipView : anchored ? _rootView : (camera, right, up, forward, proj.M11, proj.M22);
+        v.RefCam = new Vector4(seen.Item1, rooted ? 1f : 0f);
         v.RefRight = new Vector4(seen.Item2, seen.Item5);
         v.RefUp = new Vector4(seen.Item3, seen.Item6);
         v.RefFwd = new Vector4(seen.Item4, 0f);
         v.Coat = new Vector4(s.OnYou, Math.Clamp(s.OnYouAmount, 0f, 1f), Math.Clamp(s.OnYouReach, 0.1f, 2f), Math.Clamp(s.OnYouSize, 0.3f, 3f));
-        v.Coat1 = new Vector4(s.OnYouColor, Math.Clamp(s.OnYouWet, 0f, 1f));
-        v.Coat2 = new Vector4(s.OnYouColor2, s.OnYouFace ? 1f : 0f);
+        bool same = s.OnYouFollows();
+        v.Coat1 = new Vector4(same ? s.Color : s.OnYouColor, Math.Clamp(s.OnYouWet, 0f, 1f));
+        v.Coat2 = new Vector4(same ? s.Color2 : s.OnYouColor2, s.OnYouFace ? 1f : 0f);
         v.Ring = float.IsNaN(ringAt.X) || !s.Circle ? default : new Vector4(ringAt - camera, Math.Clamp(s.CircleSize, 0.2f, 8f));
         v.RingLook = new Vector4(s.CircleColor, Math.Clamp(s.CircleGlow, 0f, 3f));
-        v.Bodies = new Vector4(_bodies, Math.Clamp(s.OnYouSoak, 0f, 1f), 0f, 1f);
+        v.Bodies = new Vector4(_bodies, Math.Clamp(s.OnYouSoak, 0f, 1f), Math.Clamp(s.Shine, 0f, 2f), 1f);
+        v.Goo = new Vector4(Math.Clamp(s.Runny ?? ParticleLooks.UsualRunny(s.OnYou), 0f, 1f), _props, s.OnYou is 0 or 1 ? Math.Clamp(s.Grit, 0f, 1f) : 0f, 0f);
+        for(int i = 0; i < _bodies; i++)
+            v.On[i] = _bodyOn[i];
+        for(int i = 0; i < _props; i++)
+        {
+            var (middle, half, back, lowest, marked) = _boxes[i];
+            v.Boxes[i * 12] = middle.X - camera.X;
+            v.Boxes[(i * 12) + 1] = middle.Y - camera.Y;
+            v.Boxes[(i * 12) + 2] = middle.Z - camera.Z;
+            v.Boxes[(i * 12) + 3] = marked ? 1f : 0f;
+            v.Boxes[(i * 12) + 4] = half.X;
+            v.Boxes[(i * 12) + 5] = half.Y;
+            v.Boxes[(i * 12) + 6] = half.Z;
+            v.Boxes[(i * 12) + 7] = lowest - camera.Y;
+            v.Boxes[(i * 12) + 8] = back.X;
+            v.Boxes[(i * 12) + 9] = back.Y;
+            v.Boxes[(i * 12) + 10] = back.Z;
+            v.Boxes[(i * 12) + 11] = back.W;
+        }
         fixed(float* bones = v.Bones)
         for(int i = 0; i < _bodies * BodyBones; i++)
         {
@@ -3491,7 +3723,13 @@ float4 PSMirror(FullOut i) : SV_Target
         _floors.Clear();
         _middles.Clear();
         _bodies = 0;
-        foreach(var actor in _entityManager.TryGetAllActors())
+        FindProps();
+        // The ones that get it come first: there's room for 8. The others only matter next to them.
+        var keys = Settings.OnYou != 0 ? CoatTargets().Where(x => !x.Prop).ToDictionary(x => x.Id, x => (x.Key, x.On)) : [];
+        var actors = _entityManager.TryGetAllActors().ToList();
+        if(keys.Count > MaxBodies)
+            actors = [.. actors.OrderBy(a => keys.TryGetValue(a.Id, out var k) && !k.On)];
+        foreach(var actor in actors)
         {
             try
             {
@@ -3517,13 +3755,150 @@ float4 PSMirror(FullOut i) : SV_Target
                     var middle = hips is not null ? Vector3.Transform(hips.LastTransform.Position, model) : _heads[^1];
                     _middles.Add(middle with { Y = _floors[^1] });
                     if(hips is not null && Settings.OnYou != 0 && _bodies < MaxBodies)
+                    {
+                        _bodyOn[_bodies] = !keys.TryGetValue(actor.Id, out var mine) ? 1f : mine.On ? NumberOf(mine.Key) : 0f;
                         FindBones(skeleton, model, (Quaternion)body->CharacterBase.DrawObject.Object.Rotation, _heads[^1].Y);
+                    }
                 }
             }
             catch(Exception ex)
             {
                 Brio.Log.Debug(ex, "[Particles] Skipped an actor.");
             }
+        }
+    }
+
+    // ---------- Who gets it: characters unless you untick them, props once you tick them ----------
+
+    public readonly record struct CoatTarget(EntityId Id, string Key, string Name, bool Prop, bool On);
+
+    /// <summary>Everyone and everything that mud, frost and so on can be on.</summary>
+    public List<CoatTarget> CoatTargets()
+    {
+        var s = Settings;
+        var list = new List<CoatTarget>();
+        var taken = new Dictionary<string, int>();
+        string KeyOf(string name)
+        {
+            // Two can have the same name.
+            int n = taken[name] = taken.GetValueOrDefault(name) + 1;
+            return n == 1 ? name : $"{name} #{n}";
+        }
+        foreach(var actor in _entityManager.TryGetAllActors())
+        {
+            var key = KeyOf(actor.FriendlyName);
+            list.Add(new(actor.Id, key, key, false, s.CoatNot?.Contains(key) != true));
+        }
+        foreach(var thing in _worldObjects.SpawnedEntities)
+        {
+            if(thing.GameBgObject is not { IsValid: true } obj || obj.ObjectType == global::Brio.Game.WorldObjects.WorldObjectType.StaticVfx)
+                continue;
+            var key = KeyOf(thing.FriendlyName);
+            list.Add(new(thing.Id, key, key, true, s.CoatAlso?.Contains(key) == true));
+        }
+        return list;
+    }
+
+    // Its own splats, the same ones every time.
+    private static float NumberOf(string key)
+    {
+        uint n = 17;
+        foreach(var c in key)
+            n = unchecked((n * 31) + c);
+        return 1f + (n % 29);
+    }
+
+    private void FindProps()
+    {
+        _props = 0;
+        if(Settings.OnYou == 0 || Settings.CoatAlso is not { Count: > 0 })
+            return;
+        var things = _worldObjects.SpawnedEntities;
+        foreach(var target in CoatTargets())
+        {
+            if(!target.Prop || !target.On || _props >= MaxProps)
+                continue;
+            try
+            {
+                if(things.FirstOrDefault(t => t.Id == target.Id)?.GameBgObject is { IsValid: true, IsVisible: true } obj && Measure(obj, out var found))
+                    _boxes[_props++] = found;
+            }
+            catch(Exception ex)
+            {
+                Brio.Log.Debug(ex, "[Particles] Skipped a prop.");
+            }
+        }
+    }
+
+    // The box around a prop, turned along with it.
+    private static bool Measure(global::Brio.Game.WorldObjects.IWorldObject obj, out (Vector3 Middle, Vector3 Half, Quaternion Back, float Lowest, bool Marked) box)
+    {
+        var place = obj is global::Brio.Game.WorldObjects.WorldObject own ? own.GetTransform() : obj.Transform;
+        var turn = place.Rotation.LengthSquared() > 0.01f ? Quaternion.Normalize(place.Rotation) : Quaternion.Identity;
+        var back = Quaternion.Conjugate(turn);
+        Vector3 min = new(float.MaxValue), max = new(float.MinValue);
+        float lowest = float.MaxValue;
+        if(obj is global::Brio.Game.WorldObjects.Objects.FurnitureObject furniture)
+            AddPieces(&furniture.SGL->Instances, 0, place.Position, back, ref min, ref max, ref lowest);
+        else
+            Add((FFXIVClientStructs.FFXIV.Client.Graphics.Scene.DrawObject*)obj.Address, place.Position, back, ref min, ref max, ref lowest);
+        box = default;
+        if(!(max.X >= min.X) || Vector3.Distance(min, max) > 60f)
+            return false;
+        box = (place.Position + Vector3.Transform((min + max) * 0.5f, turn), Vector3.Max((max - min) * 0.5f, new Vector3(0.01f)), back, lowest, obj.ObjectType == global::Brio.Game.WorldObjects.WorldObjectType.Prop);
+        return true;
+    }
+
+    private static void AddPieces(FFXIVClientStructs.FFXIV.Client.LayoutEngine.Node.ChildNodeContainer* container, int deep, Vector3 origin, Quaternion back, ref Vector3 min, ref Vector3 max, ref float lowest)
+    {
+        if(deep > 4)
+            return;
+        foreach(var child in container->Instances)
+        {
+            var node = child.Value;
+            if(node == null || node->Instance == null)
+                continue;
+            if(node->Instance->Id.Type == FFXIVClientStructs.FFXIV.Client.LayoutEngine.InstanceType.SharedGroup)
+                AddPieces(&((FFXIVClientStructs.FFXIV.Client.LayoutEngine.Group.SharedGroupLayoutInstance*)node->Instance)->Instances, deep + 1, origin, back, ref min, ref max, ref lowest);
+            else if(node->Instance->Id.Type == FFXIVClientStructs.FFXIV.Client.LayoutEngine.InstanceType.BgPart)
+                Add((FFXIVClientStructs.FFXIV.Client.Graphics.Scene.DrawObject*)node->Instance->GetGraphics(), origin, back, ref min, ref max, ref lowest);
+        }
+    }
+
+    private static void Add(FFXIVClientStructs.FFXIV.Client.Graphics.Scene.DrawObject* draw, Vector3 origin, Quaternion back, ref Vector3 min, ref Vector3 max, ref float lowest)
+    {
+        if(draw == null)
+            return;
+        if(draw->GetObjectType() == FFXIVClientStructs.FFXIV.Client.Graphics.Scene.ObjectType.BgObject)
+        {
+            var bg = (global::Brio.Game.WorldObjects.Interop.BgObjectEx*)draw;
+            if(bg->ModelResourceHandle == null || bg->ModelResourceHandle->LoadState != 7)
+                return; // not loaded yet: asking for its box would crash
+        }
+        FFXIVClientStructs.FFXIV.Common.Math.AxisAlignedBounds straight;
+        draw->ComputeAxisAlignedBounds(&straight);
+        Vector3 low = Vector3.Min((Vector3)straight.Min, (Vector3)straight.Max), high = Vector3.Max((Vector3)straight.Min, (Vector3)straight.Max);
+        if(float.IsNaN(low.X) || float.IsNaN(high.X) || Vector3.Distance(low, high) > 200f)
+            return;
+        lowest = MathF.Min(lowest, low.Y);
+        FFXIVClientStructs.FFXIV.Common.Math.OrientedBounds tilted;
+        draw->ComputeOrientedBounds(&tilted);
+        Matrix4x4 to = tilted.Transform;
+        Vector3 half = tilted.HalfExtents, slack = ((high - low) * 0.15f) + new Vector3(0.05f);
+        Span<Vector3> corners = stackalloc Vector3[8];
+        bool fits = true;
+        for(int i = 0; i < 8; i++)
+        {
+            corners[i] = Vector3.Transform(new Vector3((i & 1) == 0 ? -half.X : half.X, (i & 2) == 0 ? -half.Y : half.Y, (i & 4) == 0 ? -half.Z : half.Z), to);
+            fits &= Vector3.Clamp(corners[i], low - slack, high + slack) == corners[i];
+        }
+        for(int i = 0; i < 8; i++)
+        {
+            // If the tilted box makes no sense, the straight one does.
+            var corner = fits ? corners[i] : new Vector3((i & 1) == 0 ? low.X : high.X, (i & 2) == 0 ? low.Y : high.Y, (i & 4) == 0 ? low.Z : high.Z);
+            corner = Vector3.Transform(corner - origin, back);
+            min = Vector3.Min(min, corner);
+            max = Vector3.Max(max, corner);
         }
     }
 

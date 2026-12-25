@@ -20,7 +20,7 @@
 - Stop time: one button freezes the whole world, and you can still fly the camera through it.
 
 **PixieDot** (petals, snow, lanterns & more)
-- 43 looks that sit in your scene, some behind your characters and some in front: snow, cherry blossoms, rose petals, dandelion seeds, glowing paper lanterns, rain, beach splash, fire sparks, electricity, smoke, floor fog, steam, butterflies, fireworks, falling money, spinning coins and more.
+- 46 looks that sit in your scene, some behind your characters and some in front: snow, cherry blossoms, rose petals, dandelion seeds, glowing paper lanterns, rain, beach splash, fire sparks, electricity, smoke, floor fog, steam, butterflies, fireworks, falling money, spinning coins and more.
 - Mud, frost or water right on your characters, in every pose, wet clothes included. A magic circle under them, or ice on the lens. All of it goes with any look.
 - Sliders for how they look, how they move and where they come from. Save your own looks, and add your own coin pictures.
 - Screenshots save them as separate transparent layers (in front and behind), ready for Photoshop.

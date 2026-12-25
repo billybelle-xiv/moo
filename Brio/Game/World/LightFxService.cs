@@ -327,7 +327,8 @@ public unsafe class LightFxService : IDisposable
             else
                 _clock.Start();
             // In a clip everything follows the clip's own clock, one picture at a time.
-            double t = Clips.ClipClock.Active ? Clips.ClipClock.Time : _clock.Elapsed.TotalSeconds;
+            // With time stopped they stay as they are, there too.
+            double t = Clips.ClipClock.Active && !WorldStop.IsOn ? Clips.ClipClock.Time : _clock.Elapsed.TotalSeconds;
             var alive = new HashSet<nint>();
             foreach(var entity in _lighting.SpawnedLightEntities)
             {
@@ -682,7 +683,9 @@ public unsafe class LightFxService : IDisposable
                 }
                 fx.Home = bonePos + Vector3.Transform(fx.Offset, actorRot);
             }
-            float period = Clips.ClipClock.FitPeriod(Math.Clamp(fx.MotionTime, 0.2f, 120f));
+            float period = Math.Clamp(fx.MotionTime, 0.2f, 120f);
+            if(!WorldStop.IsOn)
+                period = Clips.ClipClock.FitPeriod(period);
             float turn = (float)((t / period) % 1.0);
             if(fx.MotionBack)
                 turn = (1f - turn) % 1f;

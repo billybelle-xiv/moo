@@ -51,18 +51,33 @@ public class ParticleSettings
 
     public List<string>? Coins { get; set; }          // the ticked coins (null = not chosen yet)
 
-    public bool? StayPut { get; set; }                // everywhere: hung around your character for good (null = only lanterns do)
+    public bool? StayPut { get; set; }                // everywhere: hung around your character for good (null = lanterns and bursts do)
     public float StayDistance { get; set; }           // the camera distance their size was made for (0 = not hung up yet)
+    // A burst has its own spot in the world too, like the lanterns: the picture only says where it's put down.
+    public bool Rooted() => Source == 1 && (StayPut ?? true);
+    // Where that is, so a saved scene brings it back: from your first character, which way the wind blows, and the sizes it was made for
+    public bool SpotKnown { get; set; }
+    public Vector3 SpotOff { get; set; }
+    public Vector3 SpotWind { get; set; }
+    public Vector3 SpotLayout { get; set; }
     public bool Stays() => Source == 0 && (StayPut ?? Shape is >= 33 and <= 37);
     public bool Extras() => OnYou != 0 || Circle || LensIce > 0f;
 
     // On top of any look: something on your characters, a magic circle under you, ice on the lens
-    public int OnYou { get; set; }                    // 0 = nothing, 1 = mud, 2 = frost, 3 = water
+    public int OnYou { get; set; }                    // 0 = nothing, 1 = mud, 2 = frost, 3 = water, 4 = blood, 5 = slime, 6 = sweat
     public float OnYouAmount { get; set; } = 0.6f;
     public float OnYouReach { get; set; } = 1f;       // mud: how far up. Frost: how far in from hands and feet
     public float OnYouSize { get; set; } = 1f;
     public float OnYouWet { get; set; } = 0.6f;       // mud only
     public float OnYouSoak { get; set; } = 0.6f;      // mud and water: wet cloth
+    public float Shine { get; set; } = 0.4f;          // mud and water, in the air and on you
+    public float Grit { get; set; } = 0.7f;           // mud only: sand, little stones, crusty edges
+    public float? Runny { get; set; }                 // 0 = thick and lumpy, 1 = thin, with long drips (null = what's usual for it)
+    public bool? OnYouSame { get; set; }              // the same color as what's in the air (null = until you pick your own)
+    public List<string>? CoatNot { get; set; }        // characters that stay clean
+    public List<string>? CoatAlso { get; set; }       // props that get it too
+    /// <summary>What's on you takes the color of what's flying.</summary>
+    public bool OnYouFollows() => Shape == 39 && (OnYou is 1 or 4 or 5) && (OnYouSame ?? OnYouColor == ParticleLooks.UsualColor(OnYou));
     public bool OnYouFace { get; set; } = true;
     public Vector3 OnYouColor { get; set; } = ParticleLooks.MudColor;
     public Vector3 OnYouColor2 { get; set; } = ParticleLooks.MudColor2;
@@ -93,6 +108,12 @@ public class SavedParticleLook
 public static class ParticleLooks
 {
     public static readonly Vector3 MudColor = new(0.23f, 0.145f, 0.08f), MudColor2 = new(0.38f, 0.26f, 0.155f);
+    public static Vector3 UsualColor(int onYou) => onYou switch { 1 => MudColor, 4 => BloodColor, 5 => SlimeColor, _ => FrostColor };
+    public static Vector3 UsualColor2(int onYou) => onYou switch { 1 => MudColor2, 4 => BloodColor2, 5 => SlimeColor2, _ => FrostColor2 };
+    public static float UsualShine(int onYou) => onYou switch { 1 => 0.4f, 4 => 0.6f, 5 => 1.2f, _ => 1f };
+    public static float UsualRunny(int onYou) => onYou switch { 4 => 0.5f, 5 => 0.75f, _ => 0.1f };
+    public static readonly Vector3 BloodColor = new(0.30f, 0.008f, 0.012f), BloodColor2 = new(0.42f, 0.02f, 0.02f);
+    public static readonly Vector3 SlimeColor = new(0.30f, 0.78f, 0.16f), SlimeColor2 = new(0.14f, 0.52f, 0.10f);
     public static readonly Vector3 FrostColor = new(0.95f, 0.98f, 1f), FrostColor2 = new(0.62f, 0.80f, 0.96f);
 
     public static readonly string[] ShapeNames =
@@ -100,7 +121,7 @@ public static class ParticleLooks
          "Snow crystal (3D)", "Petal (3D)", "Leaf (3D)", "Confetti (3D)", "Water drop", "Fire spark", "Lightning",
          "Smoke", "Underwater", "Drop on the lens", "Firework", "Feather (3D)", "Butterfly (3D)", "Cow money (3D)", "$1 bill (3D)", "$100 bill (3D)", "$1 and $100 bills (3D)", "Coins (3D)",
          "Rose petal (3D)", "Red lantern (3D)", "Festival lantern (3D)", "Plain paper lantern (3D)", "Lanterns, all three (3D)", "Sky lantern (3D)",
-         "Dandelion seed (3D)", "Mud", "Magic rune", "Light with a tail"];
+         "Dandelion seed (3D)", "Mud and goo", "Magic rune", "Light with a tail"];
 
     public static readonly string[] SourceNames =
         ["Everywhere", "Bursting from a spot", "Around your character", "Swirling up around you", "Along the floor", "On the camera lens", "Fireworks in the sky"];
@@ -163,7 +184,7 @@ public static class ParticleLooks
         {
             Shape = 18, Source = 1, Amount = 6000, Size = 1.7f, Variety = 1f, Softness = 0.08f, Fall = 0.62f, Wind = 0.05f, Sway = 0.15f, Streak = 0.55f, Opacity = 0.95f, Glow = 0, SceneLight = 0.8f,
             SourceX = -0.35f, SourceY = -1.15f, SourceZ = 0.3f, Power = 2.4f, Spread = 0.7f, Waves = 0.85f, Blur = 0.6f, Color = new(1f, 1f, 1f), Color2 = new(0.86f, 0.95f, 1f),
-            OnYou = 3, OnYouAmount = 0.65f, OnYouReach = 1.1f, OnYouSoak = 0.8f,
+            OnYou = 3, OnYouAmount = 0.65f, OnYouReach = 1.1f, OnYouSoak = 0.8f, Shine = 1f,
         }),
         new("Mud splash", "Dirt bikes, four-wheelers, a very good puddle: mud flying up, and all over you.\nIt sticks to your characters in every pose. See On your character below.", new()
         {
@@ -180,6 +201,23 @@ public static class ParticleLooks
         {
             Shape = 39, Source = 5, Amount = 26, Size = 15f, Variety = 1f, Softness = 0.22f, Fall = 0, Wind = 0, Sway = 0, Streak = 0, Spin = 0, Opacity = 1, Glow = 0, SceneLight = 0.45f,
             Power = 0.25f, Blur = 0, Color = new(0.22f, 0.14f, 0.08f), Color2 = new(0.36f, 0.25f, 0.15f), OnYou = 1, OnYouAmount = 0.55f, OnYouReach = 0.9f, OnYouWet = 0.7f,
+        }),
+        new("Blood splatter", "For battle-worn heroes, vampires and spooky season: drops in the air, and stains on skin and clothes.", new()
+        {
+            Shape = 39, Source = 1, Amount = 420, Size = 1.1f, Variety = 1f, Softness = 0.10f, Fall = 0.55f, Wind = 0.03f, Sway = 0.05f, Streak = 1.1f, Opacity = 1f, Glow = 0, SceneLight = 0.45f,
+            SourceX = -0.35f, SourceY = -0.45f, SourceZ = 0.1f, Power = 1.3f, Spread = 0.9f, Waves = 0.8f, Blur = 0.5f, Color = new(0.32f, 0.01f, 0.015f), Color2 = new(0.45f, 0.02f, 0.02f),
+            OnYou = 4, OnYouAmount = 0.5f, OnYouReach = 1.4f, OnYouWet = 0.6f, OnYouSoak = 0.5f, Shine = 0.6f, OnYouColor = BloodColor, OnYouColor2 = BloodColor2,
+        }),
+        new("Slime", "Green, gooey and dripping: lost a fight with a flan? It runs down from above, along arms and legs.\nTry purple or blue too.", new()
+        {
+            Shape = 39, Source = 1, Amount = 260, Size = 2.4f, Variety = 1f, Softness = 0.10f, Fall = 0.50f, Wind = 0, Sway = 0.1f, Streak = 0.9f, Opacity = 0.92f, Glow = 0.03f, SceneLight = 0.5f,
+            SourceX = 0, SourceY = 1.15f, SourceZ = 0, Power = 0.35f, Spread = 1.6f, Waves = 0.4f, Blur = 0.5f, Color = new(0.34f, 0.85f, 0.18f), Color2 = new(0.18f, 0.62f, 0.12f),
+            OnYou = 5, OnYouAmount = 0.75f, OnYouReach = 1.2f, OnYouWet = 1f, OnYouSoak = 0.2f, Shine = 1.2f, OnYouColor = SlimeColor, OnYouColor2 = SlimeColor2,
+        }),
+        new("Sweat", "Gym day, a hot summer, or the last stretch of a long fight: tiny beads and a glow on the skin.\nNothing in the air.", new()
+        {
+            Shape = 18, Source = 1, Amount = 0, Size = 0.6f, Softness = 0.08f, Fall = 0.5f, Glow = 0, Power = 0.4f,
+            OnYou = 6, OnYouAmount = 0.55f, OnYouReach = 1.6f, OnYouSoak = 0f, Shine = 1f,
         }),
         new("Frostbite", "Frost creeping up from fingers and toes, with ice dust glinting in the air.", new()
         {
@@ -220,7 +258,7 @@ public static class ParticleLooks
         new("Steam", "Hot spring, sauna, or a very hot bath: steam curling up off the floor or the water around you.\nIt leaves a few drops on you. Fall sets how fast it climbs, Height how high.", new()
         {
             Shape = 21, Source = 4, Amount = 260, Size = 74f, Variety = 0.5f, Fall = -0.10f, Wind = 0.015f, Sway = 0.8f, Streak = 0, Spin = 0.6f, Opacity = 0.62f, Glow = 0, SceneLight = 1f,
-            Power = 1f, Spread = 0.8f, Blur = 0, Color = new(1f, 1f, 1f), Color2 = new(0.92f, 0.95f, 1f), OnYou = 3, OnYouAmount = 0.5f, OnYouReach = 2f, OnYouSize = 0.6f, OnYouSoak = 0f,
+            Power = 1f, Spread = 0.8f, Blur = 0, Color = new(1f, 1f, 1f), Color2 = new(0.92f, 0.95f, 1f), OnYou = 3, OnYouAmount = 0.5f, OnYouReach = 2f, OnYouSize = 0.6f, OnYouSoak = 0f, Shine = 1f,
         }),
         new("Magic circle", "A glowing circle of runes turning on the floor under you, with sparks rising from it.\nIt lights you up from below. See Magic circle below for its size and color.", new()
         {
@@ -335,6 +373,8 @@ public static class ParticleLooks
         s.ShowFront = old.ShowFront;
         s.Coins = look.Coins ?? old.Coins;
         s.ShowBehind = old.ShowBehind;
+        s.CoatNot = look.CoatNot ?? old.CoatNot; // who gets it is about your scene, not the look
+        s.CoatAlso = look.CoatAlso ?? old.CoatAlso;
         s.Frozen = old.Frozen;
         s.Speed = old.Speed;
         s.HeldTime = 0f; // a look never jumps in time: it goes on from the moment you're at
