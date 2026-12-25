@@ -129,7 +129,7 @@ guide:
       - "Press Pause when they look good, then take your shot."
     items:
       - "Click PixieDot in the list (right under BillyDrop) and pick one of the 46 looks from the dropdown (the arrow next to it undoes your last pick, sliders included): snow, cherry blossoms, rose petals, dandelion seeds, lanterns, rain, beach splash, mud, frost, fire sparks, electricity, smoke, floor fog, steam, runes, butterflies, fireworks, falling money and more. The eye turns PixieDot on and off, and clicking a look again puts its sliders back. The little arrow next to a slider or color puts back only that one."
-      - "They're really in the scene: some go behind your characters and some in front, and Keep faces clear (on by default) stops anything drifting over a face. In front of you and Behind you turn each side on or off."
+      - "They're really in the scene: some go behind your characters and some in front, and Keep faces clear (on by default) stops anything drifting over a face or sticking to it. In front of you and Behind you turn each side on or off."
       - "How they look: shape, two colors that mix, how many, size, softness, brightness, glow and twinkle. Match scene light makes them pick up the color and brightness around them. Shapes marked (3D) turn in the air and catch the light; the ones marked (cute) are the simple drawn versions."
       - "How they move: rise or fall, wind, sway, spin, and Streak for a slow shutter look. Shuffle gives you a new arrangement."
       - "Pause holds every petal and flake exactly where it is (falling, spinning, glowing, everything) until you press Play. It's at the top of the settings and next to PixieDot in the list, and you can give it a hotkey in Settings > Input > BillyBrio."
@@ -383,6 +383,12 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.0.85"
+    date: "December 25th 2026"
+    tagline: "Mud that stays put"
+    items:
+      - "Fix: mud, blood and slime slid around on hands and heads whenever a wrist or neck moved. They stick now. Your splats may land in different spots than before; Shuffle gives you new ones."
+      - "Fix: Keep faces clear only stopped what was flying past. Now mud, frost, sweat and the rest stay off the skin of the face too, and long streaks don't cross it anymore. Want a muddy face or frozen cheeks? Turn it off."
   - version: "1.0.84"
     date: "December 25th 2026"
     tagline: "Stop time, for real this time"

@@ -441,7 +441,7 @@ public class ParticlesWidget(ParticlesCapability capability) : Widget<ParticlesC
                 s.KeepFacesClear = clear;
                 s_changed = true;
             }
-            Tip("Nothing drifts in front of your characters' faces.");
+            Tip("Nothing drifts in front of your characters' faces, and no mud, frost, sweat or the like sticks to them.\nTurn it off for a muddy face or frozen cheeks.");
             if(s.KeepFacesClear)
                 Slider("facesize", s.FaceSize, 0.3f, 3f, "Clear area %.2f", "How much room around each face.", x => s.FaceSize = x);
         }
@@ -565,10 +565,20 @@ public class ParticlesWidget(ParticlesCapability capability) : Widget<ParticlesC
                     ResetColor(nameof(s.OnYouColor2));
                 }
                 bool face = s.OnYouFace;
-                if(ImBrio.Checkbox("On the face and hair too###pt_oy_face", ref face))
+                if(ImBrio.Checkbox("On the head and hair too###pt_oy_face", ref face))
                 {
                     s.OnYouFace = face;
                     s_changed = true;
+                }
+                if(s.OnYouFace)
+                {
+                    bool clear = s.KeepFacesClear;
+                    if(ImBrio.Checkbox("Keep faces clear###pt_oy_clear", ref clear))
+                    {
+                        s.KeepFacesClear = clear;
+                        s_changed = true;
+                    }
+                    Tip("Hair and ears still get it, the face doesn't. The same button as the one further up.");
                 }
                 DrawTargets(renderer, s);
             }

@@ -73,6 +73,7 @@ cbuffer Particles : register(b0)
     float4 Goo;      // how runny it is, how many props, how much dirt and grit is in it
     float4 On[2];    // per character: 0 = stays clean, otherwise a number of its own for its splats
     float4 Boxes[24]; // 8 props, 3 each: middle (w = 1: the game marks it like a character), half its size (w = its lowest point), how it's turned the other way
+    float4 FaceAt[8]; // per character: the middle of the face, and how much around it stays clean (0 = nothing)
     float4 Bones[576]; // 8 characters x 24 bones, 3 each: from (w = how far out on the body, 100 = hands and feet, plus how high up on it, 0 to 0.9), to (w = the same), how it's turned.
 };
 
@@ -553,6 +554,17 @@ PIn VSParticle(uint vid : SV_VertexID, uint nr : SV_InstanceID)
         }
     }
     float2 right = float2(up.y, -up.x);
+    if (stretch > 1.0) // a long streak: no part of it goes over a face
+    {
+        [loop] for (int f1 = 0; f1 < (int)Misc.y; f1++)
+        {
+            float4 clear1 = Faces[f1];
+            float2 streak = float2(up.x, -up.y), to1 = clear1.xy - s.px;
+            float2 off1 = to1 - streak * clamp(dot(to1, streak), -stretch * R, stretch * R);
+            if (s.z < clear1.w + 0.12)
+                s.alpha *= smoothstep(0.85, 1.15, length(off1) / (clear1.z + R));
+        }
+    }
 
     float soft = max(Look.z, 1.1 / R);
     float reach = 1.15 + 3.0 * (shape == 0 ? soft : soft * 0.35) + 0.4 * s.blurred + 2.2 * saturate(Fx.y * 3.0);
@@ -2121,19 +2133,30 @@ float part = parts[turn];
             float up = lerp(frac(Bones[row].w), frac(Bones[row + 1].w), along) / 0.9;
             float outer = lerp(floor(Bones[row].w), floor(Bones[row + 1].w), along) / 100.0;
             float4 turned = Bones[row + 2];
-            float3 own = TurnBy(turned, P - Bones[row].xyz) + (float)((row / 3) % 24) * 1.37 + On[row / 288][(row / 72) & 3] * 2.71;
+            float3 own = TurnBy(turned, P - Bones[row].xyz);
+            float shift = (float)((row / 3) % 24) * 1.37 + On[row / 288][(row / 72) & 3] * 2.71; // other splats on every part
             float3 downhill = TurnBy(turned, normalize(bone1 + float3(0, 1e-5, 0)));
             if (box >= 0) // a prop: its own up and down, and its corners count as far out
             {
                 float3 size3 = max(Boxes[box * 3 + 1].xyz, 0.01);
                 turned = Boxes[box * 3 + 2];
-                own = inBox + 40.0 + box * 3.3;
+                own = inBox;
+                shift = 40.0 + box * 3.3;
                 up = saturate(inBox.y / size3.y * 0.5 + 0.5);
                 float3 far3 = abs(inBox) / size3;
                 outer = saturate(max(far3.x, max(far3.y, far3.z)) * 1.4 - 0.4);
                 downhill = float3(0, 1, 0);
             }
-            own += frac(Misc.x * 0.61803) * 20.0; // Shuffle: other splats
+            else if ((row / 3) % 24 == 5) // the head turns on its neck, but the drips stay: along its own nearest axis
+            {
+                float3 most = abs(downhill);
+                downhill = most.x > most.y && most.x > most.z ? float3(1, 0, 0) : most.y > most.z ? float3(0, 1, 0) : float3(0, 0, 1);
+            }
+            // The runnier it is, the longer the drips, down the arms and legs. This comes before the shift:
+            // that's far away, so the smallest turn of a wrist would make everything slide.
+            if (mud)
+                own -= downhill * dot(own, downhill) * 0.80 * Goo.x;
+            own += shift + frac(Misc.x * 0.61803) * 20.0; // Shuffle: other splats
             if (!frost)
             {
                 // Mud, thrown up from the wheels: caked at the bottom, less and less further up.
@@ -2141,8 +2164,6 @@ float part = parts[turn];
                 float reach = max(Coat.z, 0.05), size = Coat.w;
                 float much = Coat.y * (blood ? 0.80 : slime ? 0.55 + 1.15 * up * up : sweat ? 0.45 + 0.65 * up : water ? 0.62 + 1.45 * exp(-up * up * 5.0 / (reach * reach)) : 0.42 + 1.75 * exp(-up * up * 7.0 / (reach * reach))) * (slime || sweat ? smoothstep(1.02 - 0.55 * reach, 1.22 - 0.55 * reach, up + 0.1) : smoothstep(1.35, 0.75, up / reach * 0.62)); // slime and sweat come from the top
                 float share = saturate(much);
-                if (mud) // the runnier it is, the longer the drips, down the arms and legs
-                    own -= downhill * dot(own, downhill) * 0.80 * Goo.x;
                 float3 warped = own + (float3(Noise3(own * 55.0), Noise3(own * 55.0 + 9.0), Noise3(own * 55.0 + 21.0)) - 0.5) * 0.012;
                 float crust = Noise3(warped * 13.0 / size) * 0.60 + Noise3(warped * 34.0 / size) * 0.40;
                 float thick = Field(water ? own : warped, water ? 2 : 3, (sweat ? float3(0.015, 0.0075, 1.0) : water ? float3(0.022, 0.011, 1.0) : slime ? float3(0.130, 0.058, 0.030) : float3(0.150, 0.062, 0.026)) * size,
@@ -2179,6 +2200,16 @@ float part = parts[turn];
         }
         if (face && Coat2.w < 0.5)
             h = soak = moist = 0;
+        // Keep faces clear: not on the skin either. A hand on the cheek keeps its own.
+        int near1 = (which / 3) % 24;
+        float4 clean = FaceAt[(which / 72) & 7];
+        if (box < 0 && clean.w > 0.0 && (near1 == 4 || near1 == 5))
+        {
+            float open = smoothstep(0.85, 1.20, length(P - clean.xyz) / clean.w);
+            h *= open;
+            soak *= open;
+            moist *= open;
+        }
         if (face)
             soak.x *= water ? 0.40 : 0.25; // skin and hair get shiny, but hardly darker
     }
@@ -2382,6 +2413,7 @@ float4 PSMirror(FullOut i) : SV_Target
         public Vector4 Coat, Coat1, Coat2, Ring, RingLook, Wanted, Bodies, Goo;
         public fixed float On[8];
         public fixed float Boxes[MaxProps * 12];
+        public fixed float FaceAt[MaxBodies * 4];
         public fixed float Bones[MaxBodies * BodyBones * 12];
     }
 
@@ -2474,6 +2506,7 @@ float4 PSMirror(FullOut i) : SV_Target
     private readonly (Vector3 From, float Out, Vector3 To, float OutTo, Quaternion Back)[] _bones = new (Vector3, float, Vector3, float, Quaternion)[MaxBodies * BodyBones];
     private int _bodies;
     private readonly float[] _bodyOn = new float[MaxBodies];
+    private readonly (Vector3 Middle, float Round)[] _faceAt = new (Vector3, float)[MaxBodies];
     private readonly (Vector3 Middle, Vector3 Half, Quaternion Back, float Lowest, bool Marked)[] _boxes = new (Vector3, Vector3, Quaternion, float, bool)[MaxProps];
     private int _props;
     private readonly global::Brio.Game.WorldObjects.WorldObjectService _worldObjects;
@@ -3026,7 +3059,8 @@ float4 PSMirror(FullOut i) : SV_Target
         int faces = 0;
         float facePixels = MathF.Abs(proj.M22) * 0.5f * desc.Height;
         float floor = float.NaN;
-        for(int h = 0; h < _heads.Count; h++)
+        // The closest ones first: there's room for 8 faces.
+        foreach(int h in Enumerable.Range(0, _heads.Count).OrderBy(i => Vector3.DistanceSquared(_heads[i], camera)))
         {
             var head = _heads[h];
             var to = head - camera;
@@ -3407,6 +3441,15 @@ float4 PSMirror(FullOut i) : SV_Target
         v.Goo = new Vector4(Math.Clamp(s.Runny ?? ParticleLooks.UsualRunny(s.OnYou), 0f, 1f), _props, s.OnYou is 0 or 1 ? Math.Clamp(s.Grit, 0f, 1f) : 0f, 0f);
         for(int i = 0; i < _bodies; i++)
             v.On[i] = _bodyOn[i];
+        if(s.KeepFacesClear || !s.OnYouFace)
+            for(int i = 0; i < _bodies; i++)
+            {
+                var (middle, round) = _faceAt[i];
+                v.FaceAt[i * 4] = middle.X - camera.X;
+                v.FaceAt[(i * 4) + 1] = middle.Y - camera.Y;
+                v.FaceAt[(i * 4) + 2] = middle.Z - camera.Z;
+                v.FaceAt[(i * 4) + 3] = round * (s.KeepFacesClear ? Math.Clamp(s.FaceSize, 0.3f, 3f) : 1f);
+            }
         for(int i = 0; i < _props; i++)
         {
             var (middle, half, back, lowest, marked) = _boxes[i];
@@ -3926,11 +3969,30 @@ float4 PSMirror(FullOut i) : SV_Target
                 var before = _bones[first + i - 1].From;
                 var way = from - before;
                 float length = way.Length();
+                // A hand points at its knuckles, not where the arm points: that way nothing on it moves when the wrist bends.
+                if(i != 5 && skeleton.GetFirstVisibleBone(fromName.EndsWith('l') ? "j_naka_a_l" : "j_naka_a_r") is { } knuckle)
+                {
+                    var hand = Vector3.Transform(knuckle.LastTransform.Position, model) - from;
+                    if(hand.Length() is > 1e-3f and < 10f)
+                        way = hand * (length / hand.Length());
+                }
                 to = length > 1e-4f && length < 10f ? from + (way * (i == 5 ? 0.11f * MathF.Max(headAt - floor, 0.4f) / 1.5f / length : 0.32f)) : from;
             }
             var back = Quaternion.Conjugate(Quaternion.Normalize(turned * bone.LastTransform.Rotation));
             _bones[first + i] = (from, outer + (high * 0.9f), to, outerTo + (highTo * 0.9f), back); // two numbers in one
         }
+        // The middle of the face: between the eyes and the mouth.
+        Vector3? Spot(string name) => skeleton.GetFirstVisibleBone(name) is { } b ? Vector3.Transform(b.LastTransform.Position, model) : null;
+        var head = _bones[first + 5].From;
+        float tall = MathF.Max(headAt - floor, 0.4f) / 1.5f;
+        if(Spot("j_f_eye_l") is { } left && Spot("j_f_eye_r") is { } right && Vector3.Distance(left, head) is > 0.005f and < 3f)
+        {
+            var eyes = (left + right) * 0.5f;
+            var mouth = Spot("j_f_ulip_01_l") is { } a && Spot("j_f_ulip_01_r") is { } b ? (a + b) * 0.5f : eyes;
+            _faceAt[_bodies] = (Vector3.Lerp(eyes, mouth, 0.45f), MathF.Max(Vector3.Distance(eyes, head), 0.06f * tall));
+        }
+        else
+            _faceAt[_bodies] = (Vector3.Lerp(head, _bones[first + 5].To, 0.5f), 0.13f * tall); // no face bones: the whole head
         _bodies++;
     }
 
