@@ -360,8 +360,25 @@ guide:
       - "Save power when nothing moves (on by default): GPose draws fewer frames while the camera is still and you're not touching anything, so your PC runs cooler. Full speed the moment you move."
       - "Find this guide again any time: the (i) button at the top of the main window, then the Guide tab."
       - "Test builds: to try new things before everyone else, turn on Get plugin testing builds in Dalamud's settings (Experimental tab), then in the plugin installer, open BillyBrio and tick Receive plugin testing versions. Test builds are marked (test build) here."
+  - title: "Something broken, or got an idea?"
+    icon: "Envelope"
+    intro: "Tell Billy, right from here. You don't need an account."
+    show: ["report", "suggest"]
+    steps:
+      - "Press Report a problem and say what went wrong."
+      - "Leave the log ticked if you can. It shows what really happened."
+      - "Press Send. That's it!"
+    items:
+      - "Good to know: BillyBrio is a one-cow operation, made for fun on the side. Fixes and ideas happen when there's time, so thank you for being patient!"
+      - "What's in the log: only BillyBrio's own messages. Your Windows name and the names of characters around you are taken out, and you can read all of it before you send."
+      - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.0.80"
+    date: "December 24th 2026"
+    tagline: "Tell Billy!"
+    items:
+      - "New: Report a problem and Suggest something, at the bottom of this window. No account needed. A report can bring BillyBrio's part of the log along, and you can read all of it before you send."
   - version: "1.0.79"
     date: "December 24th 2026"
     tagline: "Time stands still"

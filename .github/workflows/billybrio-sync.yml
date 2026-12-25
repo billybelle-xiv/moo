@@ -1,6 +1,8 @@
 # BillyBrio: follows Brio's releases.
 # Once a day it checks for a new Brio release. If there is one, it merges it in
-# (keeping all of BillyBrio's changes), adds a changelog entry and starts a release build.
+# (keeping all of BillyBrio's changes), adds a changelog entry and starts a TEST build: only people
+# who opted into testing get it. To give it to everyone, remove "testing: true" from the top
+# changelog entry in billybrio.yaml and push. An issue is opened as a reminder.
 # If Brio changed the same lines BillyBrio changed, it stops and opens an issue instead.
 name: BillyBrio Follow Brio Updates
 
@@ -80,7 +82,7 @@ jobs:
         IFS=. read -r a b c <<< "$cur"
         next="$a.$b.$((c+1))"
         today=$(date +"%B %-d, %Y")
-        entry=$(printf '  - version: "%s"\n    date: "%s"\n    tagline: "Caught up with Brio %s"\n    items:\n      - "BillyBrio now includes everything from the Brio %s update."\n      - "Click Original Brio changelog below to see what changed in Brio."\n' "$next" "$today" "$tag" "$tag")
+        entry=$(printf '  - version: "%s"\n    date: "%s"\n    tagline: "Caught up with Brio %s"\n    testing: true\n    items:\n      - "BillyBrio now includes everything from the Brio %s update."\n      - "Click Original Brio changelog below to see what changed in Brio."\n' "$next" "$today" "$tag" "$tag")
         E="$entry" awk '{print} /^changelog:/ && !done {print ENVIRON["E"]; done=1}' "$yaml" > "$yaml.new" && mv "$yaml.new" "$yaml"
 
         echo "$tag" > billybrio/upstream.txt
@@ -90,7 +92,9 @@ jobs:
 
     - name: Start the release build
       if: steps.check.outputs.new == 'true'
-      run: gh workflow run billybrio-release.yml --ref main
+      run: |
+        gh workflow run billybrio-release.yml --ref main
+        gh issue create --title "Brio ${{ steps.check.outputs.latest }} is ready to test" --body "It's mixed into BillyBrio and out as a test build, so only testers have it. Try it in game. If it's fine, tell Claude to make it official (or remove the line 'testing: true' at the top of the changelog in billybrio.yaml)."
 
     - name: Open an issue if something else failed
       if: failure()

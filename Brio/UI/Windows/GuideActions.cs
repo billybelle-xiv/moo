@@ -42,6 +42,8 @@ public static class GuideActions
         ["autosaves"] = new("Open auto-saves", "Opens the list of scenes saved for you.", () => UIManager.Instance.ShowAutoSaveWindow()),
         ["look"] = new("Pick a colorway", "Opens Settings on the Look tab.", () => UIManager.Instance.ShowSettingsWindow(0), false),
         ["keys"] = new("Open hotkeys", "Opens Settings on the Input tab.", () => UIManager.Instance.ShowSettingsWindow(5), false),
+        ["report"] = new("Report a problem", "Tell Billy what broke. No account needed.", () => UIManager.Instance.ShowReportWindow(false), false),
+        ["suggest"] = new("Suggest something", "Tell Billy what you'd love to have. No account needed.", () => UIManager.Instance.ShowReportWindow(true), false),
         ["settings"] = new("Open settings", "Opens Settings.", () => UIManager.Instance.ShowSettingsWindow(1), false),
     };
 

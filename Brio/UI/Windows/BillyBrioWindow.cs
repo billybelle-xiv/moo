@@ -152,7 +152,8 @@ public class BillyBrioWindow : Window
         ImBrio.ButtonSelectorStrip("billybrio_tabs", new Vector2(ImBrio.GetRemainingWidth(), ImBrio.GetLineHeight()), ref _tab, tabs);
         ImGui.Spacing();
 
-        float footer = ImGui.GetFrameHeightWithSpacing() + ImGui.GetStyle().ItemSpacing.Y;
+        bool reports = global::Brio.Services.ProblemReport.Ready;
+        float footer = (ImGui.GetFrameHeightWithSpacing() * (reports ? 2f : 1f)) + ImGui.GetStyle().ItemSpacing.Y;
         using(var child = ImRaii.Child("###billybrio_body", new Vector2(0, -footer), false))
         {
             if(child.Success)
@@ -163,6 +164,21 @@ public class BillyBrioWindow : Window
                     case 1: DrawGuide(); break;
                     default: DrawAllUpdates(); break;
                 }
+            }
+        }
+
+        if(reports)
+        {
+            float half = (ImGui.GetContentRegionAvail().X - ImGui.GetStyle().ItemSpacing.X) * 0.5f;
+            using(ImRaii.PushColor(ImGuiCol.Button, PinkButton))
+            using(ImRaii.PushColor(ImGuiCol.ButtonHovered, PinkButton with { W = 0.85f }))
+            using(ImRaii.PushColor(ImGuiCol.ButtonActive, PinkButton with { W = 1f }))
+            {
+                if(ImGui.Button("Report a problem###billybrio_report", new Vector2(half, 0)))
+                    UIManager.Instance.ShowReportWindow(false);
+                ImGui.SameLine();
+                if(ImGui.Button("Suggest something###billybrio_suggest", new Vector2(half, 0)))
+                    UIManager.Instance.ShowReportWindow(true);
             }
         }
 

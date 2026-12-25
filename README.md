@@ -73,4 +73,4 @@ BillyBrio is built on **Brio** by Minmoose, Asgard and the Brio contributors. Al
 Please support them: [Ko-fi](https://ko-fi.com/minmoosexiv) · [Brio Discord](https://discord.gg/GCb4srgEaH).
 Expression slider data comes from **Ktisis**. The HQ Bloom style of BillyBloom is ported from **prod80**'s ReShade shaders (MIT). BillyBrio is licensed under GPL-3.0, like Brio.
 
-Problems with BillyBrio's extras? Open an issue here, **not** on Brio's repo.
+Problems or ideas? Click the **(i)** at the top of BillyBrio's main window, then **Report a problem** or **Suggest something**. No account needed. BillyBrio is made by one person in their spare time, so fixes and ideas happen when they can. You can also open an issue here, but please **not** on Brio's repo.

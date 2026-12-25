@@ -43,6 +43,7 @@ public class UIManager : IDisposable
     private readonly EntitySectionWindow _entitySectionWindow;
     private readonly TimelineWindow _timelineWindow;
     private readonly ClipWindow _clipWindow;
+    private readonly ReportWindow _reportWindow;
 
     private readonly CatalogWindow _catalogWindow;
     private readonly ReferenceImageService _referenceImageService;
@@ -108,6 +109,7 @@ public class UIManager : IDisposable
             EntitySectionWindow entitySectionWindow,
             TimelineWindow timelineWindow,
             ClipWindow clipWindow,
+            ReportWindow reportWindow,
             CatalogWindow furnitureCatalogWindow,
             ReferenceImageService referenceImageService,
 
@@ -145,6 +147,7 @@ public class UIManager : IDisposable
         _entitySectionWindow = entitySectionWindow;
         _timelineWindow = timelineWindow;
         _clipWindow = clipWindow;
+        _reportWindow = reportWindow;
         _catalogWindow = furnitureCatalogWindow;
         _referenceImageService = referenceImageService;
 
@@ -177,6 +180,7 @@ public class UIManager : IDisposable
         _windowSystem.AddWindow(_entitySectionWindow);
         _windowSystem.AddWindow(_timelineWindow);
         _windowSystem.AddWindow(_clipWindow);
+        _windowSystem.AddWindow(_reportWindow);
         _windowSystem.AddWindow(_catalogWindow);
 
         _gPoseService.OnGPoseStateChange += OnGPoseStateChange;
@@ -239,6 +243,7 @@ public class UIManager : IDisposable
     public void ShowSettingsWindow(int tab) => _settingsWindow.OpenOn(tab);
 
     public void ShowClipWindow() => Show(_clipWindow);
+    public void ShowReportWindow(bool idea) => _reportWindow.Show(idea);
     public void ShowActionTimelineWindow() => Show(_actionTimelineWindow);
     public void ShowAutoSaveWindow() => Show(_autoSaveWindow);
 
