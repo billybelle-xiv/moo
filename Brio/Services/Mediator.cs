@@ -106,8 +106,8 @@ public class Mediator() : IDisposable
 
         lock(_addRemoveLock)
         {
-            var removed = subContainer.Subscribers.Where(s => s.Subscriber == subscriber);
-            if(!removed.Any())
+            var removed = subContainer.Subscribers.Where(s => s.Subscriber == subscriber).ToArray(); // before they're gone from the list
+            if(removed.Length == 0)
                 return;
 
             subContainer.Subscribers = Resort(subContainer.Subscribers.RemoveAll(s => s.Subscriber == subscriber));
@@ -122,8 +122,8 @@ public class Mediator() : IDisposable
         {
             foreach(var (type, subContainer) in _subscribers)
             {
-                var removed = subContainer.Subscribers.Where(s => s.Subscriber == subscriber);
-                if(!removed.Any())
+                var removed = subContainer.Subscribers.Where(s => s.Subscriber == subscriber).ToArray(); // before they're gone from the list
+                if(removed.Length == 0)
                     continue;
 
                 subContainer.Subscribers = Resort(subContainer.Subscribers.RemoveAll(s => s.Subscriber == subscriber));

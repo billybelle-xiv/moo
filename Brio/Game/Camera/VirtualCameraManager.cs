@@ -328,11 +328,16 @@ public class VirtualCameraManager : IDisposable
 
         if(_createdCameras.TryGetValue(cameraID, out CameraEntity? camEnt))
         {
+            // Only if it's the one you're looking through (or have selected): deleting another one used to throw you out of your view.
             if(_entityManager.TryGetEntity(new CameraId(0), out var defaultCamEnt) && defaultCamEnt is CameraEntity cameraEnt)
             {
-                SelectCamera(cameraEnt.VirtualCamera);
-                _entityManager.SetSelectedEntity(defaultCamEnt);
+                if(CurrentCamera is null || CurrentCamera == camEnt.VirtualCamera)
+                    SelectCamera(cameraEnt.VirtualCamera);
+                if(System.Linq.Enumerable.Contains(_entityManager.SelectedEntities, camEnt.Id))
+                    _entityManager.SetSelectedEntity(defaultCamEnt);
             }
+            if(PreviewCamera == camEnt.VirtualCamera)
+                PreviewCamera = null;
 
             _entityManager.RemoveEntityFromEntityContainer(camEnt);
 

@@ -113,7 +113,7 @@ public class PosingTransformWindow : Window
         using(ImRaii.PushFont(UiBuilder.IconFont))
         {
             if(ImGui.Button($"{FontAwesomeIcon.LevelUpAlt.ToIconString()}###bone_select_parent", new Vector2(buttonWidth, 0)))
-                posing.SetBoneSelection(new BonePoseInfoId(parentBone!.Name, parentBone!.PartialId, PoseInfoSlot.Character), false);
+                posing.SetBoneSelection(new BonePoseInfoId(parentBone!.Name, parentBone!.PartialId, posing.SkeletonPosing.GetSlot(parentBone!.Skeleton)), false);
         }
         ImBrio.AttachToolTip("Select Parent");
 

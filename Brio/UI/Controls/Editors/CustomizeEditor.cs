@@ -144,7 +144,7 @@ public class CustomizeEditor()
                     break;
 
                 case CustomizeIndex.FaceFeatures:
-                    var colorMenu = menus.Menus.Length >= i && menus.Menus[i + 1].Type == BrioCharaMakeType.MenuType.Color ? menus.Menus[i + 1] : null;
+                    var colorMenu = i + 1 < menus.Menus.Length && menus.Menus[i + 1].Type == BrioCharaMakeType.MenuType.Color ? menus.Menus[i + 1] : null;
                     if(!featuresDone)
                     {
                         if(colorMenu != null)
@@ -314,7 +314,7 @@ public class CustomizeEditor()
                 if(ImGui.InputInt("###hair_style", ref currentHairIdx, 1, 1, default, ImGuiInputTextFlags.EnterReturnsTrue))
                 {
                     madeChange |= true;
-                    customize.HairStyle = (byte)currentHairIdx;
+                    customize.HairStyle = (byte)Math.Clamp(currentHairIdx, 0, 255);
                 }
 
                 madeChange |= DrawColorSelector(ref customize, CustomizeIndex.HairColor, "Hair Color");
@@ -341,7 +341,7 @@ public class CustomizeEditor()
 
         if(ImBrio.DrawIconSelectorPopup("hair_style_popup", hairStyles.Where(x => x.FeatureID > 0).Select(x => new ImBrio.IconSelectorEntry(x.FeatureID, x.Icon)).ToArray(), ref currentHairIdx, columns: 6, iconSize: IconSize))
         {
-            customize.HairStyle = (byte)currentHairIdx;
+            customize.HairStyle = (byte)Math.Clamp(currentHairIdx, 0, 255);
             madeChange |= true;
         }
 
@@ -402,7 +402,7 @@ public class CustomizeEditor()
         if(ImGui.InputInt("###mouth_id", ref currentMouthIdx, 1, 1, default, ImGuiInputTextFlags.EnterReturnsTrue))
         {
             madeChange |= true;
-            customize.RealLipStyle = (byte)currentMouthIdx;
+            customize.RealLipStyle = (byte)Math.Clamp(currentMouthIdx, 0, 255);
         }
 
         if(hasColor)
@@ -470,7 +470,7 @@ public class CustomizeEditor()
                 if(ImGui.InputInt("###facepaint_id", ref currentFacepaintIdx, 1, 1, default, ImGuiInputTextFlags.EnterReturnsTrue))
                 {
                     madeChange |= true;
-                    customize.RealFacepaint = (byte)currentFacepaintIdx;
+                    customize.RealFacepaint = (byte)Math.Clamp(currentFacepaintIdx, 0, 255);
                 }
 
                 madeChange |= DrawColorSelector(ref customize, CustomizeIndex.FacepaintColor, "Color");
@@ -489,7 +489,7 @@ public class CustomizeEditor()
 
         if(ImBrio.DrawIconSelectorPopup("face_paint_popup", facePaints.Where(x => x.FeatureID > 0).Select(x => new ImBrio.IconSelectorEntry(x.FeatureID, x.Icon)).ToArray(), ref currentFacepaintIdx, columns: 6, iconSize: IconSize, fallbackImage: "Images.Head.png"))
         {
-            customize.RealFacepaint = (byte)currentFacepaintIdx;
+            customize.RealFacepaint = (byte)Math.Clamp(currentFacepaintIdx, 0, 255);
             madeChange |= true;
         }
 

@@ -38,7 +38,12 @@ public class TimelineSequencerEditor(TimelineService timelineService, Configurat
     public void Draw(ITimelineHost host)
     {
         if(!_states.TryGetValue(host, out var state))
+        {
+            // Forget the ones that are gone.
+            foreach(var gone in _states.Keys.Where(h => !_timelineService.ActiveHosts.Contains(h)).ToList())
+                _states.Remove(gone);
             _states[host] = state = new ImSequencerState();
+        }
 
         foreach(var channel in host.CaptureChannels)
         {

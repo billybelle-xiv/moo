@@ -11,7 +11,7 @@ public class Vector2Converter : JsonConverter<Vector2>
     public override Vector2 Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
         string? str = reader.GetString() ?? throw new Exception("Cannot convert null to Vector2");
-        string[] parts = str.Split(new[] { ", " }, StringSplitOptions.RemoveEmptyEntries);
+        string[] parts = str.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
         if(parts.Length != 2)
             throw new FormatException();
@@ -34,7 +34,7 @@ public class Vector3Converter : JsonConverter<Vector3>
     public override Vector3 Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
         string? str = reader.GetString() ?? throw new Exception("Cannot convert null to Vector3");
-        string[] parts = str.Split(new[] { ", " }, StringSplitOptions.RemoveEmptyEntries);
+        string[] parts = str.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
         if(parts.Length != 3)
             throw new FormatException();
@@ -58,7 +58,7 @@ public class Vector4Converter : JsonConverter<Vector4>
     public override Vector4 Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
         string? str = reader.GetString() ?? throw new Exception("Cannot convert null to Vector4");
-        string[] parts = str.Split(new[] { ", " }, StringSplitOptions.RemoveEmptyEntries);
+        string[] parts = str.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
         if(parts.Length != 4)
             throw new FormatException();

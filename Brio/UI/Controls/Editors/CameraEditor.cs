@@ -920,23 +920,15 @@ public static class CameraEditor
             UIManager.Instance.FileDialogManager.OpenFileDialog("Browse for XAT Camera File", "XAT Camera File {.xcp}",
                 (success, path) =>
                 {
-                    if(success)
+                    // Closing the dialog keeps the one you had.
+                    if(success && path.Count > 0 && _cutsceneManager.TryLoadPath(path[0]))
                     {
                         cameraValues.CameraPath = path[0];
-
-                        string? folderPath = Path.GetDirectoryName(cameraValues.CameraPath);
-                        if(folderPath is not null)
+                        if(Path.GetDirectoryName(path[0]) is { } folderPath)
                         {
                             _configService.Configuration.LastXATPath = folderPath;
                             _configService.Save();
-
-                            _cutsceneManager.CameraPath = new XATCameraFile(new BinaryReader(File.OpenRead(cameraValues.CameraPath)));
                         }
-                    }
-                    else
-                    {
-                        cameraValues.CameraPath = string.Empty;
-                        _cutsceneManager.CameraPath = null;
                     }
                 }, 1, _configService.Configuration.LastXATPath, false);
         }

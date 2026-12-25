@@ -45,6 +45,7 @@ public class Skeleton : IDisposable
     {
         GameSkeleton = gameSkeleton;
 
+        var known = new HashSet<Bone>();
         var partialCount = gameSkeleton->PartialSkeletonCount;
         for(int partialIdx = 0; partialIdx < partialCount; partialIdx++)
         {
@@ -69,7 +70,7 @@ public class Skeleton : IDisposable
                         var bone = newPartial.GetOrCreateBone(boneIdx);
                         bone.Name = boneName;
 
-                        if(!Bones.Contains(bone))
+                        if(known.Add(bone))
                             Bones.Add(bone);
 
                         if(parentIndex < 0)

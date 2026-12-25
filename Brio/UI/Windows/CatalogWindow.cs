@@ -1138,6 +1138,9 @@ public class CatalogWindow : Window, IDisposable
         catch(Exception e)
         {
             Brio.Log.Error(e, "Failed to load furniture catalog");
+            _loaded = false; // tries again the next time
+            Brio.NotifyError("The furniture list couldn't be loaded.");
+            IsOpen = false;
         }
         finally
         {

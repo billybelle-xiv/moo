@@ -130,7 +130,7 @@ public class PosingCapability : ActorCharacterCapability, IHistoryCompatible
     {
         try
         {
-            if(path.EndsWith(".cmp"))
+            if(path.EndsWith(".cmp", StringComparison.OrdinalIgnoreCase))
             {
                 ImportPose(ResourceProvider.Instance.GetFileDocument<CMToolPoseFile>(path), options);
                 return;
@@ -298,6 +298,10 @@ public class PosingCapability : ActorCharacterCapability, IHistoryCompatible
 
     void IHistoryCompatible.Snapshot() => Snapshot();
 
+    /// <summary>Remembers how it is right now, so Ctrl+Z goes back to what was before it.</summary>
+    public void RememberForUndo()
+        => _historyService.Snapshot(Entity.Id, this, new PoseStack(SkeletonPosing.PoseInfo.Clone(), ModelPosing.Transform));
+
     public void Snapshot(bool reset = true, bool reconcile = true, bool asExpression = false)
     {
         // (Before the undo check: with undo off, an expression still needs its second half.)
@@ -366,6 +370,8 @@ public class PosingCapability : ActorCharacterCapability, IHistoryCompatible
 
         if(generateSnapshot)
             Snapshot(reset);
+        else
+            RememberForUndo(); // a reset can be undone too
     }
 
     /// <summary>BillyBrio: resets only the position, rotation and scale; the pose stays.</summary>
@@ -378,6 +384,8 @@ public class PosingCapability : ActorCharacterCapability, IHistoryCompatible
 
         if(generateSnapshot)
             Snapshot(reset);
+        else
+            RememberForUndo(); // a reset can be undone too
     }
 
     public void Reset(bool generateSnapshot = true, bool reset = true, bool clearHistStack = true)

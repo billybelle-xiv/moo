@@ -95,8 +95,10 @@ public unsafe class SkeletonService : IDisposable
         return null;
     }
 
-    private void ApplyBrioTransforms(Skeleton skeleton, SkeletonPosingCapability posingCapability)
+    /// <summary>True if any bone was changed.</summary>
+    private bool ApplyBrioTransforms(Skeleton skeleton, SkeletonPosingCapability posingCapability)
     {
+        bool changed = posingCapability.HasTransitiveActions;
         var slot = posingCapability.GetSlot(skeleton);
         for(int partialIdx = 0; partialIdx < skeleton.Partials.Count; ++partialIdx)
         {
@@ -117,6 +119,7 @@ public unsafe class SkeletonService : IDisposable
 
                     // Apply existing stacks
                     var snapshotCount = bonePoseInfo.Stacks.Count;
+                    changed |= snapshotCount > 0;
                     foreach(var info in bonePoseInfo.Stacks)
                     {
                         ApplySnapshot(pose, bone, info);
@@ -139,6 +142,7 @@ public unsafe class SkeletonService : IDisposable
                 }
             }
         }
+        return changed;
     }
 
     private void ReparentPartials(Skeleton skeleton)
@@ -253,8 +257,9 @@ public unsafe class SkeletonService : IDisposable
         foreach(var skeleton in _skeletonsToUpdate)
         {
             var posing = _skeletonToPosingCapability[skeleton];
-            ApplyBrioTransforms(skeleton, posing);
-            skeleton.UpdateCachedTransforms();
+            // Reading every bone again is only needed when moving one took others along.
+            if(ApplyBrioTransforms(skeleton, posing))
+                skeleton.UpdateCachedTransforms();
             ReparentPartials(skeleton);
 
             // Most characters use neither Face camera nor the expression sliders: one read of the pose is all they need.

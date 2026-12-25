@@ -27,6 +27,7 @@ public unsafe class IdleFrameCap : IDisposable
     private readonly Stopwatch _frame = Stopwatch.StartNew();
     private Matrix4x4 _lastView;
     private Vector2 _lastMouse;
+    private Dalamud.Game.ClientState.Keys.VirtualKey[]? _keys;
 
     private const double IdleAfterSeconds = 1.5;
 
@@ -97,7 +98,7 @@ public unsafe class IdleFrameCap : IDisposable
         _lastMouse = mouse;
 
         // Any key held.
-        foreach(var key in _keyState.GetValidVirtualKeys())
+        foreach(var key in _keys ??= [.. _keyState.GetValidVirtualKeys()])
         {
             if(_keyState[key])
             {

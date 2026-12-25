@@ -158,7 +158,8 @@ public class FileCacheService : IDisposable
         {
             File.AppendAllLines(_csvPath, [entity.CsvEntry]);
         }
-        var result = GetFileCacheByPath(fileInfo.FullName);
+        // (It's the one that was just made: no need to look through every known file for it.)
+        var result = GetValidatedFileCache(entity);
         Brio.Log.Verbose("Creating cache entity for {name} success: {success}", fileInfo.FullName, (result != null));
         return result;
     }
@@ -203,8 +204,9 @@ public class FileCacheService : IDisposable
 
             Dictionary<string, FileCacheEntity?> result = new(StringComparer.OrdinalIgnoreCase);
 
-            var dict = _fileCaches.SelectMany(f => f.Value)
-                .ToDictionary(d => d.PrefixedFilePath, d => d, StringComparer.OrdinalIgnoreCase);
+            var dict = new Dictionary<string, FileCacheEntity>(StringComparer.OrdinalIgnoreCase);
+            foreach(var known in _fileCaches.SelectMany(f => f.Value))
+                dict[known.PrefixedFilePath] = known; // the same file twice (it changed in between) isn't an error
 
             foreach(var entry in cleanedPaths)
             {

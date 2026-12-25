@@ -34,6 +34,8 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
     private readonly ComponentSet<WorldObjectEntity> _worldObjectEntities = [];
 
     public int SpawnedCount => _worldObjectEntities.ActiveCount;
+    private static readonly List<(nint, Vector3)> s_noSpots = [];
+
     public List<WorldObjectEntity> SpawnedEntities => [.. _worldObjectEntities];
 
     public WorldObjectService(IServiceProvider serviceProvider, IObjectTable gameObjects, IFramework framework, EntityManager entityManager, GPoseService gPoseService, VFXService vFXService, SGLService sGLService, VirtualCameraManager cameraManager, Mediator mediator) : base(mediator)
@@ -76,7 +78,8 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                     if(vfx.IsValid is false)
                         break;
 
-                    if(vfx.IsDirty)
+                    bool fresh = vfx.IsDirty;
+                    if(fresh)
                     {
                         vfx.IsDirty = false;
 
@@ -84,7 +87,7 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                         vfx.VFX->Update(0.0f);
                     }
 
-                    if((vfx.Moved && vfx.ShouldStartWithoutSpeed) || (vfx.IsDirty && vfx.ShouldStartWithoutSpeed))
+                    if((vfx.Moved || fresh) && vfx.ShouldStartWithoutSpeed)
                     {
                         vfx.Moved = false;
                         vfx.SetSpeed(0f);
@@ -121,9 +124,7 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                 case FurnitureObject furniture:
                     if(furniture.IsValid && furniture.IsDirty)
                     {
-                        furniture.SGL->Instances.SetCollidersActive(false);
-                        if(furniture.VsualStateDirty)
-                            furniture.ClearColor();
+                        furniture.Settle();
                     }
                     break;
             }
@@ -133,8 +134,12 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
     //
 
     /// <summary>Where Brio's own spawned props are, so the flat background's void keeps them.</summary>
+    public bool HasAny => _spawnedObjects.ActiveCount > 0;
+
     public List<(nint Address, Vector3 Position)> GetSpawnedObjectSpots()
     {
+        if(!HasAny)
+            return s_noSpots;
         var spots = new List<(nint, Vector3)>();
         for(int i = 0; i < _spawnedObjects.Reach; i++)
         {

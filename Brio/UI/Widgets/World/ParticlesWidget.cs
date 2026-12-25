@@ -7,6 +7,7 @@ using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.Utility.Raii;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 
@@ -564,22 +565,19 @@ public class ParticlesWidget(ParticlesCapability capability) : Widget<ParticlesC
                     Tip(mud ? "Where it's thickest." : "In the thin parts.");
                     ResetColor(nameof(s.OnYouColor2));
                 }
-                bool face = s.OnYouFace;
-                if(ImBrio.Checkbox("On the head and hair too###pt_oy_face", ref face))
+                Slider("oy_hair", s.OnYouFace ? s.OnYouHair : 0f, 0f, 1.5f, "On hair and ears %.2f",
+                    "How much of it is on their hair, head and ears.\n0 = clean, 1 = as much as everywhere else.\nHair that hangs down past the neck counts as shoulders and back.", x =>
+                    {
+                        s.OnYouHair = x;
+                        s.OnYouFace = true; // (looks from before this slider had it all off with a checkbox)
+                    }, usualOf: nameof(s.OnYouHair));
+                bool clear = s.KeepFacesClear;
+                if(ImBrio.Checkbox("Keep faces clear###pt_oy_clear", ref clear))
                 {
-                    s.OnYouFace = face;
+                    s.KeepFacesClear = clear;
                     s_changed = true;
                 }
-                if(s.OnYouFace)
-                {
-                    bool clear = s.KeepFacesClear;
-                    if(ImBrio.Checkbox("Keep faces clear###pt_oy_clear", ref clear))
-                    {
-                        s.KeepFacesClear = clear;
-                        s_changed = true;
-                    }
-                    Tip("Hair and ears still get it, the face doesn't. The same button as the one further up.");
-                }
+                Tip("Nothing on the skin of the face. The same button as the one further up.");
                 DrawTargets(renderer, s);
             }
         }
@@ -690,22 +688,25 @@ public class ParticlesWidget(ParticlesCapability capability) : Widget<ParticlesC
         return clicked;
     }
 
-    private static object? UsualOf(string name) => typeof(ParticleSettings).GetProperty(name)?.GetValue(s_usual);
+    private static readonly Dictionary<string, System.Reflection.PropertyInfo?> s_properties = [];
+    private static System.Reflection.PropertyInfo? Property(string name)
+        => s_properties.TryGetValue(name, out var known) ? known : s_properties[name] = typeof(ParticleSettings).GetProperty(name);
+    private static object? UsualOf(string name) => Property(name)?.GetValue(s_usual);
 
     // For the last color picker.
     private static void ResetColor(string name)
     {
-        if(s_now is not { } s || UsualOf(name) is not Vector3 usual || typeof(ParticleSettings).GetProperty(name) is not { } property)
+        if(s_now is not { } s || UsualOf(name) is not Vector3 usual || Property(name) is not { } property)
             return;
         if(property.GetValue(s) is Vector3 now && Vector3.Distance(now, usual) > 0.004f && ResetArrow(name))
             property.SetValue(s, usual);
     }
 
     private static void Slider(string id, float value, float min, float max, string format, string tip, Action<float> set, bool log = false,
-        [System.Runtime.CompilerServices.CallerArgumentExpression(nameof(value))] string from = "")
+        [System.Runtime.CompilerServices.CallerArgumentExpression(nameof(value))] string from = "", string? usualOf = null)
     {
         // The setting it's for, from the call: s.Size is Size.
-        var name = from.StartsWith("s.", StringComparison.Ordinal) ? from[2..].Split(' ')[0] : "";
+        var name = usualOf ?? (from.StartsWith("s.", StringComparison.Ordinal) ? from[2..].Split(' ')[0] : "");
         float? usual = s_usual is not null && UsualOf(name) is float found ? found : null;
         bool differs = usual is { } u && MathF.Abs(u - value) > 0.0005f * MathF.Max(1f, MathF.Abs(u));
         ImGui.SetNextItemWidth(MathF.Max(60f, ImGui.GetContentRegionAvail().X - ResetWidth)); // room for the arrow, so nothing jumps

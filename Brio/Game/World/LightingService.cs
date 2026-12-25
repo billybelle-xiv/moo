@@ -573,7 +573,7 @@ public unsafe class LightingService : MediatorSubscriberBase
 
     private void OnFrameworkUpdate(IFramework framework)
     {
-        if(_gPoseService.IsGPosing || framework.IsFrameworkUnloading == false)
+        if(_spawnedLights.ActiveCount > 0 && framework.IsFrameworkUnloading == false)
         {
             foreach(var light in _spawnedLights.AsEnumerable().Where(x => x.IsValid))
             {

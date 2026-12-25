@@ -68,7 +68,7 @@ public class LibraryWindow : Window, IDisposable
 
     private string _searchText = string.Empty;
 
-    private IEnumerable<EntryBase>? _currentEntries;
+    private List<EntryBase>? _currentEntries;
 
     private TagCollection _allTags = [];
     private EntryBase? _toOpen = null;
@@ -108,7 +108,7 @@ public class LibraryWindow : Window, IDisposable
         WindowSizeConstraints constraints = new()
         {
             MinimumSize = MinimumSize,
-            MaximumSize = ImGui.GetIO().DisplaySize
+            MaximumSize = new Vector2(float.MaxValue) // (not the game's size right now: that can change)
         };
         this.SizeConstraints = constraints;
 
@@ -262,15 +262,11 @@ public class LibraryWindow : Window, IDisposable
 
     public void Reset()
     {
-        _path.Clear();
-        _lastPath.Clear();
-        _lastPathModalPose.Clear();
-        _lastPathModalChar.Clear();
-
-        _path.Add(_libraryManager.Root);
-        _lastPath.Add(_libraryManager.Root);
-        _lastPathModalPose.Add(_libraryManager.Root);
-        _lastPathModalChar.Add(_libraryManager.Root);
+        // New ones: they can be one and the same list, and then "Library" was in it twice.
+        _path = [_libraryManager.Root];
+        _lastPath = [_libraryManager.Root];
+        _lastPathModalPose = [_libraryManager.Root];
+        _lastPathModalChar = [_libraryManager.Root];
 
         TryRefresh(true);
     }
@@ -616,8 +612,8 @@ public class LibraryWindow : Window, IDisposable
     {
         float lineHeight = ImBrio.GetLineHeight();
 
-        ImGui.PushStyleColor(ImGuiCol.ChildBg, ImGui.GetColorU32(ImGuiCol.FrameBg));
-        ImGui.PushStyleVar(ImGuiStyleVar.ChildRounding, ImGui.GetStyle().FrameRounding);
+        using var background = ImRaii.PushColor(ImGuiCol.ChildBg, ImGui.GetColorU32(ImGuiCol.FrameBg));
+        using var rounding = ImRaii.PushStyle(ImGuiStyleVar.ChildRounding, ImGui.GetStyle().FrameRounding);
 
         if(width == -1)
             width = ImBrio.GetRemainingWidth();
@@ -700,12 +696,10 @@ public class LibraryWindow : Window, IDisposable
                 }
             }
         }
-        catch
+        catch(Exception ex)
         {
+            Brio.Log.Debug(ex, "[Library] Couldn't draw the path.");
         }
-
-        ImGui.PopStyleVar();
-        ImGui.PopStyleColor();
     }
 
     private unsafe void DrawSearch()
@@ -993,21 +987,24 @@ public class LibraryWindow : Window, IDisposable
             }
             else
             {
-                foreach(var entry in _currentEntries)
+                // Only the rows you can see. With thousands of files the rest cost most of the time.
+                int perRow = Math.Max(1, columnCount);
+                int rows = (_currentEntries.Count + perRow - 1) / perRow;
+                float rowHeight = fileWidth + 60 + ImGui.GetStyle().ItemSpacing.Y;
+                float top = ImGui.GetCursorPosY();
+                int first = Math.Clamp((int)((ImGui.GetScrollY() - top) / rowHeight), 0, rows);
+                int last = Math.Clamp(first + (int)(ImGui.GetWindowHeight() / rowHeight) + 3, first, rows);
+                ImGui.SetCursorPosY(top + (first * rowHeight));
+                for(index = first * perRow; index < Math.Min(last * perRow, _currentEntries.Count); index++)
                 {
-                    DrawEntry(entry, fileWidth, index);
-                    index++;
-
-                    column++;
-                    if(column >= columnCount)
-                    {
+                    DrawEntry(_currentEntries[index], fileWidth, index);
+                    if(++column >= perRow)
                         column = 0;
-                    }
-                    else
-                    {
+                    else if(index + 1 < _currentEntries.Count)
                         ImGui.SameLine();
-                    }
                 }
+                ImGui.SetCursorPosY(top + (rows * rowHeight));
+                ImGui.Dummy(new Vector2(1f, 1f)); // so it still scrolls all the way
             }
         }
 
@@ -1091,7 +1088,7 @@ public class LibraryWindow : Window, IDisposable
         }
         else
         {
-            ImGui.TextDisabled($"found {_currentEntries?.Count().ToString("N0")} items in {_lastRefreshTimeMs}ms");
+            ImGui.TextDisabled($"found {_currentEntries?.Count.ToString("N0")} items in {_lastRefreshTimeMs}ms");
         }
     }
 
@@ -1142,6 +1139,7 @@ public class LibraryWindow : Window, IDisposable
             catch(Exception ex)
             {
                 Brio.Log.Error(ex, "Exception while invoking library OnOpen Callback!");
+                Brio.NotifyError($"\"{entry.Name}\" couldn't be opened. The file may be damaged.");
             }
         }
     }
@@ -1216,6 +1214,7 @@ public class LibraryWindow : Window, IDisposable
         catch(Exception ex)
         {
             Brio.Log.Error(ex, "Exception while Refreshing!");
+            _isRefreshing = false; // or it never refreshes again
         }
     }
 
@@ -1278,7 +1277,7 @@ public class LibraryWindow : Window, IDisposable
         if(_selectedFilter is LibraryFavoritesFilter)
             flatten = true;
 
-        _currentEntries = currentEntry.GetFilteredEntries(flatten);
+        _currentEntries = currentEntry.GetFilteredEntries(flatten)?.ToList(); // worked out once, not again every frame
         if(_currentEntries != null)
         {
             foreach(EntryBase entry in _currentEntries)

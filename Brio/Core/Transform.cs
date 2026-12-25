@@ -139,7 +139,7 @@ public struct Transform
     }
     public readonly bool IsRotationNaN()
     {
-        if(float.IsNaN(Rotation.X) || float.IsNaN(Rotation.Y) || float.IsNaN(Rotation.Z))
+        if(float.IsNaN(Rotation.X) || float.IsNaN(Rotation.Y) || float.IsNaN(Rotation.Z) || float.IsNaN(Rotation.W))
         {
             return true;
         }

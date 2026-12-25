@@ -172,7 +172,7 @@ public partial class EntityManager : MediatorSubscriberBase
         entity.Parent?.RemoveChild(entity);
         if(dispose)
         {
-            foreach(var child in entity.Children)
+            foreach(var child in entity.Children.ToArray()) // detaching takes them off this list
                 DetachEntity(child, true);
 
             entity.Dispose();
@@ -249,7 +249,7 @@ public partial class EntityManager : MediatorSubscriberBase
         if(id.HasValue == false)
             return;
 
-        foreach(var eId in _selectedEntities)
+        foreach(var eId in _selectedEntities.ToArray())
         {
             if(TryGetEntity(eId, out var ent))
             {
@@ -415,13 +415,8 @@ public partial class EntityManager : MediatorSubscriberBase
 
     public bool TryGetCapabilityFromSelectedEntity<T>([MaybeNullWhen(false)] out T capability, bool considerChildren = false, bool considerParents = true) where T : Capability
     {
-        if(TryGetCapabilitiesFromSelectedEntity<T>(out var capabilities, considerChildren, considerParents))
-        {
-            capability = capabilities.First();
-            return true;
-        }
         capability = null;
-        return false;
+        return SelectedEntity is { IsAttached: true } selected && selected.TryGetCapability(out capability, considerChildren, considerParents);
     }
 
     public bool TryGetCapabilitiesFromSelectedEntity<T>([MaybeNullWhen(false)] out IEnumerable<T> capabilities, bool considerChildren = false, bool considerParents = true) where T : Capability

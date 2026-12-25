@@ -103,6 +103,7 @@ public class PosingGraphicalWindow : Window, IDisposable
     {
         if(_hasPushedScale)
             ImGui.GetIO().FontGlobalScale = _lastGlobalScale;
+        _hasPushedScale = false;
 
         base.PostDraw();
     }
@@ -380,7 +381,7 @@ public class PosingGraphicalWindow : Window, IDisposable
         using(ImRaii.PushFont(UiBuilder.IconFont))
         {
             if(ImGui.Button($"{FontAwesomeIcon.LevelUpAlt.ToIconString()}###bone_select_parent", new Vector2(width, 0)))
-                posing.SetBoneSelection(new BonePoseInfoId(parentBone!.Name, parentBone!.PartialId, PoseInfoSlot.Character), false);
+                posing.SetBoneSelection(new BonePoseInfoId(parentBone!.Name, parentBone!.PartialId, posing.SkeletonPosing.GetSlot(parentBone!.Skeleton)), false);
         }
         ImBrio.AttachToolTip("Select Parent");
 

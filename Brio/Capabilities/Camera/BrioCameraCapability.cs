@@ -48,11 +48,16 @@ public class BrioCameraCapability : CameraCapability
     }
 
     private bool _isTrackingEdit = false;
+    private CameraSnapshot? _beforeEdit; // how it was right before you changed something
     public void TrackEdit(bool anyActive)
     {
         if(anyActive)
         {
             _isTrackingEdit = true;
+        }
+        else if(!_isTrackingEdit)
+        {
+            _beforeEdit = CaptureCurrent();
         }
         else if(_isTrackingEdit)
         {
@@ -74,7 +79,7 @@ public class BrioCameraCapability : CameraCapability
         _redoStack.Clear();
 
         if(_undoStack.Count == 0)
-            _undoStack.Push(CaptureBaseline());
+            _undoStack.Push(_beforeEdit ?? CaptureBaseline()); // (the first undo used to jump to a default camera)
 
         _undoStack.Push(CaptureCurrent());
         _undoStack = _undoStack.Trim(undoStackSize + 1);

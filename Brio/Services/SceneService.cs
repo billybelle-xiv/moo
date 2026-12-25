@@ -458,6 +458,9 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
         if(onlySceneEntities)
             destroyAll = true;
 
+        // ("Clear first" is a setting too. The new ones have to wait for the old ones to be gone either way.)
+        destroyAll |= ConfigurationService.Instance.Configuration.SceneDestoryActorsBeforeImport;
+
         bool exactPositions = ShouldUseExactWorldPositions(scene);
 
         // Put Freeze Physics back the way it was when saved. Only flip it when it
@@ -547,7 +550,20 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
 
                 void SpawnActor()
                 {
-                    var (actorId, actor) = actorCapability.CreateCharacter(actorFile.HasChild, false, forceSpawnActorWithoutCompanion: !actorFile.HasChild);
+                    Entities.Core.EntityId actorId;
+                    Dalamud.Game.ClientState.Objects.Types.ICharacter actor;
+                    try
+                    {
+                        (actorId, actor) = actorCapability.CreateCharacter(actorFile.HasChild, false, forceSpawnActorWithoutCompanion: !actorFile.HasChild);
+                    }
+                    catch(Exception ex)
+                    {
+                        // One who can't come (GPose is full, for example) mustn't stop the rest of the scene.
+                        Brio.Log.Warning(ex, $"Couldn't spawn {ProblemReport.Who(actorFile.Name)}.");
+                        Brio.NotifyError($"{actorFile.Name} couldn't be spawned. The rest of the scene still loads.");
+                        ActorFinished();
+                        return;
+                    }
 
                     _framework.RunUntilSatisfied(
                         () => actor.Native()->IsReadyToDraw(),

@@ -55,13 +55,22 @@ public class ReferenceImageService : MediatorSubscriberBase
     {
         _imageEntities.RemoveAll(e => !e.IsAttached);
 
-        foreach(var entity in _imageEntities)
+        foreach(var entity in _imageEntities.ToArray())
         {
             if(!entity.IsWindowOpen) continue;
 
             DrawEntityWindow(entity);
         }
+
+        // Only once its window is finished: the picture is still being drawn in there.
+        if(s_delete is { } gone)
+        {
+            s_delete = null;
+            Brio.Framework.RunOnTick(gone.Destroy, delayTicks: 2);
+        }
     }
+
+    private static ReferenceImageCapability? s_delete;
 
     private static void DrawEntityWindow(ReferenceImageEntity entity)
     {
@@ -126,7 +135,7 @@ public class ReferenceImageService : MediatorSubscriberBase
             }
             else
             {
-                ImGui.TextDisabled("Image loading...");
+                ImGui.TextDisabled(cap?.Failed == true ? "This picture couldn't be loaded. Was it moved or deleted?" : "Image loading...");
             }
         }
 
@@ -146,7 +155,7 @@ public class ReferenceImageService : MediatorSubscriberBase
         ImGui.SetCursorPos(new Vector2(ImGui.GetCursorPosX() + 10, ImGui.GetCursorPosY() + ImGui.GetStyle().ItemSpacing.Y));
 
         if(ImBrio.FontIconButton($"###{entity.Id}_delete", FontAwesomeIcon.Trash, "Delete Image", bordered: false))
-            cap.Destroy();
+            s_delete = cap;
 
         ImGui.SameLine();
 
@@ -177,7 +186,7 @@ public class ReferenceImageService : MediatorSubscriberBase
 
         ImGui.SetNextItemWidth(90 * ImGuiHelpers.GlobalScale);
         float zoom = entity.Zoom;
-        if(ImBrio.FillSlider($"###zoom_{entity.Id}", ref zoom, 0.1f, 3.0f, "%.1fx"))
+        if(ImBrio.FillSlider($"###zoom_{entity.Id}", ref zoom, 0.1f, 5.0f, "%.1fx"))
             entity.Zoom = zoom;
         ImBrio.AttachToolTip("Zoom (Scroll Wheel)");
 

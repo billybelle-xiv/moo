@@ -14,7 +14,8 @@ public class ReferenceImageCapability : Capability
 {
     private readonly ReferenceImageService _service;
     private IDalamudTextureWrap? _texture;
-    private volatile bool _gone;
+    private volatile bool _gone, _failed;
+    public bool Failed => _failed;
 
     public IDalamudTextureWrap? Texture => _texture;
     public ReferenceImageEntity ReferenceImageEntity { get; }
@@ -43,6 +44,7 @@ public class ReferenceImageCapability : Capability
         }
         catch(Exception ex)
         {
+            _failed = true;
             Brio.Log.Error(ex, $"Failed to load reference image: {ReferenceImageEntity.Path}");
         }
     }

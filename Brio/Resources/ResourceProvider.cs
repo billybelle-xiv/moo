@@ -102,7 +102,7 @@ public class ResourceProvider : IDisposable
         where T : notnull
     {
         var txt = JsonSerializer.Serialize(doc);
-        File.WriteAllText(path, txt);
+        SafeFile.Write(path, System.Text.Encoding.UTF8.GetBytes(txt)); // a crash halfway leaves the old one as it was
     }
 
     public Stream GetFileStream(string path) => File.OpenRead(path);

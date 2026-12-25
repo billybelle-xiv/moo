@@ -183,7 +183,7 @@ public class AutoSaveService : MediatorSubscriberBase, IDisposable
                     Directory.CreateDirectory(path);
                 }
 
-                File.WriteAllBytes(Path.Combine(path, "SceneAutoSave.brioautosave"), bytes);
+                global::Brio.Core.SafeFile.Write(Path.Combine(path, "SceneAutoSave.brioautosave"), bytes);
 
                 if(ConfigurationService.Instance.Configuration.AutoSave.AutoSaveIndividualPoses)
                 {

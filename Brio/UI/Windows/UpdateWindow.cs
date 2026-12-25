@@ -116,7 +116,7 @@ public class UpdateWindow : Window
         var image = ResourceProvider.Instance.GetResourceImage($"Changelog.Images.brio-artbk-oct-1.png");
 
         // Calculate scaling to fill width and maintain aspect ratio
-        var imageAspect = (float)(image.Width / image.Height);
+        var imageAspect = (float)image.Width / image.Height;
         var scaledWidth = headerWidth / 1.4f * ImGuiHelpers.GlobalScale;
         var scaledHeight = scaledWidth / imageAspect;
 

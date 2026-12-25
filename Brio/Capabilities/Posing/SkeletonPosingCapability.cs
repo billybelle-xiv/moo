@@ -28,7 +28,19 @@ public class SkeletonPosingCapability : ActorCharacterCapability
     public bool CharacterIsIVCS { get; private set; }
     public bool CharacterIsDawntrail { get; private set; }
 
-    public IReadOnlyList<(Skeleton Skeleton, PoseInfoSlot Slot)> Skeletons => [.. new[] { (CharacterSkeleton, PoseInfoSlot.Character), (MainHandSkeleton, PoseInfoSlot.MainHand), (OffHandSkeleton, PoseInfoSlot.OffHand), (PropSkeleton, PoseInfoSlot.Prop), (OrnamentSkeleton, PoseInfoSlot.Ornament) }.Where(s => s.Item1 != null).Cast<(Skeleton Skeleton, PoseInfoSlot Slot)>()];
+    public IReadOnlyList<(Skeleton Skeleton, PoseInfoSlot Slot)> Skeletons
+    {
+        get
+        {
+            var list = new List<(Skeleton Skeleton, PoseInfoSlot Slot)>(5);
+            if(CharacterSkeleton is { } body) list.Add((body, PoseInfoSlot.Character));
+            if(MainHandSkeleton is { } main) list.Add((main, PoseInfoSlot.MainHand));
+            if(OffHandSkeleton is { } off) list.Add((off, PoseInfoSlot.OffHand));
+            if(PropSkeleton is { } prop) list.Add((prop, PoseInfoSlot.Prop));
+            if(OrnamentSkeleton is { } ornament) list.Add((ornament, PoseInfoSlot.Ornament));
+            return list;
+        }
+    }
 
     public bool HasTransitiveActions => _transitiveActions.Count > 0;
 

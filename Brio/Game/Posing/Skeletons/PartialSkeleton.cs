@@ -41,8 +41,14 @@ public unsafe class PartialSkeleton(Skeleton skeleton, int id)
         return null;
     }
 
+    // Looked up by name all the time: comparing the name of every bone each time was slow.
+    private Dictionary<string, Bone>? _byName;
+
     public Bone? GetBone(string name)
     {
+        if(_byName is not null)
+            return _byName.GetValueOrDefault(name);
+
         foreach(var bone in _bones.Values)
         {
             if(bone.Name == name)
@@ -59,6 +65,12 @@ public unsafe class PartialSkeleton(Skeleton skeleton, int id)
 
     internal void SealToBoneArray()
     {
+        var byName = new Dictionary<string, Bone>(_bones.Count, System.StringComparer.Ordinal);
+        foreach(var bone in _bones.Values)
+            if(bone.Name is not null)
+                byName.TryAdd(bone.Name, bone); // two with the same name: the first one, like before
+        _byName = byName;
+
         if(Poses.Count == 0)
             return;
 

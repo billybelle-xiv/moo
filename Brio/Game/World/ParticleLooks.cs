@@ -72,6 +72,7 @@ public class ParticleSettings
     public float OnYouSoak { get; set; } = 0.6f;      // mud and water: wet cloth
     public float Shine { get; set; } = 0.4f;          // mud and water, in the air and on you
     public float Grit { get; set; } = 0.7f;           // mud only: sand, little stones, crusty edges
+    public float OnYouHair { get; set; } = 1f;        // how much of it on hair, head and ears (the face goes by Keep faces clear)
     public float? Runny { get; set; }                 // 0 = thick and lumpy, 1 = thin, with long drips (null = what's usual for it)
     public bool? OnYouSame { get; set; }              // the same color as what's in the air (null = until you pick your own)
     public List<string>? CoatNot { get; set; }        // characters that stay clean

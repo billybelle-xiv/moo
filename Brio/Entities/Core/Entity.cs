@@ -175,7 +175,15 @@ public abstract class Entity : IDisposable
 
     public bool TryGetCapability<T>([MaybeNullWhen(false)] out T capability, bool considerChildren = false, bool considerParents = false) where T : Capability
     {
+        // Its own one comes first anyway. Asked for hundreds of times a frame, so without making a list.
+        if(_capabilities.TryGetValue(typeof(T), out var own))
+        {
+            capability = (T)own;
+            return true;
+        }
         capability = null;
+        if(!considerChildren && !considerParents)
+            return false;
 
         if(TryGetCapabilities<T>(out var capabilities, considerChildren, considerParents))
         {

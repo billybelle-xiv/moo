@@ -24,6 +24,7 @@ public class CutsceneManager : IDisposable
     private readonly IFramework _framework;
 
     private bool _animationStarted = false;
+    private bool _waiting; // the delay before the camera starts; the setting itself stays how you set it
 
     //
 
@@ -102,26 +103,35 @@ public class CutsceneManager : IDisposable
     {
         _framework.RunOnFrameworkThread(() =>
         {
-            if(CloseWindowsOnPlay)
+            if(CameraPath is not { CameraFrames.Count: > 1 })
             {
-                UIManager.Instance.TemporarilyHideAllOpenWindows();
+                Brio.NotifyError("That camera file has no movement in it.");
+                return;
             }
 
             unsafe
             {
                 IGameObject? gameObject = _targetManager.GPoseTarget;
 
-                if(gameObject == null)
+                var nativeGameObj = gameObject == null ? null : gameObject.Native();
+                if(nativeGameObj == null || nativeGameObj->DrawObject == null)
+                {
+                    Brio.NotifyError("Target a character first: the camera moves around them.");
                     return;
-                var nativeGameObj = gameObject.Native();
-
-                if(nativeGameObj == null)
-                    return;
+                }
 
                 BasePosition = new Vector3(nativeGameObj->DrawObject->Object.Position.X, nativeGameObj->DrawObject->Object.Position.Y, nativeGameObj->DrawObject->Object.Position.Z);
                 BaseRotation = new Quaternion(nativeGameObj->DrawObject->Object.Rotation.X, nativeGameObj->DrawObject->Object.Rotation.Y, nativeGameObj->DrawObject->Object.Rotation.Z, nativeGameObj->DrawObject->Object.Rotation.W);
             }
 
+            // Only once it really starts, or they'd stay hidden.
+            if(CloseWindowsOnPlay)
+            {
+                UIManager.Instance.TemporarilyHideAllOpenWindows();
+            }
+
+            _waiting = DelayStart;
+            _animationStarted = false;
             Stopwatch.Reset();
             Stopwatch.Start();
             VirtualCamera.IsActiveCamera = true;
@@ -149,16 +159,40 @@ public class CutsceneManager : IDisposable
         });
     }
 
+    /// <summary>Opens a camera file. False (and a message) when it isn't one.</summary>
+    public bool TryLoadPath(string path)
+    {
+        try
+        {
+            // All of it at once, so the file isn't kept locked.
+            using var reader = new System.IO.BinaryReader(new System.IO.MemoryStream(System.IO.File.ReadAllBytes(path)));
+            CameraPath = new XATCameraFile(reader);
+            return true;
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Warning(ex, "Couldn't read the camera file.");
+            Brio.NotifyError("That isn't a camera file BillyBrio can read.");
+            return false;
+        }
+    }
+
     public Matrix4x4? UpdateCamera()
     {
         if(IsRunning is false || CameraPath is null)
             return null;
 
-        if(DelayStart)
+        if(CameraPath.CameraFrames is not { Count: > 1 })
+        {
+            StopPlayback();
+            return null;
+        }
+
+        if(_waiting)
         {
             if(Stopwatch.ElapsedMilliseconds > DelayTime)
             {
-                DelayStart = false;
+                _waiting = false;
                 Stopwatch.Restart();
             }
             else
@@ -169,15 +203,7 @@ public class CutsceneManager : IDisposable
 
         double totalMillis = Stopwatch.ElapsedMilliseconds;
 
-        if(DelayAnimationStart)
-        {
-            if(totalMillis > DelayAnimationTime)
-            {
-                DelayAnimationStart = false;
-            }
-        }
-
-        if(_animationStarted == false && DelayAnimationStart == false)
+        if(_animationStarted == false && (DelayAnimationStart == false || totalMillis > DelayAnimationTime))
         {
             _animationStarted = true;
 
@@ -185,6 +211,13 @@ public class CutsceneManager : IDisposable
             {
                 StartAllActors();
             }
+        }
+
+        // Around again: straight to the start, without a frame of the normal camera in between.
+        if(CameraSettings.Loop && totalMillis >= CameraPath.CameraFrames[^1].Frame * FRAME_STEP)
+        {
+            Stopwatch.Restart();
+            totalMillis = 0;
         }
 
         CameraKeyframe? previousKey = CameraPath.CameraFrames[0];
@@ -206,16 +239,7 @@ public class CutsceneManager : IDisposable
 
         if(previousKey == null || nextKey == null)
         {
-            if(CameraSettings.Loop)
-            {
-                Stopwatch.Restart();
-                UpdateCamera();
-            }
-            else
-            {
-                StopPlayback();
-            }
-
+            StopPlayback();
             return null;
         }
 

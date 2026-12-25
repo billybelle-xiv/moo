@@ -180,6 +180,8 @@ public class LibraryManager : IDisposable
                 if(success && paths.Count == 1)
                 {
                     string path = paths[0];
+                    try
+                    {
                     object? result;
                     if(loadMessagePack)
                         result = _sceneService.Deserialize(File.ReadAllBytes(path));
@@ -199,6 +201,12 @@ public class LibraryManager : IDisposable
                     }
 
                     callback.Invoke(result);
+                    }
+                    catch(Exception ex)
+                    {
+                        Brio.Log.Error(ex, "Couldn't open a file.");
+                        Brio.NotifyError($"\"{Path.GetFileName(path)}\" couldn't be opened. Is it the right kind of file?");
+                    }
                 }
             },
             1,
@@ -224,6 +232,7 @@ public class LibraryManager : IDisposable
 
     public void Dispose()
     {
+        _configurationService.OnConfigurationChanged -= OnConfigurationChanged;
         Tag.ClearTagCache();
 
         foreach(SourceBase source in _publicSources)

@@ -259,7 +259,8 @@ public class TransientResourceService : IDisposable
             _cachedFrameAddresses = new(_playerRelatedPointers.Where(k => k.GameObject.Address != nint.Zero).ToDictionary(c => c.GameObject.Address, c => c.ObjectKind));
         lock(_cacheAdditionLock)
         {
-            _cachedHandledPaths.Clear();
+            if(_cachedHandledPaths.Count > 0)
+                _cachedHandledPaths.Clear();
         }
 
         if(_lastClassJobId != _dalamudUtil.ClassJobId)
@@ -277,6 +278,8 @@ public class TransientResourceService : IDisposable
             SemiTransientResources[ObjectKind.Pet] = [.. petSpecificData ?? []];
         }
 
+        if(TransientResources.IsEmpty)
+            return;
         foreach(var kind in TransientResources.Keys) // almost always empty
         {
             if(!_cachedFrameAddresses.Any(k => k.Value == kind) && TransientResources.Remove(kind, out _))
@@ -300,17 +303,15 @@ public class TransientResourceService : IDisposable
         var filePath = msg.FilePath;
 
         // ignore files already processed this frame
-        if(_cachedHandledPaths.Contains(gamePath)) return;
-
         lock(_cacheAdditionLock)
         {
-            _cachedHandledPaths.Add(gamePath);
+            if(!_cachedHandledPaths.Add(gamePath)) return;
         }
 
         // replace individual mtrl stuff
         if(filePath.StartsWith("|", StringComparison.OrdinalIgnoreCase))
         {
-            filePath = filePath.Split("|")[2];
+            filePath = filePath.Split("|", 3)[^1];
         }
         // replace filepath
         filePath = filePath.ToLowerInvariant().Replace("\\", "/", StringComparison.OrdinalIgnoreCase);

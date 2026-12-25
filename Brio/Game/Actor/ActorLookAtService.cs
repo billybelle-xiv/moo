@@ -59,7 +59,7 @@ public unsafe class ActorLookAtService : IDisposable
 
     public nint ActorLookAtDetour(ContainerInterface* args)
     {
-        if(_gPoseService.IsGPosing)
+        if(_lookAtHandles.Count > 0 && _gPoseService.IsGPosing) // (nobody looking at anything: nothing to do)
         {
             var targetActor = _objectTable.CreateObjectReference((nint)args->OwnerObject);
             if(targetActor is not null && targetActor.IsValid() && targetActor.IsGPose()

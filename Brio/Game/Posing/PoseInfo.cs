@@ -22,14 +22,27 @@ public class PoseInfo
 
     public bool IsOverridden(Predicate<BonePoseInfoId>? predicate = null)
     {
-        return _poses.Any(p => (predicate == null || predicate(p.Key)) && p.Value.HasStacks);
+        foreach(var (id, pose) in _poses)
+            if(pose.HasStacks && (predicate == null || predicate(id)))
+                return true;
+        return false;
     }
 
-    public bool HasAnyStacks => _poses.Any(p => p.Value.HasStacks);
+    public bool HasAnyStacks => IsOverridden();
 
     /// <summary>BillyBrio: every bone that has an edit on it (for /brio face).</summary>
     public IEnumerable<BonePoseInfo> EditedBones => _poses.Values.Where(p => p.HasStacks);
-    public bool HasIKStacks => _poses.Any(x => x.Value.Stacks.Any(s => s.IKInfo.Enabled));
+    public bool HasIKStacks
+    {
+        get
+        {
+            foreach(var pose in _poses.Values)
+                foreach(var stack in pose.Stacks)
+                    if(stack.IKInfo.Enabled)
+                        return true;
+            return false;
+        }
+    }
 
     public Dictionary<string, int> StackCounts
     {
@@ -130,12 +143,12 @@ public class BonePoseInfo(BonePoseInfoId id, PoseInfo parent)
             finaleTransform.Rotation = Quaternion.Identity;
             Brio.Log.Warning($"IsRotationNaN !!!!!!!!!");
         }
-        else if(finaleTransform.IsPositionNaN())
+        if(finaleTransform.IsPositionNaN())
         {
             finaleTransform.Position = Vector3.Zero;
             Brio.Log.Warning($"IsPositionNaN !!!!!!!!!");
         }
-        else if(finaleTransform.IsScaleNaN())
+        if(finaleTransform.IsScaleNaN())
         {
             finaleTransform.Scale = Vector3.Zero;
             Brio.Log.Warning($"IsScaleNaN !!!!!!!!!");
@@ -162,6 +175,7 @@ public class BonePoseInfo(BonePoseInfoId id, PoseInfo parent)
         var clone = new BonePoseInfo(Id, parent)
         {
             DefaultPropagation = DefaultPropagation,
+            DefaultIK = DefaultIK, // or undoing something switches off the IK you set up
             MirrorMode = MirrorMode
         };
 

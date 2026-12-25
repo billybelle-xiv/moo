@@ -16,13 +16,13 @@ public unsafe class BrioPropObject : WorldObject
     private CSWeapon* Weapon;
     public WeaponCreateInfo WeaponInfo { get; set { field = value; IsDirty = true; } }
 
-    public ushort ModelSetId { get => Weapon->ModelSetId; set => Weapon->ModelSetId = value; }
-    public ushort SecondaryId { get => Weapon->SecondaryId; set => Weapon->SecondaryId = value; }
+    public ushort ModelSetId { get => Weapon == null ? WeaponInfo.WeaponModelId.Id : Weapon->ModelSetId; set { if(Weapon != null) Weapon->ModelSetId = value; } }
+    public ushort SecondaryId { get => Weapon == null ? WeaponInfo.WeaponModelId.Type : Weapon->SecondaryId; set { if(Weapon != null) Weapon->SecondaryId = value; } }
 
-    public ushort Variant { get => Weapon->Variant; set => Weapon->Variant = value; }
+    public ushort Variant { get => Weapon == null ? WeaponInfo.WeaponModelId.Variant : Weapon->Variant; set { if(Weapon != null) Weapon->Variant = value; } }
 
-    public byte PrimaryDye { get => Weapon->Stain0; set => Weapon->Stain0 = value; }
-    public byte SecondaryDye { get => Weapon->Stain1; set => Weapon->Stain1 = value; }
+    public byte PrimaryDye { get => Weapon == null ? (byte)0 : Weapon->Stain0; set { if(Weapon != null) Weapon->Stain0 = value; } }
+    public byte SecondaryDye { get => Weapon == null ? (byte)0 : Weapon->Stain1; set { if(Weapon != null) Weapon->Stain1 = value; } }
 
     //
 

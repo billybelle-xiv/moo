@@ -383,6 +383,20 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.0.86"
+    date: "December 25th 2026"
+    tagline: "A very big bug hunt"
+    items:
+      - "New: On hair and ears (PixieDot > On your character). Choose how much mud, slime and the rest gets on the hair, head and ears, from none at all to extra messy. The face has its own switch, so clean hair with a dirty face works too."
+      - "Nearly 80 bugs fixed all over BillyBrio. The ones you're most likely to have met are below."
+      - "Undo: resetting a pose, position, body or face can be undone now. Undo also keeps your IK settings, and the first undo on a camera goes back to where it was instead of to a default view."
+      - "Cameras: deleting a camera no longer throws you out of the one you're looking through. Camera files: the delay boxes don't untick themselves, looping doesn't blink, and closing the file dialog keeps the file you had."
+      - "Presets: a preset with a single light or camera could make it disappear from your list. Names can have any characters, and a damaged preset list doesn't keep BillyBrio from starting."
+      - "Scenes: if one character can't be spawned, everyone else still loads."
+      - "Library: it doesn't show Library twice anymore, it can't get stuck without refreshing, and it only draws the files you can see, so big folders scroll smoothly."
+      - "Crash fixes: deleting reference pictures from their own window, camera files with a single frame, deleting someone while their mount is loading, and a few more."
+      - "When something can't be saved or opened, BillyBrio tells you now instead of doing nothing."
+      - "Faster: finding bones, reading poses, the bone overlay, saving MCDFs and everything that runs in the background take less time each frame."
   - version: "1.0.85"
     date: "December 25th 2026"
     tagline: "Mud that stays put"

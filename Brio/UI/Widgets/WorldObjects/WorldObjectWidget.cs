@@ -286,7 +286,7 @@ public class WorldObjectWidget(WorldObjectTransformCapability worldcap) : Widget
                 ImGui.SetNextItemWidth(ImGui.CalcTextSize("XXXXX").X);
                 if(ImGui.InputInt("##id", ref equipId, 0, 0, default, ImGuiInputTextFlags.EnterReturnsTrue))
                 {
-                    equip.Id = (ushort)equipId;
+                    equip.Id = (ushort)System.Math.Clamp(equipId, 0, ushort.MaxValue);
                     didChange |= true;
                 }
 
@@ -295,7 +295,7 @@ public class WorldObjectWidget(WorldObjectTransformCapability worldcap) : Widget
                 ImGui.SetNextItemWidth(ImGui.CalcTextSize("XXXXX").X);
                 if(ImGui.InputInt("##type", ref equipType, 0, 0, default, ImGuiInputTextFlags.EnterReturnsTrue))
                 {
-                    equip.Type = (ushort)equipType;
+                    equip.Type = (ushort)System.Math.Clamp(equipType, 0, ushort.MaxValue);
                     didChange |= true;
                 }
 
@@ -304,7 +304,7 @@ public class WorldObjectWidget(WorldObjectTransformCapability worldcap) : Widget
                 ImGui.SetNextItemWidth(ImGui.CalcTextSize("XXXXX").X);
                 if(ImGui.InputInt("##variant", ref equipVariant, 0, 0, default, ImGuiInputTextFlags.EnterReturnsTrue))
                 {
-                    equip.Variant = (byte)equipVariant;
+                    equip.Variant = (byte)System.Math.Clamp(equipVariant, 0, 255);
                     didChange |= true;
                 }
 
@@ -373,7 +373,7 @@ public class WorldObjectWidget(WorldObjectTransformCapability worldcap) : Widget
                     ImGui.SetNextItemWidth(ImGui.CalcTextSize("XXXXX").X);
                     if(ImGui.InputInt("##id", ref equipId, 0, 0, default, ImGuiInputTextFlags.EnterReturnsTrue))
                     {
-                        equip.Id = (ushort)equipId;
+                        equip.Id = (ushort)System.Math.Clamp(equipId, 0, ushort.MaxValue);
                         didChange |= true;
                     }
 
@@ -382,7 +382,7 @@ public class WorldObjectWidget(WorldObjectTransformCapability worldcap) : Widget
                     ImGui.SetNextItemWidth(ImGui.CalcTextSize("XXXXX").X);
                     if(ImGui.InputInt("##type", ref equipType, 0, 0, default, ImGuiInputTextFlags.EnterReturnsTrue))
                     {
-                        equip.Type = (ushort)equipType;
+                        equip.Type = (ushort)System.Math.Clamp(equipType, 0, ushort.MaxValue);
                         didChange |= true;
                     }
 
@@ -391,7 +391,7 @@ public class WorldObjectWidget(WorldObjectTransformCapability worldcap) : Widget
                     ImGui.SetNextItemWidth(ImGui.CalcTextSize("XXXXX").X);
                     if(ImGui.InputInt("##variant", ref equipVariant, 0, 0, default, ImGuiInputTextFlags.EnterReturnsTrue))
                     {
-                        equip.Variant = (byte)equipVariant;
+                        equip.Variant = (byte)System.Math.Clamp(equipVariant, 0, 255);
                         didChange |= true;
                     }
 

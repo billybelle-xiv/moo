@@ -62,10 +62,10 @@ public class Bone(int index, Skeleton skeleton, PartialSkeleton partial)
                 return true;
 
             // The jaw on partial 0 in humans is a special case, we don't want to display it
-            if(Skeleton.CharacterBase != null)
-                if(Skeleton.CharacterBase->CharacterBase.GetModelType() == ModelType.Human)
-                    if(Name == "j_ago" && PartialId == 0)
-                        return true;
+            // (The name first: asking the game what kind of model it is takes much longer.)
+            if(PartialId == 0 && Name == "j_ago" && Skeleton.CharacterBase != null
+                && Skeleton.CharacterBase->CharacterBase.GetModelType() == ModelType.Human)
+                return true;
 
             return false;
         }
@@ -93,11 +93,6 @@ public class Bone(int index, Skeleton skeleton, PartialSkeleton partial)
             return Parent.GetFirstVisibleParent();
 
         return Parent;
-    }
-
-    public override int GetHashCode()
-    {
-        return HashCode.Combine(Name, PartialId, Index);
     }
 
     public List<Bone> GetBonesToDepth(int depth, bool stopAtHidden, int? lastPartial = null, List<Bone>? bones = null)

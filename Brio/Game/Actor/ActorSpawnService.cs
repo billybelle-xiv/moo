@@ -417,8 +417,13 @@ public class ActorSpawnService : MediatorSubscriberBase
         // We need to wait for the companion to be ready before we can draw it.
         var companionNative = &((FFXIVClientStructs.FFXIV.Client.Game.Character.Companion*)character.Native()->ChildObject)->Character.GameObject;
         _framework.RunUntilSatisfied(
-            () => character.CalculateCompanionInfo(out var info) && info.Kind == container.Kind && info.Id == container.Id && companionNative->IsReadyToDraw(),
-            (_) => companionNative->EnableDraw(),
+            () => character.IsValid() && character.CalculateCompanionInfo(out var info) && info.Kind == container.Kind && info.Id == container.Id && companionNative->IsReadyToDraw(),
+            (ready) =>
+            {
+                // Deleted in the meantime, or it never showed up: there's nothing there to draw.
+                if(ready && character.IsValid())
+                    companionNative->EnableDraw();
+            },
             1000,
             dontStartFor: 1
         );

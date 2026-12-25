@@ -155,14 +155,14 @@ public class PresetSystem
 
     private void SavePreset<T>(PresetType type, string name, string? description, List<T> dtos, bool supportsRelativePositions)
     {
-        var path = Path.Combine(PresetSaveFolder(type), $"{name}-{DateTime.Now:yyyy-MM-dd-hh-mm-ss}.brioprst");
+        var path = Path.Combine(PresetSaveFolder(type), $"{(global::Brio.Core.SafeFile.Name(name, "Preset"))}-{DateTime.Now:yyyy-MM-dd-HH-mm-ss}.brioprst");
 
         try
         {
             Brio.Log.Verbose($"saving new preset: {path}");
 
             byte[] bytes = Serialize(dtos);
-            File.WriteAllBytes(path, bytes);
+            global::Brio.Core.SafeFile.Write(path, bytes);
 
             _presets[type].Presets.Add(new Preset
             {
@@ -181,15 +181,36 @@ public class PresetSystem
         catch(Exception ex)
         {
             Brio.Log.Error(ex, $"Exception while saving new preset: {name}");
+            Brio.NotifyError($"The preset \"{name}\" was NOT saved: {ex.Message}");
         }
     }
     private List<T> LoadPreset<T>(Preset preset)
-        => Deserialize<T>(File.ReadAllBytes(preset.Path));
+    {
+        try
+        {
+            return Deserialize<T>(File.ReadAllBytes(preset.Path));
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Error(ex, $"Couldn't load the preset {preset.Name}.");
+            Brio.NotifyError($"The preset \"{preset.Name}\" couldn't be loaded. Its file is gone or damaged.");
+            return [];
+        }
+    }
 
     public void DeletePreset(Preset preset)
     {
-        if(File.Exists(preset.Path))
-            File.Delete(preset.Path);
+        try
+        {
+            if(File.Exists(preset.Path))
+                File.Delete(preset.Path);
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Error(ex, "Couldn't delete a preset.");
+            Brio.NotifyError($"\"{preset.Name}\" couldn't be deleted: {ex.Message}");
+            return;
+        }
 
         _presets[preset.Type].Presets.Remove(preset);
 
@@ -202,16 +223,29 @@ public class PresetSystem
     {
         var path = BrioDataPath(type);
 
-        if(File.Exists(path))
-            _presets[type] = MessagePackSerializer.Deserialize<BrioPresets>(File.ReadAllBytes(path));
-        else
-            _presets[type] = new BrioPresets();
+        // A damaged list used to keep all of BillyBrio from starting. The one before it is kept as ".bak".
+        foreach(var file in new[] { path, path + ".bak" })
+        {
+            try
+            {
+                if(File.Exists(file) && MessagePackSerializer.Deserialize<BrioPresets>(File.ReadAllBytes(file)) is { Presets: not null } read)
+                {
+                    _presets[type] = read;
+                    return;
+                }
+            }
+            catch(Exception ex)
+            {
+                Brio.Log.Warning(ex, $"Couldn't read the {type} preset list.");
+            }
+        }
+        _presets[type] = new BrioPresets();
     }
     private void SavePresetData(PresetType type)
     {
         byte[] bytes = MessagePackSerializer.Serialize(_presets[type]);
 
-        File.WriteAllBytes(BrioDataPath(type), bytes);
+        global::Brio.Core.SafeFile.Write(BrioDataPath(type), bytes, keepOld: true);
     }
 
     private static byte[] Serialize<T>(List<T> entries)
@@ -234,7 +268,8 @@ public class PresetSystem
         using var stream = new MemoryStream(data);
         using var reader = new BinaryReader(stream);
 
-        reader.ReadBytes(Magic.Length);
+        if(!reader.ReadBytes(Magic.Length).AsSpan().SequenceEqual(Magic))
+            throw new InvalidDataException("Not a preset file.");
         _ = reader.ReadInt32();
         var length = reader.ReadInt32();
         var payload = reader.ReadBytes(length);

@@ -11,7 +11,7 @@ public class QuaternionConverter : JsonConverter<Quaternion>
     public override Quaternion Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
         string? str = reader.GetString() ?? throw new Exception("Cannot convert null to Vector3");
-        string[] parts = str.Split(new[] { ", " }, StringSplitOptions.RemoveEmptyEntries);
+        string[] parts = str.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
         if(parts.Length != 4)
             throw new FormatException();

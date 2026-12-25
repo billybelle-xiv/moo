@@ -92,6 +92,7 @@ public unsafe class FurnitureObject : WorldObject
         if(vtable != null)
             _isReady = (delegate* unmanaged<SharedGroupLayoutInstance*, byte>)vtable[IsReadyVTable];
 
+        _tries = _settled = 0;
         _sGLService.SetupStains(SGL);
 
         SGL->SetTransformImpl(&sglTransform);
@@ -150,9 +151,32 @@ public unsafe class FurnitureObject : WorldObject
         UpdateVisualState();
     }
 
+    private int _tries, _settled;
+
+    /// <summary>Every frame until it's done loading: gives it the color and see-through you picked (not the default ones).</summary>
+    public void Settle()
+    {
+        SGL->Instances.SetCollidersActive(false);
+        if(!IsReady())
+            return;
+        if(VsualStateDirty)
+        {
+            // Some things can't be dyed at all: no need to try forever.
+            if(!UpdateVisualState() && ++_tries > 120)
+                VsualStateDirty = false;
+            return;
+        }
+        _tries = 0;
+        if(++_settled > 120)
+        {
+            _settled = 0;
+            IsDirty = false;
+        }
+    }
+
     public bool UpdateVisualState()
     {
-        VsualStateDirty = true;
+        VsualStateDirty = IsDirty = true;
 
         if(SGL == null || !IsReady())
             return false;

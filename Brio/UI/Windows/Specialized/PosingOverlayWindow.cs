@@ -410,9 +410,8 @@ public unsafe class PosingOverlayWindow : MediatorWindow
                     ImGui.Selectable($"{hover.DisplayName}###selectable_{hover.GetHashCode()}", hover.CurrentlySelected);
                     ImGui.EndDisabled();
                 }
-
-                ImGui.End();
             }
+            ImGui.End();
 
             var wheel = _grabbing ? 0 : ImGui.GetIO().MouseWheel;
             if(wheel != 0)

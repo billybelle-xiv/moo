@@ -158,8 +158,8 @@ public class PosingWidget(PosingCapability capability) : Widget<PosingCapability
                 {
                     if(ImBrio.IconButtonWithText(FontAwesomeIcon.ChildReaching, "Reset Body", buttonSize))
                     {
-                        Capability.Snapshot(false, reconcile: false);
                         Capability.SkeletonPosing.PoseInfo.Clear(Capability.SkeletonPosing.FilterNonFaceBones);
+                        Capability.RememberForUndo();
                         ImGui.CloseCurrentPopup();
                     }
                 }
@@ -169,6 +169,7 @@ public class PosingWidget(PosingCapability capability) : Widget<PosingCapability
                     if(ImBrio.IconButtonWithText(FontAwesomeIcon.Smile, "Reset Face", buttonSize))
                     {
                         Capability.SkeletonPosing.PoseInfo.Clear(Capability.SkeletonPosing.FilterFaceBones);
+                        Capability.RememberForUndo();
                         ImGui.CloseCurrentPopup();
                     }
                 }

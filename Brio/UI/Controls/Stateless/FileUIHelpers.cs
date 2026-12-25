@@ -204,6 +204,13 @@ public class FileUIHelpers
 
         var state = _presetState;
 
+        // Lights and cameras share this menu: a light preset can't go on a camera.
+        if(state.Selected is not null && state.Selected.Type != kind)
+            state.Selected = null;
+        foreach(var id in state.Selection.Keys.ToArray())
+            if(!entityManager!.TryGetEntity(id, out var stillHere) || (kind == PresetType.Light ? stillHere is not LightEntity : stillHere is not CameraEntity))
+                state.Selection.Remove(id);
+
         var buttonSize = new Vector2(MenuWidth * ImGuiHelpers.GlobalScale, 0);
 
         ImBrio.SeparatorText($"Presets - [{entity.FriendlyName}]");
@@ -299,9 +306,9 @@ public class FileUIHelpers
                             selectedLight.FriendlyName = dtos[0].FriendlyName;
                             dtos.RemoveAt(0);
 
-                            if(state.GroupInFolder)
+                            if(folder is not null) // (a preset with one light has no folder)
                             {
-                                entityManager.MoveEntity(selectedLight, folder!);
+                                entityManager.MoveEntity(selectedLight, folder);
                             }
                         }
 
@@ -323,9 +330,9 @@ public class FileUIHelpers
                                 virtualCameraManager?.LoadCameraFromDTO(dtos[0], selectedCamera);
                                 dtos.RemoveAt(0);
 
-                                if(state.GroupInFolder)
+                                if(folder is not null)
                                 {
-                                    entityManager.MoveEntity(selectedCamera, folder!);
+                                    entityManager.MoveEntity(selectedCamera, folder);
                                 }
                             }
                         }
@@ -744,6 +751,20 @@ public class FileUIHelpers
         }
     }
 
+    // A full disk or a folder you can't write to: say so.
+    private static void SaveOrSay(string what, Action save)
+    {
+        try
+        {
+            save();
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Error(ex, $"Couldn't export the {what}.");
+            Brio.NotifyError($"The {what} was NOT saved: {ex.Message}");
+        }
+    }
+
     public static void ShowExportPoseModal(PosingCapability? capability)
     {
         UIManager.Instance.FileDialogManager.SaveFileDialog("Export Pose###export_pose", "Pose File (*.pose){.pose}", "brio", ".pose",
@@ -751,7 +772,7 @@ public class FileUIHelpers
                 {
                     if(success)
                     {
-                        if(!path.EndsWith(".pose"))
+                        if(!path.EndsWith(".pose", StringComparison.OrdinalIgnoreCase))
                             path += ".pose";
 
                         var directory = Path.GetDirectoryName(path);
@@ -772,7 +793,7 @@ public class FileUIHelpers
                         {
                             poseMetaData = appearanceCapability.GetPoseMetaData();
                         }
-                        capability?.SavePoseToPath(path, poseMetaData);
+                        SaveOrSay("pose", () => capability.SavePoseToPath(path, poseMetaData));
                     }
                 }, ConfigurationService.Instance.Configuration.LastExportPath, true);
     }
@@ -841,7 +862,7 @@ public class FileUIHelpers
                 {
                     if(success)
                     {
-                        if(!path.EndsWith(".pose"))
+                        if(!path.EndsWith(".pose", StringComparison.OrdinalIgnoreCase))
                             path += ".pose";
 
                         var directory = Path.GetDirectoryName(path);
@@ -927,7 +948,7 @@ public class FileUIHelpers
                 {
                     if(success)
                     {
-                        if(!path.EndsWith(".chara"))
+                        if(!path.EndsWith(".chara", StringComparison.OrdinalIgnoreCase))
                             path += ".chara";
 
                         var directory = Path.GetDirectoryName(path);
@@ -937,7 +958,7 @@ public class FileUIHelpers
                             ConfigurationService.Instance.Save();
                         }
 
-                        capability.ExportAppearance(path);
+                        SaveOrSay("character", () => capability.ExportAppearance(path));
                     }
 
                 }, ConfigurationService.Instance.Configuration.LastExportPath, true);
@@ -970,7 +991,7 @@ public class FileUIHelpers
                      if(success && !path.IsNullOrEmpty())
                      {
                          Brio.Log.Info("Exporting MCDF...");
-                         if(!path.EndsWith(".mcdf"))
+                         if(!path.EndsWith(".mcdf", StringComparison.OrdinalIgnoreCase))
                              path += ".mcdf";
 
                          var directory = Path.GetDirectoryName(path);
@@ -993,7 +1014,7 @@ public class FileUIHelpers
                 if(success)
                 {
                     Brio.Log.Info("Exporting scene...");
-                    if(!path.EndsWith(".brioscn"))
+                    if(!path.EndsWith(".brioscn", StringComparison.OrdinalIgnoreCase))
                         path += ".brioscn";
 
                     var directory = Path.GetDirectoryName(path);

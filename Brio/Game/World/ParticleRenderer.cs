@@ -65,7 +65,7 @@ cbuffer Particles : register(b0)
     float4 Path[32]; // along the camera's move: where it is, which way it looks
     float4 Coat;     // what's on your characters (0 nothing, 1 mud, 2 frost, 3 water, 4 blood, 5 slime, 6 sweat), how much, how far it reaches, pattern size
     float4 Coat1;    // rgb, how wet it is
-    float4 Coat2;    // rgb, 1 = on the face too
+    float4 Coat2;    // rgb, how much on hair, head and ears
     float4 Ring;     // magic circle: its middle seen from the camera, radius (0 = none)
     float4 RingLook; // rgb, strength
     float4 Wanted;   // draw the coat, the circle in front, the circle behind, ice on the lens
@@ -73,7 +73,7 @@ cbuffer Particles : register(b0)
     float4 Goo;      // how runny it is, how many props, how much dirt and grit is in it
     float4 On[2];    // per character: 0 = stays clean, otherwise a number of its own for its splats
     float4 Boxes[24]; // 8 props, 3 each: middle (w = 1: the game marks it like a character), half its size (w = its lowest point), how it's turned the other way
-    float4 FaceAt[8]; // per character: the middle of the face, and how much around it stays clean (0 = nothing)
+    float4 FaceAt[8]; // per character: the middle of the face, and how big it is (below 0: it can get dirty)
     float4 Bones[576]; // 8 characters x 24 bones, 3 each: from (w = how far out on the body, 100 = hands and feet, plus how high up on it, 0 to 0.9), to (w = the same), how it's turned.
 };
 
@@ -2121,12 +2121,18 @@ float4 PSCover(FullOut i) : SV_Target
         parts /= parts.x + parts.y + parts.z;
         float body0 = floor((float)which / 72.0) * 72.0;
         bool face = box < 0 && which == (int)body0 + 15;
+        // Hair and ears have their own amount; the face in front of them hasn't.
+        float4 faceAt = FaceAt[(which / 72) & 7];
+        float aroundFace = box < 0 ? smoothstep(0.85, 1.20, length(P - faceAt.xyz) / max(abs(faceAt.w), 0.001)) : 0.0;
         [loop] for (int turn = 0; turn < 3; turn++)
         {
 float part = parts[turn];
             if (part <= 0.001)
                 continue;
             int row = turn == 0 ? which : turn == 1 ? which2 : which3;
+            float hair = box < 0 && (row / 3) % 24 == 5 ? lerp(faceAt.w > 0.0 ? Coat2.w : 1.0, Coat2.w, aroundFace) : 1.0;
+            if (hair < 0.01)
+                continue;
             // Where on the body this is, not how high it is right now: a boot keeps its mud when you lift it.
             float3 bone1 = Bones[row + 1].xyz - Bones[row].xyz;
             float along = saturate(dot(P - Bones[row].xyz, bone1) / max(dot(bone1, bone1), 1e-6));
@@ -2163,6 +2169,7 @@ float part = parts[turn];
                 // Water, a wave: soaked at the bottom, splashes further up, and drops that stay on the skin.
                 float reach = max(Coat.z, 0.05), size = Coat.w;
                 float much = Coat.y * (blood ? 0.80 : slime ? 0.55 + 1.15 * up * up : sweat ? 0.45 + 0.65 * up : water ? 0.62 + 1.45 * exp(-up * up * 5.0 / (reach * reach)) : 0.42 + 1.75 * exp(-up * up * 7.0 / (reach * reach))) * (slime || sweat ? smoothstep(1.02 - 0.55 * reach, 1.22 - 0.55 * reach, up + 0.1) : smoothstep(1.35, 0.75, up / reach * 0.62)); // slime and sweat come from the top
+                much *= hair;
                 float share = saturate(much);
                 float3 warped = own + (float3(Noise3(own * 55.0), Noise3(own * 55.0 + 9.0), Noise3(own * 55.0 + 21.0)) - 0.5) * 0.012;
                 float crust = Noise3(warped * 13.0 / size) * 0.60 + Noise3(warped * 34.0 / size) * 0.40;
@@ -2194,18 +2201,15 @@ float part = parts[turn];
             else
             {
                 // Fingers, toes and the nose freeze first.
-                float much = Coat.y * saturate(0.24 + 0.76 * outer + (Coat.z - 1.0) * 0.8);
+                float much = hair * Coat.y * saturate(0.24 + 0.76 * outer + (Coat.z - 1.0) * 0.8);
                 h += part * FrostAt(own, much, Coat.w);
             }
         }
-        if (face && Coat2.w < 0.5)
-            h = soak = moist = 0;
         // Keep faces clear: not on the skin either. A hand on the cheek keeps its own.
         int near1 = (which / 3) % 24;
-        float4 clean = FaceAt[(which / 72) & 7];
-        if (box < 0 && clean.w > 0.0 && (near1 == 4 || near1 == 5))
+        if (box < 0 && faceAt.w > 0.0 && (near1 == 4 || near1 == 5))
         {
-            float open = smoothstep(0.85, 1.20, length(P - clean.xyz) / clean.w);
+            float open = aroundFace;
             h *= open;
             soak *= open;
             moist *= open;
@@ -2506,7 +2510,7 @@ float4 PSMirror(FullOut i) : SV_Target
     private readonly (Vector3 From, float Out, Vector3 To, float OutTo, Quaternion Back)[] _bones = new (Vector3, float, Vector3, float, Quaternion)[MaxBodies * BodyBones];
     private int _bodies;
     private readonly float[] _bodyOn = new float[MaxBodies];
-    private readonly (Vector3 Middle, float Round)[] _faceAt = new (Vector3, float)[MaxBodies];
+    private readonly (Vector3 Middle, float Round, bool Real)[] _faceAt = new (Vector3, float, bool)[MaxBodies];
     private readonly (Vector3 Middle, Vector3 Half, Quaternion Back, float Lowest, bool Marked)[] _boxes = new (Vector3, Vector3, Quaternion, float, bool)[MaxProps];
     private int _props;
     private readonly global::Brio.Game.WorldObjects.WorldObjectService _worldObjects;
@@ -3434,22 +3438,24 @@ float4 PSMirror(FullOut i) : SV_Target
         v.Coat = new Vector4(s.OnYou, Math.Clamp(s.OnYouAmount, 0f, 1f), Math.Clamp(s.OnYouReach, 0.1f, 2f), Math.Clamp(s.OnYouSize, 0.3f, 3f));
         bool same = s.OnYouFollows();
         v.Coat1 = new Vector4(same ? s.Color : s.OnYouColor, Math.Clamp(s.OnYouWet, 0f, 1f));
-        v.Coat2 = new Vector4(same ? s.Color2 : s.OnYouColor2, s.OnYouFace ? 1f : 0f);
+        v.Coat2 = new Vector4(same ? s.Color2 : s.OnYouColor2, s.OnYouFace ? Math.Clamp(s.OnYouHair, 0f, 1.5f) : 0f);
         v.Ring = float.IsNaN(ringAt.X) || !s.Circle ? default : new Vector4(ringAt - camera, Math.Clamp(s.CircleSize, 0.2f, 8f));
         v.RingLook = new Vector4(s.CircleColor, Math.Clamp(s.CircleGlow, 0f, 3f));
         v.Bodies = new Vector4(_bodies, Math.Clamp(s.OnYouSoak, 0f, 1f), Math.Clamp(s.Shine, 0f, 2f), 1f);
         v.Goo = new Vector4(Math.Clamp(s.Runny ?? ParticleLooks.UsualRunny(s.OnYou), 0f, 1f), _props, s.OnYou is 0 or 1 ? Math.Clamp(s.Grit, 0f, 1f) : 0f, 0f);
         for(int i = 0; i < _bodies; i++)
             v.On[i] = _bodyOn[i];
-        if(s.KeepFacesClear || !s.OnYouFace)
+        {
+            bool clean = s.KeepFacesClear || !s.OnYouFace;
             for(int i = 0; i < _bodies; i++)
             {
-                var (middle, round) = _faceAt[i];
+                var (middle, round, real) = _faceAt[i];
                 v.FaceAt[i * 4] = middle.X - camera.X;
                 v.FaceAt[(i * 4) + 1] = middle.Y - camera.Y;
                 v.FaceAt[(i * 4) + 2] = middle.Z - camera.Z;
-                v.FaceAt[(i * 4) + 3] = round * (s.KeepFacesClear ? Math.Clamp(s.FaceSize, 0.3f, 3f) : 1f);
+                v.FaceAt[(i * 4) + 3] = clean ? round * (s.KeepFacesClear ? Math.Clamp(s.FaceSize, 0.3f, 3f) : 1f) : real ? -round : -0.001f;
             }
+        }
         for(int i = 0; i < _props; i++)
         {
             var (middle, half, back, lowest, marked) = _boxes[i];
@@ -3989,10 +3995,10 @@ float4 PSMirror(FullOut i) : SV_Target
         {
             var eyes = (left + right) * 0.5f;
             var mouth = Spot("j_f_ulip_01_l") is { } a && Spot("j_f_ulip_01_r") is { } b ? (a + b) * 0.5f : eyes;
-            _faceAt[_bodies] = (Vector3.Lerp(eyes, mouth, 0.45f), MathF.Max(Vector3.Distance(eyes, head), 0.06f * tall));
+            _faceAt[_bodies] = (Vector3.Lerp(eyes, mouth, 0.45f), MathF.Max(Vector3.Distance(eyes, head), 0.06f * tall), true);
         }
         else
-            _faceAt[_bodies] = (Vector3.Lerp(head, _bones[first + 5].To, 0.5f), 0.13f * tall); // no face bones: the whole head
+            _faceAt[_bodies] = (Vector3.Lerp(head, _bones[first + 5].To, 0.5f), 0.13f * tall, false); // no face bones: the whole head
         _bodies++;
     }
 

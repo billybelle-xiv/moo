@@ -46,6 +46,8 @@ public unsafe class LightTimelineCapability : LightCapability, ITimelineHost
 
     public void CaptureAuto(int frame)
     {
+        if(!GameLight.IsValid || GameLight.GameLight->RenderLight == null)
+            return;
         var current = CaptureCurrent();
 
         LightComponents groups;
@@ -83,7 +85,7 @@ public unsafe class LightTimelineCapability : LightCapability, ITimelineHost
         if(_track.IsMuted)
             return;
 
-        if(!GameLight.IsValid)
+        if(!GameLight.IsValid || GameLight.GameLight->RenderLight == null)
             return;
 
         var (value, defined) = SampleLight(frame);
@@ -111,7 +113,10 @@ public unsafe class LightTimelineCapability : LightCapability, ITimelineHost
     public void RemoveTrack(TimelineTrack track)
         => track.Keyframes.Clear();
     public void CaptureKeyframe(int frame, LightComponents groups)
-        => _track.AddLightKeyframe(frame, CaptureCurrent(), groups, _timelineService.NewKeyframeMode);
+    {
+        if(GameLight.IsValid && GameLight.GameLight->RenderLight != null)
+            _track.AddLightKeyframe(frame, CaptureCurrent(), groups, _timelineService.NewKeyframeMode);
+    }
 
     private LightKeyframe CaptureCurrent()
     {

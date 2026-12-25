@@ -542,14 +542,14 @@ public class ActorAppearanceCapability : ActorCharacterCapability
     public Task Hide()
     {
         var appearance = _actorAppearanceService.GetActorAppearance(Character);
-        appearance.ExtendedAppearance.Transparency = 1f;
+        appearance.ExtendedAppearance.Transparency = 0f;
         return SetAppearance(appearance, AppearanceImportOptions.ExtendedAppearance);
     }
 
     public Task Show()
     {
         var appearance = _actorAppearanceService.GetActorAppearance(Character);
-        appearance.ExtendedAppearance.Transparency = 0f;
+        appearance.ExtendedAppearance.Transparency = 1f;
         return SetAppearance(appearance, AppearanceImportOptions.ExtendedAppearance);
     }
 

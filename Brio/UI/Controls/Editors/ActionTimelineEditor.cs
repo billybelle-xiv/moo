@@ -172,7 +172,7 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
                         if(atCap is null)
                             return;
 
-                        if(atCap.SpeedMultiplier > 0f)
+                        if(atCap.SpeedMultiplier != 0f)
                         {
                             atCap.SetOverallSpeedOverride(0f);
                         }
@@ -357,7 +357,7 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
             _configService.ApplyChange();
         }
         if(ImGui.IsItemHovered())
-            ImGui.SetTooltip("On: the emote plays on all the actors you have selected (Shift+click actors to select several).\nOff: only on this actor.");
+            ImGui.SetTooltip("On: the emote plays on all the actors you have selected (Ctrl+click them in the list to select several).\nOff: only on this actor.");
 
         float icon = ImGui.GetTextLineHeight() * 1.6f;
         using(var child = ImRaii.Child("###emote_list", new Vector2(280 * ImGuiHelpers.GlobalScale, 320 * ImGuiHelpers.GlobalScale), true))
@@ -836,7 +836,7 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
             ImGui.SameLine();
 
             var speed = _capability.GetSlotSpeed(slot);
-            if(ImBrio.FontIconButtonRight("speed_pause", FontAwesomeIcon.PauseCircle, 2, "Pause", speed > 0f))
+            if(ImBrio.FontIconButtonRight("speed_pause", FontAwesomeIcon.PauseCircle, 2, "Pause", speed != 0f))
                 _capability.SetSlotSpeedOverride(slot, 0.0f);
         }
     }
@@ -895,23 +895,15 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
             UIManager.Instance.FileDialogManager.OpenFileDialog("Browse for XAT Camera File", "XAT Camera File {.xcp}",
                 (success, path) =>
                 {
-                    if(success)
+                    // Closing the dialog keeps the one you had.
+                    if(success && path.Count > 0 && _cutsceneManager.TryLoadPath(path[0]))
                     {
                         _cameraPath = path[0];
-
-                        string? folderPath = Path.GetDirectoryName(_cameraPath);
-                        if(folderPath is not null)
+                        if(Path.GetDirectoryName(path[0]) is { } folderPath)
                         {
                             _configService.Configuration.LastXATPath = folderPath;
                             _configService.Save();
-
-                            _cutsceneManager.CameraPath = new XATCameraFile(new BinaryReader(File.OpenRead(_cameraPath)));
                         }
-                    }
-                    else
-                    {
-                        _cameraPath = string.Empty;
-                        _cutsceneManager.CameraPath = null;
                     }
                 }, 1, _configService.Configuration.LastXATPath, false);
         }

@@ -368,7 +368,7 @@ public class PosingOverlayToolbarWindow : Window
                 using(ImRaii.Disabled(parentBone == null))
                 {
                     if(ImGui.Button($"{FontAwesomeIcon.LevelUpAlt.ToIconString()}###select_parent", new Vector2(button4XSize)))
-                        posing?.SetBoneSelection(new BonePoseInfoId(parentBone!.Name, parentBone!.PartialId, PoseInfoSlot.Character), false);
+                        posing?.SetBoneSelection(new BonePoseInfoId(parentBone!.Name, parentBone!.PartialId, posing.SkeletonPosing.GetSlot(parentBone!.Skeleton)), false);
                 }
             }
             ImBrio.AttachToolTip("Select Parent");
@@ -576,8 +576,8 @@ public class PosingOverlayToolbarWindow : Window
             {
                 if(ImBrio.IconButtonWithText(FontAwesomeIcon.ChildReaching, "Reset Body", buttonSize))
                 {
-                    posing.Snapshot(false, reconcile: false);
                     posing.SkeletonPosing.PoseInfo.Clear(posing.SkeletonPosing.FilterNonFaceBones);
+                    posing.RememberForUndo();
                     ImGui.CloseCurrentPopup();
                 }
             }
@@ -587,6 +587,7 @@ public class PosingOverlayToolbarWindow : Window
                 if(ImBrio.IconButtonWithText(FontAwesomeIcon.Smile, "Reset Face", buttonSize))
                 {
                     posing.SkeletonPosing.PoseInfo.Clear(posing.SkeletonPosing.FilterFaceBones);
+                    posing.RememberForUndo();
                     ImGui.CloseCurrentPopup();
                 }
             }

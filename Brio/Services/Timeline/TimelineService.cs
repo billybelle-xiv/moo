@@ -77,7 +77,12 @@ public class TimelineService : MediatorSubscriberBase
         => _activeHosts.Remove(host);
 
     public void TogglePlay()
-        => IsPlaying = !IsPlaying;
+    {
+        // At the end: from the start again (it used to stop right away).
+        if(!IsPlaying && _currentTime >= FrameMax)
+            _currentTime = FrameMin;
+        IsPlaying = !IsPlaying;
+    }
     public void Stop()
     {
         IsPlaying = false;
