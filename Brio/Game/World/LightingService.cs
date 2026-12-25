@@ -474,6 +474,9 @@ public unsafe class LightingService : MediatorSubscriberBase
            if(dto.IsTransformFrozen && entity.TryGetCapability<global::Brio.Capabilities.World.LightTransformCapability>(out var lightTransform))
                lightTransform.IsTransformFrozen = true;
 
+           if(dto.IsHidden)
+               ((IGameLight)light).SetVisibility(false);
+
            if(folder is not null)
                _entityManager.MoveEntity(entity, folder);
        });

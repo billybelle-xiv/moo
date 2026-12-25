@@ -19,6 +19,10 @@ public static unsafe class LightTools
 
     public static bool IsSolo(LightEntity light) => ReferenceEquals(s_solo, light);
 
+    /// <summary>Switched off by you (not just for the moment because another light is alone).</summary>
+    public static bool IsHidden(LightEntity light)
+        => s_solo is null || (!IsSolo(light) && !s_hidden.Contains(light)) ? light.GameLight is { IsValid: true, IsVisible: false } : IsSolo(light) && s_soloWasHidden;
+
     /// <summary>Hides every other light, or brings them back. The map's own lights are left alone.</summary>
     public static void ToggleSolo(LightEntity light)
     {

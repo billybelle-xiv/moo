@@ -50,6 +50,8 @@ public partial class PhysicsService : MediatorSubscriberBase
 
     public bool FreezeRevert()
     {
+        if(!IsFreezeEnabled)
+            return false;
         ReplaceRaw(_freezePhysicsAddress, _originalPhysicsBytes1);
         ReplaceRaw(_freezePhysicsAddress - 0x9, _originalPhysicsBytes2);
 
@@ -58,6 +60,9 @@ public partial class PhysicsService : MediatorSubscriberBase
 
     public bool FreezeEnable()
     {
+        // Twice in a row would save the frozen code as the game's own, and hair and cloth would never move again.
+        if(IsFreezeEnabled)
+            return true;
         _originalPhysicsBytes1 = ReplaceRaw(_freezePhysicsAddress, [0x90, 0x90, 0x90, 0x90]);
         _originalPhysicsBytes2 = ReplaceRaw(_freezePhysicsAddress - 0x9, [0x90, 0x90, 0x90]);
 

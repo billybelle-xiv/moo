@@ -58,6 +58,7 @@ public class InputManagerConfiguration
         { InputAction.BillyBrio_Camera3, new KeyConfig(VirtualKey.KEY_3) },
         { InputAction.BillyBrio_Camera4, new KeyConfig(VirtualKey.KEY_4) },
         { InputAction.BillyBrio_Camera5, new KeyConfig(VirtualKey.KEY_5) },
+        { InputAction.BillyBrio_StopTime, new KeyConfig(VirtualKey.NO_KEY) },
     };
 
     public Dictionary<InputAction, KeyConfig> KeyBindings { get; set; } = new()
@@ -112,6 +113,7 @@ public class InputManagerConfiguration
         { InputAction.BillyBrio_Camera3, new KeyConfig(VirtualKey.KEY_3) },
         { InputAction.BillyBrio_Camera4, new KeyConfig(VirtualKey.KEY_4) },
         { InputAction.BillyBrio_Camera5, new KeyConfig(VirtualKey.KEY_5) },
+        { InputAction.BillyBrio_StopTime, new KeyConfig(VirtualKey.NO_KEY) },
     };
 
     public bool Enable { get; set; } = true;

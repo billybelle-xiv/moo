@@ -463,6 +463,8 @@ public unsafe class TexturePaintService : IDisposable
         s.Attached = false;
     }
 
+    private static void LetGo(nint handle) => ((ResourceHandle*)handle)->DecRef();
+
     private void EndSession(Session s)
     {
         Detach(s);
@@ -472,7 +474,11 @@ public unsafe class TexturePaintService : IDisposable
             var handle = s.Handle;
             s.Handle = null;
             if(handle != null)
-                ((ResourceHandle*)handle)->DecRef();
+            {
+                // Letting go earlier could pull the texture away in the middle of the reading.
+                var held = (nint)handle;
+                s.Loading.ContinueWith(_ => Brio.Framework.RunOnFrameworkThread(() => LetGo(held)));
+            }
         }
         if(s.Srv != null) s.Srv->Release();
         if(s.Tex != null) s.Tex->Release();
@@ -1133,7 +1139,7 @@ public unsafe class TexturePaintService : IDisposable
         }
         dl.PopClipRect();
 
-        Flush(s, hovered && inside && !io.KeyAlt ? texel : null);
+        Flush(s, hovered && inside && !io.KeyAlt && !FlatBackgroundRenderer.IsCapturing ? texel : null); // the ring is never in a shot
     }
 
     public void Dispose()

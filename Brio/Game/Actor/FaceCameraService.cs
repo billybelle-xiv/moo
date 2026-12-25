@@ -261,13 +261,13 @@ public class FaceCameraService : IDisposable
     /// <summary>Ticked actors stop facing the camera (Dynamic Face Control off).</summary>
     public void StopFacing()
     {
-        var released = new List<ActorDynamicPoseCapability>();
+        var released = new List<(ulong Id, ActorDynamicPoseCapability Face)>();
         foreach(var (actor, face) in GetActors())
         {
             if(IsIncluded(actor) && actor.TryGetCapability<SkeletonPosingCapability>(out var posing) && posing.CharacterSkeleton is not null)
                 FaceCameraAim.Clear(posing.CharacterSkeleton);
             if(IsIncluded(actor) && _neutralized.Remove(actor.GameObject.GameObjectId))
-                released.Add(face);
+                released.Add((actor.GameObject.GameObjectId, face));
         }
 
         // Once the head has eased back, hand the look-at back to how it was.
@@ -275,8 +275,10 @@ public class FaceCameraService : IDisposable
         {
             _ = _framework.RunOnTick(() =>
             {
-                foreach(var face in released)
+                foreach(var (id, face) in released)
                 {
+                    if(_neutralized.Contains(id))
+                        continue; // facing something again in the meantime
                     try { face.StopFacingCamera(); }
                     catch { }
                 }

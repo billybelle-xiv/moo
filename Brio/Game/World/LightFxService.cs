@@ -150,6 +150,7 @@ public unsafe class LightFxService : IDisposable
         public bool HasHome;
         public Vector3? MovedWhenSaved;
         public float Dim = 1f;
+        public bool Failed;
 
         public bool Follow;
         public bool Aim;
@@ -220,8 +221,7 @@ public unsafe class LightFxService : IDisposable
         var fx = Get(light);
         if(fx.Effect == effect)
             return;
-        if(fx.Effect != 0 && effect == 0)
-            RestoreBase(light, fx);
+        RestoreBase(light, fx); // also from one effect to the next, or the new one starts from a flicker's dark moment
         fx.Effect = effect;
         fx.HasBase = false;
         fx.NextEvent = 0;
@@ -322,6 +322,10 @@ public unsafe class LightFxService : IDisposable
             return;
         try
         {
+            if(WorldStop.IsOn)
+                _clock.Stop();
+            else
+                _clock.Start();
             // In a clip everything follows the clip's own clock, one picture at a time.
             double t = Clips.ClipClock.Active ? Clips.ClipClock.Time : _clock.Elapsed.TotalSeconds;
             var alive = new HashSet<nint>();
@@ -334,10 +338,21 @@ public unsafe class LightFxService : IDisposable
                 alive.Add(key);
                 if(!_fx.TryGetValue(key, out var fx))
                     continue;
-                if(fx.Follow || fx.Aim || fx.Motion != 0)
-                    Place(entity, light, fx, t);
-                if(fx.Effect != 0 || fx.Motion == 4)
-                    Animate(light, fx, t);
+                try
+                {
+                    if(fx.Follow || fx.Aim || fx.Motion != 0)
+                        Place(entity, light, fx, t);
+                    if(fx.Effect != 0 || fx.Motion == 4)
+                        Animate(light, fx, t);
+                    fx.Failed = false;
+                }
+                catch(Exception ex)
+                {
+                    // One bad moment (the actor it follows just left): the other lights go on, and this one tries again.
+                    if(!fx.Failed)
+                        Brio.Log.Warning(ex, "[Lights] A light effect skipped a moment.");
+                    fx.Failed = true;
+                }
             }
             if(alive.Count != _fx.Count)
             {
@@ -348,8 +363,7 @@ public unsafe class LightFxService : IDisposable
         }
         catch(Exception ex)
         {
-            Brio.Log.Warning(ex, "[Lights] Light effects stopped.");
-            _fx.Clear();
+            Brio.Log.Warning(ex, "[Lights] Light effects skipped a moment.");
         }
     }
 
@@ -603,7 +617,7 @@ public unsafe class LightFxService : IDisposable
     private Vector3 Middle(Fx fx, Vector3 near)
     {
         var bone = Bones[Math.Clamp(fx.Bone, 0, Bones.Length - 1)].Bone;
-        if(fx.Target is not null && fx.Target.GameObject.Address != 0 && TryBone(fx.Target, bone, out var picked, out _))
+        if(fx.Target is { IsAttached: true } && fx.Target.GameObject.Address != 0 && TryBone(fx.Target, bone, out var picked, out _))
             return picked;
         float best = float.MaxValue;
         var middle = near + Vector3.UnitZ;
@@ -622,7 +636,7 @@ public unsafe class LightFxService : IDisposable
     {
         bool attached = fx.Follow || fx.Aim;
         // Find who to follow (after loading a scene it's known by name only).
-        if((attached || fx.TargetName is not null) && (fx.Target is null || fx.Target.GameObject.Address == 0))
+        if((attached || fx.TargetName is not null) && (fx.Target is null || !fx.Target.IsAttached || fx.Target.GameObject.Address == 0))
         {
             fx.Target = null;
             if(fx.TargetName is not null)

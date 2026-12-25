@@ -47,7 +47,7 @@ guide:
   - title: "Animations and emotes"
     icon: "Running"
     intro: "Play any emote, then freeze it at the perfect moment."
-    show: ["animation"]
+    show: ["animation", "stoptime"]
     steps:
       - "Select a character and open animations."
       - "Pick an emote from the list. It has a search box."
@@ -59,6 +59,9 @@ guide:
       - "Play on every selected actor: one click plays the emote on everyone you've selected, for group shots."
       - "Pause: the animation holds exactly where it is, body and face. Drag the Animation Scrubber to any moment and it stays there."
       - "Pause / play all actors at once with Ctrl+P."
+      - "Stop time (the stopwatch on the main window) freezes the whole world: everyone, hair and cloth, weather, effects, water, lights and particles. Cameras and posing still work. Record a clip with a camera move while time is stopped to fly through a frozen moment. It's an early version, so expect some bugs."
+      - "Love snowy weather but not the flakes in your face? Tick Hide falling snow, rain and dust under Time & Weather."
+      - "Adding someone while time is stopped? Let time go on for a second if they don't show up, then stop it again."
       - "On a mount? Pausing the rider pauses the mount, minion, wings or parasol with them, so nothing keeps rocking. To move just the mount, select it (it's under the rider in the list) and press Play. Still swaying hair or cloth? Freeze physics too."
 
   - title: "Add people, props and lights"
@@ -359,6 +362,37 @@ guide:
       - "Test builds: to try new things before everyone else, turn on Get plugin testing builds in Dalamud's settings (Experimental tab), then in the plugin installer, open BillyBrio and tick Receive plugin testing versions. Test builds are marked (test build) here."
 
 changelog:
+  - version: "1.0.79"
+    date: "December 24th 2026"
+    tagline: "Time stands still"
+    items:
+      - "New: Stop time. The stopwatch on the main window freezes the whole world: everyone, hair and cloth, weather, effects, water, lights and particles. You can still move the camera and pose. Early version, so expect some bugs."
+      - "Try it with a camera move in Clips to fly through a frozen moment. You can also give it a hotkey in Settings, on the Input tab."
+      - "New: Hide falling snow, rain and dust, under Time & Weather. The snowy light, sky and ground stay. You can also pin it to the main window."
+      - "Fix: switching a light straight from one effect to another (like Lightning to Candle) could leave it dark, or in the wrong color."
+      - "Fix: when one light's effect ran into a problem, every light lost its effects and movement. Now the others keep going."
+      - "Fix: a screenshot taken while a clip preview was playing came out smeared."
+      - "Fix: recording a clip right after a screenshot could leave your characters frozen."
+      - "Fix: if someone left during a screenshot or clip, everyone else could stay frozen."
+      - "Fix: an error while recording a clip also switched off screenshots and BillyDrop until a restart."
+      - "Fix: long GIFs could use several GB of memory."
+      - "Fix: Go there on a saved camera view now brings back its zoom too (views saved from now on)."
+      - "Fix: leaving GPose in the middle of a screenshot or clip could leave the chat and other windows hidden."
+      - "Fix: a scene saved (or auto-saved) during a screenshot or clip remembered hair and cloth as frozen."
+      - "Fix: lights you hid with the eye came back switched on when you loaded the scene."
+      - "Fix: freezing physics twice could leave hair and cloth stuck until a restart."
+      - "Fix: auto-saves wait until a screenshot or clip is done, so they can't make it hitch."
+      - "Fix: pressing Face camera again right after stopping it could tilt heads."
+      - "Fix: a light that follows someone finds them again after they're removed and come back."
+      - "Fix: after you deleted a prop, effect or map piece, another one could stop looping or staying hidden, or get hidden along with other people's effects."
+      - "Fix: an effect that couldn't load stopped your whole scene from saving and auto-saving."
+      - "Fix: changing the path of an object that never loaded could crash the game."
+      - "Fix: props, furniture and effects you hid with the eye came back visible when you loaded the scene."
+      - "Fix: a playing timeline kept moving during screenshots, which smeared them."
+      - "Fix: switching a looping effect to another one could stop it from looping for hours."
+      - "Fix: BillyBrio Paint's cyan ring could end up in screenshots, and leaving GPose while it was reading a texture could crash."
+      - "Fix: Other way around on the Full circle camera move did nothing when the amount was at 0."
+
   - version: "1.0.78"
     date: "December 24th 2026"
     tagline: "Hung with care"

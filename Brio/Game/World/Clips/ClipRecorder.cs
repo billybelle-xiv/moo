@@ -143,6 +143,12 @@ public sealed class ClipRecorder : IDisposable
     {
         if(Busy || FlatBackgroundRenderer.IsCapturing)
             return;
+        if(FlatBackgroundRenderer.IsSaving)
+        {
+            // It still has to give everyone their movement back.
+            Brio.PopToast("Your screenshot is still being saved. Try again in a moment.", "BillyBrio");
+            return;
+        }
         if(!_gPose.IsGPosing)
         {
             Brio.PopToast("Clips can only be recorded in GPose.", "BillyBrio");
@@ -416,6 +422,8 @@ public sealed class ClipRecorder : IDisposable
             return;
         float passed = (float)_previewClock.Elapsed.TotalSeconds;
         _previewClock.Restart();
+        if(FlatBackgroundRenderer.IsCapturing)
+            return; // a screenshot during the preview: hold this moment, or it comes out smeared
         float time = ClipClock.Time + Math.Min(passed, 0.25f);
         ClipClock.Time = time >= ClipClock.Length ? time % ClipClock.Length : time;
     }

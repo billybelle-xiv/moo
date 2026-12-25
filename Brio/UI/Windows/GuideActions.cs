@@ -31,6 +31,7 @@ public static class GuideActions
         ["frame"] = new("Show me", "The crop button on the main window will glow.", () => Glow("frame")),
         ["spawn"] = new("Show me", "The plus button on the main window will glow.", () => Glow("spawn")),
         ["animation"] = new("Open animations", "Selects your character and opens Animation Control.", () => { PickActor("pose"); UIManager.Instance.ShowActionTimelineWindow(); }),
+        ["stoptime"] = new("Stop time button", "The stopwatch on the main window will glow.", () => Glow("stoptime")),
         ["paint"] = new("Open Paint", "Selects your character and opens BillyBrio Paint.", () => { PickActor("pose"); TexturePaintService.Instance?.Open(); }),
         ["lights"] = new("Show me", "Selects Entities and opens Lights: color schemes, camera filter, BillyBloom and more.", () => Pick("worldObjectsContainer", "lights")),
         ["bloom"] = new("Show me", "Selects Entities and opens BillyBloom under Lights.", () => Pick("worldObjectsContainer", "bloom")),

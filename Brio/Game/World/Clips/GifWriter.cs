@@ -22,28 +22,43 @@ public interface IClipWriter : IDisposable
 public sealed class GifWriter(string path, int fps) : IClipWriter
 {
     private const int Transparent = 255;
-    private readonly List<byte[]> _frames = [];
-    private int _w, _h;
+    // The pictures wait in a temporary file: a long clip would take several GB of memory.
+    private FileStream? _store;
+    private byte[] _rgb = [];
+    private int _count, _w, _h;
 
     public void Add(byte[] rgba, int width, int height)
     {
-        if(_frames.Count == 0)
+        if(_store is null)
+        {
             (_w, _h) = (width, height);
+            _rgb = new byte[width * height * 3];
+            _store = new FileStream(Path.Combine(Path.GetTempPath(), $"billybrio_gif_{Guid.NewGuid():N}.tmp"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 1 << 20, FileOptions.DeleteOnClose);
+        }
         else if(width != _w || height != _h)
             throw new InvalidOperationException("the pictures aren't all the same size");
-        var rgb = new byte[width * height * 3];
+        var rgb = _rgb;
         for(int i = 0, o = 0; o < rgb.Length; i += 4, o += 3)
         {
             rgb[o] = rgba[i];
             rgb[o + 1] = rgba[i + 1];
             rgb[o + 2] = rgba[i + 2];
         }
-        _frames.Add(rgb);
+        _store.Write(rgb);
+        _count++;
+    }
+
+    // Always the same array: use it before asking for the next one.
+    private byte[] Picture(int number)
+    {
+        _store!.Position = (long)number * _rgb.Length;
+        _store.ReadExactly(_rgb);
+        return _rgb;
     }
 
     public string Finish()
     {
-        if(_frames.Count == 0)
+        if(_count == 0)
             throw new InvalidOperationException("there's nothing in it");
         var palette = PickColors();
         var nearest = NearestTable(palette);
@@ -62,10 +77,9 @@ public sealed class GifWriter(string path, int fps) : IClipWriter
 
         byte[]? shown = null;
         int written = 0; // hundredths of a second so far
-        for(int n = 0; n < _frames.Count; n++)
+        for(int n = 0; n < _count; n++)
         {
-            var now = Shade(_frames[n], nearest);
-            _frames[n] = []; // the memory can go
+            var now = Shade(Picture(n), nearest);
             int until = (int)MathF.Round((n + 1) * 100f / fps);
             WritePicture(file, now, shown, Math.Max(2, until - written));
             written = until;
@@ -79,10 +93,10 @@ public sealed class GifWriter(string path, int fps) : IClipWriter
     private byte[] PickColors()
     {
         var counts = new long[32768];
-        int step = Math.Max(1, _frames.Count / 12);
-        for(int f = 0; f < _frames.Count; f += step)
+        int step = Math.Max(1, _count / 12);
+        for(int f = 0; f < _count; f += step)
         {
-            var rgb = _frames[f];
+            var rgb = Picture(f);
             for(int i = 0; i < rgb.Length; i += 3)
                 counts[((rgb[i] >> 3) << 10) | ((rgb[i + 1] >> 3) << 5) | (rgb[i + 2] >> 3)]++;
         }
@@ -292,5 +306,5 @@ public sealed class GifWriter(string path, int fps) : IClipWriter
         file.WriteByte((byte)(value >> 8));
     }
 
-    public void Dispose() => _frames.Clear();
+    public void Dispose() => _store?.Dispose(); // deletes the temporary file too
 }

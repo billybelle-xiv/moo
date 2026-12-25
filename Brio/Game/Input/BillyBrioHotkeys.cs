@@ -48,6 +48,9 @@ public class BillyBrioHotkeys : IDisposable
             if(InputManagerService.ActionKeysPressedLastFrame(InputAction.BillyBrio_PauseAll))
                 TogglePauseAll();
 
+            if(InputManagerService.ActionKeysPressedLastFrame(InputAction.BillyBrio_StopTime))
+                global::Brio.Game.World.WorldStop.Instance?.Toggle();
+
             if(InputManagerService.ActionKeysPressedLastFrame(InputAction.BillyBrio_Screenshot))
                 global::Brio.Game.World.FlatBackgroundRenderer.RequestCaptureConfirmed();
 

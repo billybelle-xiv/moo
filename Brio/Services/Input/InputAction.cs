@@ -57,6 +57,7 @@ public enum InputAction
     BillyBrio_Camera3,
     BillyBrio_Camera4,
     BillyBrio_Camera5,
+    BillyBrio_StopTime,
 }
 
 public enum InputOverlayAction

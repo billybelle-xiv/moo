@@ -238,7 +238,7 @@ public class ClipWindow : Window, IDisposable
             {
                 bool other = d.Amount < 0;
                 if(ImBrio.Checkbox("Other way around###dolly_other", ref other))
-                    d.Amount = MathF.Abs(d.Amount) * (other ? -1f : 1f);
+                    d.Amount = MathF.Max(0.1f, MathF.Abs(d.Amount)) * (other ? -1f : 1f); // never 0: that has no direction
             }
             else if(ImBrio.FillSlider("###dolly_amount", ref amount, d.Move == CameraDolly.Handheld ? 0f : -100f, 100f,
                 d.Move == CameraDolly.Arc ? $"{d.Amount * 180f:0} degrees" : "Amount %.0f%%", ImGuiSliderFlags.AlwaysClamp))

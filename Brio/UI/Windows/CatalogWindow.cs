@@ -209,7 +209,11 @@ public class CatalogWindow : Window, IDisposable
                 return;
             }
             else if(!string.IsNullOrEmpty(_pathsError))
+            {
                 ImGui.TextColored(new Vector4(1f, 0.3f, 0.3f, 1f), _pathsError);
+                if(!ImGui.Button("Try again###catalog_retry"))
+                    return; // not over and over, every frame
+            }
 
             LoadPathsAsync();
         }

@@ -15,6 +15,7 @@ public class DollyPoint
     public Quaternion Turn { get; set; } = Quaternion.Identity; // rows of its matrix are right, up and back
     public float Fov { get; set; } = 0.78f;
     public float Roll { get; set; }
+    public float? Zoom { get; set; } // the game's own zoom setting, to go back to this view
 }
 
 /// <summary>A camera's own move for clips. Saved with the camera in scenes.</summary>
@@ -32,7 +33,7 @@ public class DollySettings
     public DollySettings Clone()
     {
         var copy = (DollySettings)MemberwiseClone();
-        copy.Points = Points.ConvertAll(p => new DollyPoint { Position = p.Position, Turn = p.Turn, Fov = p.Fov, Roll = p.Roll });
+        copy.Points = Points.ConvertAll(p => new DollyPoint { Position = p.Position, Turn = p.Turn, Fov = p.Fov, Roll = p.Roll, Zoom = p.Zoom });
         return copy;
     }
 }

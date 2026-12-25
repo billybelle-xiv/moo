@@ -125,8 +125,29 @@ public class AutoSaveService : MediatorSubscriberBase, IDisposable
     {
         if(IsEnabled && _gPoseService.IsGPosing)
         {
-            _framework.RunOnFrameworkThread(AutoSave);
+            _framework.RunOnFrameworkThread(AutoSaveWhenFree);
         }
+    }
+
+    private bool _waitingToSave;
+
+    // BillyBrio: not in the middle of a screenshot or clip. Saving takes a moment, which would show as a hitch.
+    private void AutoSaveWhenFree()
+    {
+        if(!_gPoseService.IsGPosing)
+        {
+            _waitingToSave = false;
+            return;
+        }
+        if(global::Brio.Game.World.FlatBackgroundRenderer.IsCapturing)
+        {
+            if(_waitingToSave)
+                return;
+            _waitingToSave = true;
+            _ = _framework.RunOnTick(() => { _waitingToSave = false; AutoSaveWhenFree(); }, TimeSpan.FromSeconds(3));
+            return;
+        }
+        AutoSave();
     }
 
     private void AutoSave()

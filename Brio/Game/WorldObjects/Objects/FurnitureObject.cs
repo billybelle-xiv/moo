@@ -298,6 +298,8 @@ public unsafe class FurnitureObject : WorldObject
 
     public override void Destroy()
     {
+        if(!IsValid) return; // it never loaded (a wrong path)
+
         SGL->Deinit();
         _sGLService.DestroySGL(SGL);
     }

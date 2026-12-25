@@ -51,6 +51,7 @@ public unsafe class DollyService
             Turn = v.Turn,
             Fov = v.Fov,
             Roll = _cameras.CurrentCamera?.PivotRotation ?? 0f,
+            Zoom = _cameras.CurrentCamera?.FoV,
         };
     }
 
@@ -63,6 +64,8 @@ public unsafe class DollyService
         camera.Position = point.Position;
         camera.Rotation = new Vector3(MathF.Atan2(back.X, back.Z), MathF.Asin(Math.Clamp(back.Y, -1f, 1f)), camera.Rotation.Z);
         camera.PivotRotation = point.Roll;
+        if(point.Zoom is { } zoom)
+            camera.FoV = zoom;
         return true;
     }
 

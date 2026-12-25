@@ -22,7 +22,7 @@ public unsafe class StaticVfxObject : WorldObject
 
     public bool Moved = false;
 
-    public bool NeedsRefresh => IsValid && DateTime.UtcNow >= Expires;
+    public bool NeedsRefresh => IsValid && DateTime.Now >= Expires;
     public int VfxRefreshIntervalSeconds { get; set; } = 15;
 
     public override WorldObjectType ObjectType => WorldObjectType.StaticVfx;
@@ -100,7 +100,7 @@ public unsafe class StaticVfxObject : WorldObject
         if(IsValid)
         {
             _vFXService.PlayStaticVFX(VFX);
-            Expires = DateTime.UtcNow + TimeSpan.FromSeconds(VfxRefreshIntervalSeconds);
+            Expires = DateTime.Now + TimeSpan.FromSeconds(VfxRefreshIntervalSeconds);
 
             IsVisible = true;
         }
@@ -130,7 +130,7 @@ public unsafe class StaticVfxObject : WorldObject
         if(IsValid)
         {
             _vFXService.PlayStaticVFX(VFX);
-            Expires = DateTime.UtcNow + TimeSpan.FromSeconds(VfxRefreshIntervalSeconds);
+            Expires = DateTime.Now + TimeSpan.FromSeconds(VfxRefreshIntervalSeconds);
 
             IsVisible = true;
         }
@@ -211,6 +211,8 @@ public unsafe class StaticVfxObject : WorldObject
 
     public override void Destroy()
     {
+        if(!IsValid) return; // it never loaded (a wrong path)
+
         VFX->CleanupRender();
         VFX->Dtor(1);
 

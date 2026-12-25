@@ -110,6 +110,11 @@ public class TimelineService : MediatorSubscriberBase
         if(!IsPlaying)
             return;
 
+        // BillyBrio: everything holds still for a screenshot, a clip that isn't live, and while time is stopped.
+        if(global::Brio.Game.World.WorldStop.IsOn || (global::Brio.Game.World.FlatBackgroundRenderer.IsCapturing
+            && global::Brio.Game.World.Clips.ClipRecorder.Instance is not { Recording: true, Live: true }))
+            return;
+
         var fps = _configurationService.Configuration.Timeline.PlaybackFramesPerSecond;
         _currentTime += framework.UpdateDelta.TotalSeconds * fps;
 

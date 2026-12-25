@@ -20,11 +20,13 @@ public class LightDTO
 
         dto.FriendlyName = entity.RawName;
         dto.ColorTag = entity.ColorTag;
+        dto.IsHidden = LightTools.IsHidden(entity);
         return dto;
     }
 
     public string FriendlyName { get; set; } = string.Empty;
     public bool IsVisible { get; set; }
+    public bool IsHidden { get; set; } // BillyBrio: switched off with the eye (IsVisible was never filled in)
 
     public bool IsGPoseLight { get; set; }
     public uint GposeLightIndex { get; set; }

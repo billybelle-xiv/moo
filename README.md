@@ -17,6 +17,7 @@
 - Record your scene as an MP4 or a looping GIF, ReShade included: a living photo where only the particles, lights and camera move, or everyone in motion.
 - Save only the moving particles (see-through video or PNGs) to lay over an edited still.
 - Camera moves (push in, slide, arc, full circle, dolly zoom, handheld, your own points) and lights that circle, swing or drive past.
+- Stop time: one button freezes the whole world, and you can still fly the camera through it.
 
 **Particles**
 - 32 looks that sit in your scene, some behind your characters and some in front: snow, cherry blossoms, rose petals, glowing paper lanterns, rain, beach splash, fire sparks, electricity, smoke, floor fog, butterflies, fireworks, falling money, spinning coins and more.

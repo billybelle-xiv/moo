@@ -744,6 +744,9 @@ public class OverworldHideService : IDisposable
                 // "draw this" switch decides.)
                 if(!_softHidden.TryGetValue(i, out var before) || before.GameObjectId != obj.GameObjectId)
                 {
+                    // Someone new in this spot: how the last person's weapons were says nothing about theirs.
+                    for(int w = 0; w < WeaponSlots.Length; w++)
+                        _weaponWasHidden.Remove((i, w));
                     _softHidden[i] = (obj.GameObjectId, (nint)dob, native->RenderFlags == 0);
                     if(native->RenderFlags == 0)
                         _hiddenThisSession.Add(obj.GameObjectId);

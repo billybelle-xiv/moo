@@ -2281,7 +2281,7 @@ float4 PSMirror(FullOut i) : SV_Target
             clock += into;
             drift += velocity * into;
         }
-        else if(!s.Frozen && !capturing)
+        else if(!s.Frozen && !capturing && !WorldStop.IsOn)
         {
             float passed = dt * speed;
             _clock += passed;

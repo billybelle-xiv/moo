@@ -42,6 +42,7 @@ public class TimeService : IDisposable
         {
             var framework = Framework.Instance();
             if(framework == null) return;
+            WorldStop.KeepTime();
             framework->ClientTime.EorzeaTime = value;
             if(framework->ClientTime.IsEorzeaTimeOverridden)
                 framework->ClientTime.EorzeaTimeOverride = value;

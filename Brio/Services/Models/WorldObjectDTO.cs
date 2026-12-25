@@ -32,8 +32,11 @@ public class WorldObjectDTO
 
         if(gameObject is StaticVfxObject vfx)
         {
-            dto.Color = vfx.VFX->Color;
+            if(vfx.IsValid) // one that never loaded has no color, and must not stop the whole scene from saving
+                dto.Color = vfx.VFX->Color;
         }
+        if(gameObject.IsValid && !gameObject.IsVisible)
+            dto.Hidden = gameObject is not StaticVfxObject || dto.Color is { } c && (c.X != 0f || c.Y != 0f || c.Z != 0f);
 
         if(gameObject is MapObject map)
         {

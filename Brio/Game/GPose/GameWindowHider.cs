@@ -283,6 +283,26 @@ public unsafe class GameWindowHider : IDisposable
         }
     }
 
+    /// <summary>GPose ended (or the plugin closed) in the middle of a shot: the HUD that was hidden for it comes back.</summary>
+    private void RestoreCaptured(bool onlyNormalGameWindows)
+    {
+        if(_captureHidden.Count == 0)
+            return;
+        var manager = RaptureAtkUnitManager.Instance();
+        if(manager != null)
+        {
+            var list = manager->AtkUnitManager.AllLoadedUnitsList;
+            int count = Math.Min((int)list.Count, 256);
+            for(int i = 0; i < count; i++)
+            {
+                var addon = list.Entries[i].Value;
+                if(addon != null && _captureHidden.Contains((nint)addon) && (!onlyNormalGameWindows || _shownOutsideGPose.Contains((nint)addon)))
+                    addon->IsVisible = true;
+            }
+        }
+        _captureHidden.Clear();
+    }
+
     /// <summary>Shows the windows we hid that are still loaded.</summary>
     private void RestoreAll(bool onlyNormalGameWindows)
     {
@@ -319,7 +339,10 @@ public unsafe class GameWindowHider : IDisposable
         // Leaving GPose: bring back the normal game's windows (chat etc.);
         // GPose's own windows are closed by the game.
         if(!newState)
+        {
+            RestoreCaptured(onlyNormalGameWindows: true);
             RestoreAll(onlyNormalGameWindows: true);
+        }
         _keepCache.Clear(); // windows get rebuilt between GPose sessions
         _loggedWindows = false;
     }
@@ -328,6 +351,7 @@ public unsafe class GameWindowHider : IDisposable
     {
         _framework.Update -= OnFrameworkUpdate;
         _gPoseService.OnGPoseStateChange -= OnGPoseStateChange;
+        RestoreCaptured(onlyNormalGameWindows: !_gPoseService.IsGPosing);
         RestoreAll(onlyNormalGameWindows: !_gPoseService.IsGPosing);
         GC.SuppressFinalize(this);
     }

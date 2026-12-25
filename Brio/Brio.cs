@@ -265,6 +265,7 @@ public class Brio(IDalamudPluginInterface pluginInterface) : IAsyncDalamudPlugin
         serviceCollection.AddSingleton<global::Brio.Game.World.ParticleRenderer>();
         serviceCollection.AddSingleton<global::Brio.Game.Camera.DollyService>();
         serviceCollection.AddSingleton<global::Brio.Game.World.Clips.ClipRecorder>();
+        serviceCollection.AddSingleton<global::Brio.Game.World.WorldStop>();
         serviceCollection.AddSingleton<global::Brio.Game.Input.BillyBrioHotkeys>();
         serviceCollection.AddSingleton<global::Brio.Game.GPose.GPoseIdleStart>();
         serviceCollection.AddSingleton<global::Brio.Game.Core.IdleFrameCap>();

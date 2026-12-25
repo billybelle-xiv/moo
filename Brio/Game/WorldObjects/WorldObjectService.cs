@@ -66,7 +66,7 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
         if(_gPoseService.IsGPosing is false)
             return;
 
-        for(var i = _spawnedObjects.ActiveCount - 1; i >= 0; i--)
+        for(var i = _spawnedObjects.Reach - 1; i >= 0; i--)
         {
             var obj = _spawnedObjects.Components[i];
 
@@ -136,7 +136,7 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
     public List<(nint Address, Vector3 Position)> GetSpawnedObjectSpots()
     {
         var spots = new List<(nint, Vector3)>();
-        for(int i = 0; i < _spawnedObjects.ActiveCount; i++)
+        for(int i = 0; i < _spawnedObjects.Reach; i++)
         {
             var obj = _spawnedObjects.Components[i];
             if(obj is null || !obj.IsValid)
@@ -152,7 +152,7 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
     public List<Vector3> GetSpawnedFurnitureSpots()
     {
         var spots = new List<Vector3>();
-        for(int i = 0; i < _spawnedObjects.ActiveCount; i++)
+        for(int i = 0; i < _spawnedObjects.Reach; i++)
             if(_spawnedObjects.Components[i] is FurnitureObject { IsValid: true } furniture)
                 spots.Add(furniture.GetTransform().Position);
         return spots;
@@ -371,6 +371,7 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                     var worldObj = SpawnBgObjectInternal(dto.Path);
                     worldObj?.SetTransform(transform);
                     MoveToFolder(worldObj, folder, dto.IsTransformFrozen, dto.ColorTag);
+                    HideAgain(worldObj, dto);
                 });
                 break;
             case WorldObjectType.StaticVfx:
@@ -384,6 +385,7 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                         worldObj.VFX->Color = dto.Color.Value;
 
                     MoveToFolder(worldObj, folder, dto.IsTransformFrozen, dto.ColorTag);
+                    HideAgain(worldObj, dto);
                 });
                 break;
             case WorldObjectType.Furniture:
@@ -400,6 +402,7 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                                 worldObj?.SetCustomColor(dto.Color.Value);
                             else if(dto.StainID != 0)
                                 worldObj?.SetStain((byte)dto.StainID);
+                            HideAgain(worldObj, dto);
                         },
                         1000,
                         dontStartFor: 1);
@@ -415,9 +418,22 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                     var worldObj = SpawnPropInternal(dto.PropModel.ToWeaponCreateInfo());
                     worldObj?.SetTransform(transform);
                     MoveToFolder(worldObj, folder, dto.IsTransformFrozen, dto.ColorTag);
+                    HideAgain(worldObj, dto);
                 });
                 break;
         }
+    }
+
+    // BillyBrio: it was hidden when the scene was saved. A moment later, because props are built once more right after they appear.
+    private void HideAgain(IWorldObject? obj, WorldObjectDTO dto)
+    {
+        if(obj is null || !dto.Hidden)
+            return;
+        _ = _framework.RunOnTick(() =>
+        {
+            if(obj.IsValid)
+                obj.IsVisible = false;
+        }, delayTicks: 5);
     }
 
     private void MoveToFolder(IWorldObject? obj, FolderEntity? folder, bool isTransformFrozen = false, int colorTag = 0)

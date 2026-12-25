@@ -263,7 +263,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
             DefaultCameraWasActive = _virtualCameraManager.CurrentCamera is null || _virtualCameraManager.CurrentCamera.CameraID == 0,
             DefaultCameraIsPreviewCamera = defaultCamera is not null && _virtualCameraManager.IsPreviewCamera(defaultCamera.VirtualCamera),
             DefaultCameraState = defaultCamera?.VirtualCamera,
-            PhysicsFrozen = _physicsService.IsFreezeEnabled,
+            PhysicsFrozen = _physicsService.IsFreezeEnabled && !global::Brio.Game.World.WorldStop.HoldsPhysics && !global::Brio.Game.World.FlatBackgroundRenderer.HoldsPhysics,
             FlatBackground = global::Brio.Game.World.FlatBackgroundService.Instance?.Settings.Clone(),
             Particles = global::Brio.Game.World.ParticleRenderer.Instance?.Settings.Clone(),
             VanillaGPose = ConfigurationService.Instance.Configuration.Interface.SaveVanillaGPoseSettings
@@ -381,11 +381,11 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
             scene.Environment = new EnvironmentDTO
             {
                 CurrentWeather = wc.EnvironmentService.CurrentWeather,
-                IsTimeFrozen = wc.TimeService.IsTimeFrozen,
+                IsTimeFrozen = wc.TimeService.IsTimeFrozen && !global::Brio.Game.World.WorldStop.HoldsTime,
                 EorzeaTime = wc.TimeService.EorzeaTime,
                 DayOfMonth = wc.TimeService.DayOfMonth,
                 MinuteOfDay = wc.TimeService.MinuteOfDay,
-                IsWaterFrozen = wrc.WorldRenderingService.IsWaterFrozen
+                IsWaterFrozen = wrc.WorldRenderingService.IsWaterFrozen && !global::Brio.Game.World.WorldStop.HoldsWater
             };
         }
 
@@ -406,6 +406,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
     public unsafe void ImportScene(BrioScene scene, bool destroyAll = true, bool useRelativeLightPositions = true, bool useRelativeWorldObjectPositions = true, SceneImportOptions importOptions = SceneImportOptions.All)
     {
         IsLoading = true;
+        global::Brio.Game.World.WorldStop.LetGo();
 
         // "Only load what's in the scene": replace the whole current scene and
         // hide leftover open-world characters. Skipped for partial imports

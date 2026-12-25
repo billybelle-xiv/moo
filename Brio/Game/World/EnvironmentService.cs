@@ -68,6 +68,7 @@ public class EnvironmentService : MediatorSubscriberBase
             var system = EnvManager.Instance();
             if(system != null)
             {
+                WorldStop.KeepWeather();
                 // Remember the real weather the first time it's changed in GPose, to put it back on exit.
                 if(_weatherBeforeGPose is null && _gPoseService.IsGPosing)
                     _weatherBeforeGPose = system->ActiveWeather;
@@ -152,6 +153,7 @@ public class EnvironmentService : MediatorSubscriberBase
                 }
             }
             _weatherBeforeGPose = null;
+            HideFalling = false;
             if(_configurationService.Configuration.Environment.ResetAdvancedOnGPoseExit)
             {
                 EnvironmentOverrideState = EnvironmentOverrideState.None;
@@ -212,6 +214,38 @@ public class EnvironmentService : MediatorSubscriberBase
         _territoryWeatherTable.Sort((a, b) => a.RowId.CompareTo(b.RowId));
     }
 
+    /// <summary>BillyBrio: no falling snow, rain or dust, while the weather itself (its light, sky and snowy ground) stays. Off again when you leave GPose.</summary>
+    public bool HideFalling { get; set; }
+    private bool _fallingHidden;
+    private float _rainBefore, _dropsBefore, _dustBefore;
+
+    private unsafe void ApplyHideFalling(EnvState* state)
+    {
+        if(HideFalling && _gPoseService.IsGPosing)
+        {
+            // Zero is our own from the last frame: what was there before that is what counts.
+            if(!_fallingHidden || state->Rain.Intensity != 0f) _rainBefore = state->Rain.Intensity;
+            if(!_fallingHidden || state->Rain.Raindrops != 0f) _dropsBefore = state->Rain.Raindrops;
+            if(!_fallingHidden || state->Particles.Intensity != 0f) _dustBefore = state->Particles.Intensity;
+            _fallingHidden = true;
+            state->Rain.Intensity = 0f;
+            state->Rain.Raindrops = 0f;
+            state->Particles.Intensity = 0f;
+        }
+        else if(_fallingHidden)
+        {
+            // The game fills these in again by itself, except the ones you changed under Environment.
+            _fallingHidden = false;
+            if(IsEnvironmentOverride || EnvironmentOverrideState.HasFlag(EnvironmentOverrideState.Rain))
+            {
+                state->Rain.Intensity = _rainBefore;
+                state->Rain.Raindrops = _dropsBefore;
+            }
+            if(IsEnvironmentOverride || EnvironmentOverrideState.HasFlag(EnvironmentOverrideState.Particles))
+                state->Particles.Intensity = _dustBefore;
+        }
+    }
+
     public bool isParticleSystemEnabled = false;
     public bool customParticlesEnabled = false;
     private unsafe nint UpdateEnvironmentDetour(EnvState* a1, EnvState* a2)
@@ -234,8 +268,9 @@ public class EnvironmentService : MediatorSubscriberBase
                 a1->Particles = state.Value.Particles;
                 a1->Wind = state.Value.Wind;
 
+                ApplyHideFalling(a1);
                 FlatBackgroundService.Instance?.Apply(a1); // one-click flat background
-        FilmLook.Apply(a1); // haze, day-for-night
+                FilmLook.Apply(a1); // haze, day-for-night
                 return original;
             }
 
@@ -261,6 +296,7 @@ public class EnvironmentService : MediatorSubscriberBase
             }
         }
 
+        ApplyHideFalling(a1);
         FlatBackgroundService.Instance?.Apply(a1); // one-click flat background
         FilmLook.Apply(a1); // haze, day-for-night
         return original;

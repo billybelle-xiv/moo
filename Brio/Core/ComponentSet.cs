@@ -35,6 +35,9 @@ namespace Brio.Core;
 
 public class ComponentSet<T> : IEnumerable<T>, IDisposable
 {
+    /// <summary>How far to look for all of them. Removing one leaves a gap, so it can be more than ActiveCount.</summary>
+    public int Reach => NextAvailableIndex;
+
     const int DefaultStartingSize = 50;
     const int DefaultResizeBy = 50;
 
@@ -88,6 +91,9 @@ public class ComponentSet<T> : IEnumerable<T>, IDisposable
     {
         if(address < 0 || address >= NextAvailableIndex)
             Brio.Log.Debug($"(ComponentSet::Remove) [{address}] Address is out of range.");
+
+        if(address < 0 || address >= NextAvailableIndex || EqualityComparer<T>.Default.Equals(Components[address], default!))
+            return; // already gone: freeing the same spot twice would give it to two things at once
 
         Components[address] = default!;
         AvailableIndices.Enqueue(address);

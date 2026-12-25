@@ -1583,6 +1583,7 @@ public class SettingsWindow : Window
             {
                 DrawKeyBind(InputAction.BillyBrio_GrabTool);
                 DrawKeyBind(InputAction.BillyBrio_PauseAll);
+                DrawKeyBind(InputAction.BillyBrio_StopTime);
                 DrawKeyBind(InputAction.BillyBrio_Screenshot);
                 DrawKeyBind(InputAction.BillyBrio_SnapToGround);
                 DrawKeyBind(InputAction.BillyBrio_PauseParticles);
@@ -1611,6 +1612,7 @@ public class SettingsWindow : Window
         {
             InputAction.BillyBrio_GrabTool => "Grab tool on/off",
             InputAction.BillyBrio_PauseAll => "Pause / play all actors",
+            InputAction.BillyBrio_StopTime => "Stop time / let it go on",
             InputAction.BillyBrio_Screenshot => "Take screenshot (transparent or normal, as picked)",
             InputAction.BillyBrio_SnapToGround => "Snap selection to the ground",
             InputAction.BillyBrio_PauseParticles => "Pause / play the particles",

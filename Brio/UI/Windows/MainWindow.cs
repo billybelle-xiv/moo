@@ -165,6 +165,8 @@ public class MainWindow : Window, IDisposable
             var isUndocked = _entitySectionWindow.IsOpen;
 
             var pos = ImGui.GetCursorPos();
+            // The undock button sits at the end of the first line.
+            float rowRight = pos.X + ImGui.GetContentRegionAvail().X - (29f * ImGuiHelpers.GlobalScale);
 
             if(ImBrio.FontIconButtonRight("undock_entity_section", isUndocked ? FontAwesomeIcon.Compress : FontAwesomeIcon.WindowRestore, 1,
                 tooltip: isUndocked ? "Redock Entity Widgets" : "Undock Entity Widgets into it's own Window"))
@@ -208,7 +210,7 @@ public class MainWindow : Window, IDisposable
             // BillyBrio: clips. Click = the window with everything, or stop while one is being recorded.
             if(global::Brio.Game.World.Clips.ClipRecorder.Instance is { } clips)
             {
-                ImGui.SameLine();
+                NextInRow(rowRight);
                 using(ImRaii.PushColor(ImGuiCol.Text, new System.Numerics.Vector4(1f, 0.35f, 0.45f, 1f), clips.Busy || clips.Previewing))
                 using(ImRaii.Disabled(_gPoseService.IsGPosing == false))
                     if(ImBrio.FontIconButton("billybrio_clips", clips.Recording ? FontAwesomeIcon.Stop : FontAwesomeIcon.Film,
@@ -225,7 +227,7 @@ public class MainWindow : Window, IDisposable
             // BillyBrio: post frame (Aethergram and friends). Click = on/off, right-click = shape and options.
             if(global::Brio.Game.World.AethergramFrame.Instance is { } frame)
             {
-                ImGui.SameLine();
+                NextInRow(rowRight);
                 using(ImRaii.PushColor(ImGuiCol.Text, new System.Numerics.Vector4(1f, 0.55f, 0.8f, 1f), frame.IsOn))
                 using(ImRaii.Disabled(_gPoseService.IsGPosing == false))
                     if(ImBrio.FontIconButton("billybrio_post_frame", FontAwesomeIcon.CropAlt,
@@ -244,15 +246,29 @@ public class MainWindow : Window, IDisposable
                 }
             }
 
+            // BillyBrio: stops time for the whole world.
+            if(global::Brio.Game.World.WorldStop.Instance is { } world)
+            {
+                NextInRow(rowRight);
+                bool stopped = global::Brio.Game.World.WorldStop.IsOn;
+                using(ImRaii.PushColor(ImGuiCol.Text, new System.Numerics.Vector4(0.45f, 0.85f, 1f, 1f), stopped))
+                using(ImRaii.Disabled(_gPoseService.IsGPosing == false || global::Brio.Game.World.FlatBackgroundRenderer.IsCapturing))
+                    if(ImBrio.FontIconButton("billybrio_stop_time", FontAwesomeIcon.Stopwatch,
+                        stopped ? "Time is stopped\nClick to let the world go on."
+                                : "Stop time\nFreezes the whole world: everyone, hair and cloth, weather, effects, water, lights and particles.\nYou can still move the camera and pose. Early version: expect some bugs."))
+                        world.Toggle();
+                Spotlight.Mark("stoptime");
+            }
+
             // BillyDrop: a color square showing the backdrop color. Click = on/off,
             // right-click = quick color and options.
-            ImGui.SameLine();
+            NextInRow(rowRight);
             DrawBillydropSwatch();
 
             // Optional helper plugin: a small, quiet hint until it's installed.
             if(!global::Brio.Game.World.CustomResolutionLink.IsInstalled)
             {
-                ImGui.SameLine();
+                NextInRow(rowRight);
                 using(ImRaii.PushColor(ImGuiCol.Text, ImGui.GetColorU32(ImGuiCol.TextDisabled)))
                     if(ImBrio.FontIconButton("billybrio_get_cres", FontAwesomeIcon.Expand,
                         "Optional: get Custom Resolution (free plugin by 0x0ade)\nBillyBrio uses it to render transparent PNGs at double size for super smooth edges.\nClick to open the plugin installer.", bordered: false))
@@ -273,6 +289,14 @@ public class MainWindow : Window, IDisposable
         {
             Brio.Log.Error(ex, $"Failed to draw entity section: [ {_entityManager?.SelectedEntity?.FriendlyName ?? "Unknown"} ] ");
         }
+    }
+
+    // The next button goes on the same line, or on a new one when the window is too narrow.
+    private static void NextInRow(float right)
+    {
+        ImGui.SameLine();
+        if(ImGui.GetCursorPosX() + (25f * ImGuiHelpers.GlobalScale) > right)
+            ImGui.NewLine();
     }
 
     // Search, how long ago your scene was auto-saved, and the pin button.

@@ -1507,6 +1507,11 @@ float4 PSMain(VSOut i) : SV_Target
     private static bool? s_restoreEnabled;
     private static bool? s_restoreExact;
 
+    /// <summary>The screenshot is taken, but its file isn't finished yet.</summary>
+    public static bool IsSaving => s_saving || s_retrySoon;
+    private static bool s_retrySoon; // about to be taken again at a smaller size
+    /// <summary>Hair and cloth are only frozen for the shot.</summary>
+    public static bool HoldsPhysics => s_frozePhysics;
     public static bool IsCapturing => s_clip || CaptureRequested || CaptureOverrideLinear.HasValue || (!s_finished && !s_saving);
 
     public static string DefaultPngFolder =>
@@ -1780,6 +1785,7 @@ float4 PSMain(VSOut i) : SV_Target
 
     private static void StartCapture(bool isRetry)
     {
+        s_retrySoon = false;
         var flat = FlatBackgroundService.Instance;
         if(flat is null || IsCapturing || s_saving)
             return;
@@ -1982,8 +1988,16 @@ float4 PSMain(VSOut i) : SV_Target
         {
             foreach(var (cap, old) in s_frozenActors)
             {
-                if(old.HasValue) cap.SetOverallSpeedOverride(old.Value);
-                else cap.ResetOverallSpeedOverride();
+                try
+                {
+                    if(old.HasValue) cap.SetOverallSpeedOverride(old.Value);
+                    else cap.ResetOverallSpeedOverride();
+                }
+                catch(Exception ex)
+                {
+                    // Someone left in the meantime: everyone else still has to move again.
+                    Brio.Log.Debug(ex, "[BillyBrio] An actor was gone after the screenshot.");
+                }
             }
             s_frozenActors.Clear();
 
@@ -2127,6 +2141,7 @@ float4 PSMain(VSOut i) : SV_Target
         if(retry)
         {
             // Give Custom Resolution a moment to switch back first.
+            s_retrySoon = true;
             _ = Brio.Framework.RunOnTick(() => StartCapture(isRetry: true), TimeSpan.FromSeconds(2));
         }
     }
@@ -2957,7 +2972,16 @@ float4 PSMain(VSOut i) : SV_Target
             s_lastStep.Restart();
         if(s_clip)
         {
-            StepClip(rtDesc);
+            try
+            {
+                StepClip(rtDesc);
+            }
+            catch(Exception ex)
+            {
+                // Only the clip stops. Without this, screenshots and BillyDrop would be off until a restart too.
+                Brio.Log.Error(ex, "[Clip] Taking a picture failed.");
+                AbortCapture("something went wrong while taking the pictures.");
+            }
             return;
         }
 

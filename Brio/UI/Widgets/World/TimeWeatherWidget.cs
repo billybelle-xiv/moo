@@ -128,5 +128,11 @@ public class TimeWeatherWidget(TimeWeatherCapability weatherCapability) : Widget
 
         if(isWeatherOverrideEnabledLocked != isWeatherOverrideEnabledLockedPrevious)
             Capability.EnvironmentService.WeatherOverrideEnabled = isWeatherOverrideEnabledLocked;
+
+        bool hide = Capability.EnvironmentService.HideFalling;
+        if(ImBrio.Checkbox("Hide falling snow, rain and dust###hide_falling", ref hide))
+            Capability.EnvironmentService.HideFalling = hide;
+        ImBrio.AttachToolTip("Keeps the weather's light, sky and snowy ground, without anything falling in front of the camera.\nBillyBrio's own particles stay. Switches off when you leave GPose.");
+        Spotlight.Mark("hidefalling");
     }
 }
