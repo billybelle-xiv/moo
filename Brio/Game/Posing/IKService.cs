@@ -48,7 +48,7 @@ public unsafe class IKService : IDisposable
                 var endBone = (short)boneList.First().Index;
 
                 hkaCCDSolver* ccdSolver = (hkaCCDSolver*)_solverAddr.Aligned;
-                _ccdSolverCtr(ccdSolver, ccd.Iterations, 1f);
+                _ccdSolverCtr(ccdSolver, Math.Clamp(ccd.Iterations, 1, 100), 1f); // you can type any number: a huge one would hang the game
 
                 CCDIKConstraint* constraint = (CCDIKConstraint*)_ccdConstraintCtrAddr.Aligned;
                 constraint->StartBone = startBone;

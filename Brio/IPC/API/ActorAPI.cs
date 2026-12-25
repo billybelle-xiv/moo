@@ -41,6 +41,11 @@ public unsafe class ActorAPI(ActorSpawnService actorSpawnService, MCDFService mC
         return [.. _entityManager.TryGetAllActorsAsGameObject()];
     }
 
+    // The work needs the game to keep going. Waiting for it on the game's own thread would freeze the game forever,
+    // so there it only gets started.
+    private BrioApiResult WithoutWaiting(System.Threading.Tasks.Task<BrioApiResult> work)
+        => work.IsCompleted || !_framework.IsInFrameworkUpdateThread ? work.GetAwaiter().GetResult() : BrioApiResult.Success;
+
     public BrioApiResult LoadMCDF(IGameObject gameObject, string path)
     {
         if(_gPoseService.IsGPosing == false) return BrioApiResult.IsNotInGPose;
@@ -49,7 +54,7 @@ public unsafe class ActorAPI(ActorSpawnService actorSpawnService, MCDFService mC
         {
             if(entity.TryGetCapability<ActorAppearanceCapability>(out var actorAppearanceCapability))
             {
-                return actorAppearanceCapability.LoadMCDF(path, newActorIfSelf: false).Result;
+                return WithoutWaiting(actorAppearanceCapability.LoadMCDF(path, newActorIfSelf: false));
             }
         }
 
@@ -64,7 +69,7 @@ public unsafe class ActorAPI(ActorSpawnService actorSpawnService, MCDFService mC
         {
             if(entity.TryGetCapability<ActorAppearanceCapability>(out var actorAppearanceCapability))
             {
-                return actorAppearanceCapability.SaveMcdf(path, description).Result;
+                return WithoutWaiting(actorAppearanceCapability.SaveMcdf(path, description));
             }
         }
 

@@ -101,7 +101,7 @@ public class ActorContainerWidget(ActorContainerCapability capability) : Widget<
                 foreach(var actor in overworldActors)
                 {
                     if(actor == null || !actor.IsValid())
-                        return;
+                        continue; // they just left (stopping here would leave the menu half open)
 
                     var distanceText = $" [{Vector3.Distance(playerPosition, actor.Position):0.0}]";
 

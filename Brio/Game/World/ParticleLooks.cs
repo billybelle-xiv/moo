@@ -54,6 +54,23 @@ public class ParticleSettings
     public bool? StayPut { get; set; }                // everywhere: hung around your character for good (null = only lanterns do)
     public float StayDistance { get; set; }           // the camera distance their size was made for (0 = not hung up yet)
     public bool Stays() => Source == 0 && (StayPut ?? Shape is >= 33 and <= 37);
+    public bool Extras() => OnYou != 0 || Circle || LensIce > 0f;
+
+    // On top of any look: something on your characters, a magic circle under you, ice on the lens
+    public int OnYou { get; set; }                    // 0 = nothing, 1 = mud, 2 = frost, 3 = water
+    public float OnYouAmount { get; set; } = 0.6f;
+    public float OnYouReach { get; set; } = 1f;       // mud: how far up. Frost: how far in from hands and feet
+    public float OnYouSize { get; set; } = 1f;
+    public float OnYouWet { get; set; } = 0.6f;       // mud only
+    public float OnYouSoak { get; set; } = 0.6f;      // mud and water: wet cloth
+    public bool OnYouFace { get; set; } = true;
+    public Vector3 OnYouColor { get; set; } = ParticleLooks.MudColor;
+    public Vector3 OnYouColor2 { get; set; } = ParticleLooks.MudColor2;
+    public bool Circle { get; set; }
+    public float CircleSize { get; set; } = 1.1f;     // metres from the middle to the edge
+    public float CircleGlow { get; set; } = 1f;
+    public Vector3 CircleColor { get; set; } = new(0.55f, 0.45f, 1f);
+    public float LensIce { get; set; }
 
     public bool KeepFacesClear { get; set; } = true;
     public float FaceSize { get; set; } = 1f;
@@ -75,11 +92,15 @@ public class SavedParticleLook
 
 public static class ParticleLooks
 {
+    public static readonly Vector3 MudColor = new(0.23f, 0.145f, 0.08f), MudColor2 = new(0.38f, 0.26f, 0.155f);
+    public static readonly Vector3 FrostColor = new(0.95f, 0.98f, 1f), FrostColor2 = new(0.62f, 0.80f, 0.96f);
+
     public static readonly string[] ShapeNames =
         ["Soft flake", "Snow crystal (cute)", "Sparkle", "Petal (cute)", "Leaf (cute)", "Raindrop", "Ember", "Firefly", "Bubble", "Heart", "Star", "Confetti (cute)", "Dust", "Light circle",
          "Snow crystal (3D)", "Petal (3D)", "Leaf (3D)", "Confetti (3D)", "Water drop", "Fire spark", "Lightning",
          "Smoke", "Underwater", "Drop on the lens", "Firework", "Feather (3D)", "Butterfly (3D)", "Cow money (3D)", "$1 bill (3D)", "$100 bill (3D)", "$1 and $100 bills (3D)", "Coins (3D)",
-         "Rose petal (3D)", "Red lantern (3D)", "Festival lantern (3D)", "Plain paper lantern (3D)", "Lanterns, all three (3D)", "Sky lantern (3D)"];
+         "Rose petal (3D)", "Red lantern (3D)", "Festival lantern (3D)", "Plain paper lantern (3D)", "Lanterns, all three (3D)", "Sky lantern (3D)",
+         "Dandelion seed (3D)", "Mud", "Magic rune", "Light with a tail"];
 
     public static readonly string[] SourceNames =
         ["Everywhere", "Bursting from a spot", "Around your character", "Swirling up around you", "Along the floor", "On the camera lens", "Fireworks in the sky"];
@@ -118,6 +139,16 @@ public static class ParticleLooks
             Shape = 32, Amount = 150, Size = 6.5f, Variety = 0.45f, SceneLight = 0.7f, Fall = 0.12f, Wind = -0.05f, Sway = 0.7f, Streak = 0, Spin = 0.7f, Opacity = 1, Glow = 0,
             Front = 0.22f, Blur = 0.7f, Color = new(0.82f, 0.02f, 0.07f), Color2 = new(0.46f, 0f, 0.04f),
         }),
+        new("Dandelion seeds", "Fluffy seeds in 3D, hair by hair, drifting past on a light breeze.", new()
+        {
+            Shape = 38, Amount = 70, Size = 14f, Variety = 0.45f, SceneLight = 0.6f, Fall = 0.015f, Wind = 0.11f, Sway = 0.9f, Streak = 0, Spin = 0.8f, Opacity = 1, Glow = 0.05f,
+            Front = 0.28f, Depth = 6f, Blur = 0.45f, Color = new(1f, 1f, 1f), Color2 = new(0.96f, 0.95f, 0.90f),
+        }),
+        new("Blowing a dandelion", "A dandelion puff with its seeds blowing away.\nMove the spot under Come from, up to your hand or your lips. Wind sets which way they fly.", new()
+        {
+            Shape = 38, Source = 1, Amount = 65, Size = 30f, Variety = 0.2f, SceneLight = 0.6f, Fall = -0.01f, Wind = 0.12f, Sway = 0.8f, Streak = 0, Spin = 0.8f, Opacity = 1, Glow = 0.05f,
+            SourceX = -0.35f, SourceY = -0.35f, SourceZ = -0.35f, Power = 0.12f, Spread = 0.6f, Waves = 0, Blur = 0.4f, Color = new(1f, 1f, 1f), Color2 = new(0.96f, 0.95f, 0.90f),
+        }),
         new("Autumn leaves", "Maple, oak and beech leaves in 3D, coming down.", new()
         {
             Shape = 16, Amount = 130, Size = 9f, Variety = 0.5f, SceneLight = 0.7f, Fall = 0.16f, Wind = -0.1f, Sway = 0.9f, Streak = 0, Spin = 1f, Opacity = 1, Glow = 0,
@@ -128,10 +159,38 @@ public static class ParticleLooks
             Shape = 5, Amount = 1100, Size = 0.75f, Variety = 0.5f, Softness = 0.3f, Fall = 1.9f, Wind = -0.18f, Sway = 0, Streak = 17f, Spin = 0, Opacity = 0.42f, Glow = 0,
             Front = 0.25f, Blur = 0.12f, Color = new(0.86f, 0.92f, 1f), Color2 = new(0.75f, 0.84f, 0.95f),
         }),
-        new("Beach splash", "Waves breaking next to you: drops and fine spray.\nFreeze it on a good splash, or Shuffle for another.", new()
+        new("Beach splash", "Waves breaking next to you: drops and fine spray, and wet clothes.\nFreeze it on a good splash, or Shuffle for another.", new()
         {
             Shape = 18, Source = 1, Amount = 6000, Size = 1.7f, Variety = 1f, Softness = 0.08f, Fall = 0.62f, Wind = 0.05f, Sway = 0.15f, Streak = 0.55f, Opacity = 0.95f, Glow = 0, SceneLight = 0.8f,
             SourceX = -0.35f, SourceY = -1.15f, SourceZ = 0.3f, Power = 2.4f, Spread = 0.7f, Waves = 0.85f, Blur = 0.6f, Color = new(1f, 1f, 1f), Color2 = new(0.86f, 0.95f, 1f),
+            OnYou = 3, OnYouAmount = 0.65f, OnYouReach = 1.1f, OnYouSoak = 0.8f,
+        }),
+        new("Mud splash", "Dirt bikes, four-wheelers, a very good puddle: mud flying up, and all over you.\nIt sticks to your characters in every pose. See On your character below.", new()
+        {
+            Shape = 39, Source = 1, Amount = 1500, Size = 1.9f, Variety = 1f, Softness = 0.10f, Fall = 0.55f, Wind = 0.04f, Sway = 0.1f, Streak = 0.9f, Opacity = 1f, Glow = 0, SceneLight = 0.45f,
+            SourceX = -0.45f, SourceY = -1.15f, SourceZ = 0.2f, Power = 2.2f, Spread = 0.8f, Waves = 0.8f, Blur = 0.6f, Color = new(0.25f, 0.16f, 0.09f), Color2 = new(0.40f, 0.28f, 0.17f),
+            OnYou = 1, OnYouAmount = 0.75f, OnYouReach = 1f, OnYouWet = 0.75f,
+        }),
+        new("Muddy", "Only the mud on you, nothing in the air. For after the ride.", new()
+        {
+            Shape = 39, Source = 1, Amount = 0, Size = 1.9f, Softness = 0.10f, Fall = 0.55f, Streak = 0.35f, Glow = 0, SceneLight = 0.45f, Power = 2.2f, SourceY = -1.15f,
+            Color = new(0.25f, 0.16f, 0.09f), Color2 = new(0.40f, 0.28f, 0.17f), OnYou = 1, OnYouAmount = 0.7f, OnYouReach = 1.1f, OnYouWet = 0.35f, OnYouSoak = 0.45f,
+        }),
+        new("Mud on the lens", "Splats on the camera itself, like it got too close to the action.", new()
+        {
+            Shape = 39, Source = 5, Amount = 26, Size = 15f, Variety = 1f, Softness = 0.22f, Fall = 0, Wind = 0, Sway = 0, Streak = 0, Spin = 0, Opacity = 1, Glow = 0, SceneLight = 0.45f,
+            Power = 0.25f, Blur = 0, Color = new(0.22f, 0.14f, 0.08f), Color2 = new(0.36f, 0.25f, 0.15f), OnYou = 1, OnYouAmount = 0.55f, OnYouReach = 0.9f, OnYouWet = 0.7f,
+        }),
+        new("Frostbite", "Frost creeping up from fingers and toes, with ice dust glinting in the air.", new()
+        {
+            Shape = 2, Amount = 260, Size = 2.6f, Variety = 1f, Softness = 0.2f, Fall = 0.03f, Wind = -0.02f, Sway = 0.4f, Streak = 0, Spin = 0, Opacity = 0.9f, Glow = 0.05f, Additive = 1, SceneLight = 0,
+            Twinkle = 1, Front = 0.3f, Blur = 0.4f, Color = new(0.88f, 0.96f, 1f), Color2 = new(0.62f, 0.84f, 1f),
+            OnYou = 2, OnYouAmount = 0.6f, OnYouReach = 1f, OnYouColor = FrostColor, OnYouColor2 = FrostColor2, LensIce = 0.25f,
+        }),
+        new("Deep freeze", "Frozen over from head to toe, ice on the lens and all.", new()
+        {
+            Shape = 0, Amount = 900, Size = 0.9f, Variety = 0.9f, Fall = 0.05f, Wind = -0.22f, Sway = 0.6f, Streak = 0.6f, Opacity = 0.7f, Front = 0.2f, Blur = 0.6f, Color = new(0.95f, 0.98f, 1f), Color2 = new(0.78f, 0.90f, 1f),
+            OnYou = 2, OnYouAmount = 0.95f, OnYouReach = 1.7f, OnYouColor = FrostColor, OnYouColor2 = FrostColor2, LensIce = 0.7f,
         }),
         new("Fire sparks", "A crackling fire just out of the picture, throwing sparks up past you.", new()
         {
@@ -157,6 +216,26 @@ public static class ParticleLooks
         {
             Shape = 2, Source = 3, Amount = 900, Size = 2.6f, Variety = 1f, Softness = 0.2f, Fall = -0.35f, Wind = 0, Sway = 0.15f, Streak = 0, Spin = 0, Opacity = 1, Glow = 0.12f, Additive = 1, SceneLight = 0,
             Twinkle = 0.7f, Power = 1f, Spread = 1f, Blur = 0.3f, Color = new(1f, 0.80f, 0.42f), Color2 = new(1f, 0.52f, 0.86f),
+        }),
+        new("Steam", "Hot spring, sauna, or a very hot bath: steam curling up off the floor or the water around you.\nIt leaves a few drops on you. Fall sets how fast it climbs, Height how high.", new()
+        {
+            Shape = 21, Source = 4, Amount = 260, Size = 74f, Variety = 0.5f, Fall = -0.10f, Wind = 0.015f, Sway = 0.8f, Streak = 0, Spin = 0.6f, Opacity = 0.62f, Glow = 0, SceneLight = 1f,
+            Power = 1f, Spread = 0.8f, Blur = 0, Color = new(1f, 1f, 1f), Color2 = new(0.92f, 0.95f, 1f), OnYou = 3, OnYouAmount = 0.5f, OnYouReach = 2f, OnYouSize = 0.6f, OnYouSoak = 0f,
+        }),
+        new("Magic circle", "A glowing circle of runes turning on the floor under you, with sparks rising from it.\nIt lights you up from below. See Magic circle below for its size and color.", new()
+        {
+            Shape = 7, Source = 3, Amount = 260, Size = 2.2f, Variety = 1f, Fall = -0.22f, Wind = 0, Sway = 0.3f, Streak = 0, Spin = 0, Opacity = 0.9f, Glow = 0.12f, Additive = 1, SceneLight = 0,
+            Twinkle = 0.6f, Power = 0.4f, Spread = 1.1f, Blur = 0.3f, Color = new(0.62f, 0.52f, 1f), Color2 = new(0.95f, 0.60f, 1f), Circle = true,
+        }),
+        new("Floating runes", "Glowing letters from no language at all, hovering around you.", new()
+        {
+            Shape = 40, Source = 2, Amount = 34, Size = 17f, Variety = 0.5f, Softness = 0.06f, Fall = 0, Wind = 0, Sway = 0.5f, Streak = 0, Spin = 0.5f, Opacity = 1, Glow = 0.18f, Additive = 1, SceneLight = 0,
+            Twinkle = 0.2f, Spread = 1.1f, Blur = 0.3f, Color = new(0.35f, 0.85f, 1f), Color2 = new(0.60f, 0.55f, 1f),
+        }),
+        new("Will-o'-wisps", "Little lights that fly around you with a long, soft tail.", new()
+        {
+            Shape = 41, Source = 2, Amount = 8, Size = 11f, Variety = 0.35f, Fall = 0, Wind = 0, Sway = 0, Streak = 0, Spin = 0, Opacity = 1, Glow = 0.10f, Additive = 1, SceneLight = 0,
+            Spread = 1f, Blur = 0.3f, Color = new(0.30f, 0.95f, 0.85f), Color2 = new(0.45f, 0.55f, 1f),
         }),
         new("Butterflies", "Butterflies flying around you, flapping and gliding.\nThe two colors are their wings and markings.", new()
         {

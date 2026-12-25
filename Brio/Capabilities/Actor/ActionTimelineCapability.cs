@@ -324,12 +324,45 @@ public class ActionTimelineCapability : ActorCharacterCapability
             BlendTimeline(actionTimeline);
     }
 
+    // Two poses loaded right after each other: the second one would find the character stopped by the
+    // first, take that for the normal speed, and leave them frozen.
+    private int _resetting;
+    private float _speedBefore;
+
     public async void StopSpeedAndResetTimeline(Action? postStopAction = null, bool resetSpeedAfterAction = false)
     {
         Brio.Log.Verbose($"StopSpeedAndResetTimeline {postStopAction is not null} {resetSpeedAfterAction}");
 
-        var oldSpeed = SpeedMultiplier;
+        if(_resetting++ == 0)
+            _speedBefore = SpeedMultiplier;
+        var oldSpeed = _speedBefore;
 
+        try
+        {
+            await StopAndReset(postStopAction, oldSpeed);
+        }
+        catch(Exception ex)
+        {
+            // Nobody waits for this one: an error in here would close the whole game.
+            Brio.Log.Error(ex, "Couldn't finish resetting the animation.");
+        }
+
+        try
+        {
+            if(resetSpeedAfterAction)
+                await _framework.RunOnTick(() => { }, delayTicks: 2);
+            _resetting--;
+            if(resetSpeedAfterAction && _resetting == 0) // the last one starts them up again
+                await _framework.RunOnFrameworkThread(() => SetOverallSpeedOverride(oldSpeed));
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Error(ex, "Couldn't set the speed back.");
+        }
+    }
+
+    private async System.Threading.Tasks.Task StopAndReset(Action? postStopAction, float oldSpeed)
+    {
         SetOwnSpeed(0);
         ReleaseAnimations(); // this one restarts the animation itself; don't hold it
 
@@ -383,14 +416,6 @@ public class ActionTimelineCapability : ActorCharacterCapability
         }, delayTicks: 4);
 
         postStopAction?.Invoke();
-
-        if(resetSpeedAfterAction)
-        {
-            await _framework.RunOnTick(() =>
-            {
-                SetOverallSpeedOverride(oldSpeed);
-            }, delayTicks: 2);
-        }
     }
 
     public unsafe void ResetBaseOverride()

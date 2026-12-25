@@ -77,6 +77,10 @@ public class AutoSaveService : MediatorSubscriberBase, IDisposable
     private Timer? _timer = null;
     private string AutoSaveFolder => Path.Combine(_pluginInterface.GetPluginConfigDirectory(), "Data", "AutoSaves");
 
+    // You can type any number into those sliders (Ctrl+click): 0 seconds would stop auto-saving, and keeping 0 would delete them all.
+    private static TimeSpan Every => TimeSpan.FromSeconds(Math.Clamp(ConfigurationService.Instance.Configuration.AutoSave.AutoSaveInterval, 15, 3600));
+    private static int Keep => Math.Max(3, ConfigurationService.Instance.Configuration.AutoSave.MaxAutoSaves);
+
     public void Start()
     {
         _timer?.Dispose();
@@ -86,7 +90,7 @@ public class AutoSaveService : MediatorSubscriberBase, IDisposable
             Directory.CreateDirectory(AutoSaveFolder);
         }
 
-        _timer = new Timer(TimeSpan.FromSeconds(ConfigurationService.Instance.Configuration.AutoSave.AutoSaveInterval));
+        _timer = new Timer(Every);
         _timer.Elapsed += OnElapsed;
 
         _timer.Start();
@@ -220,7 +224,7 @@ public class AutoSaveService : MediatorSubscriberBase, IDisposable
 
     internal void Update()
     {
-        var timeInterval = TimeSpan.FromSeconds(ConfigurationService.Instance.Configuration.AutoSave.AutoSaveInterval).TotalMilliseconds;
+        var timeInterval = Every.TotalMilliseconds;
         if(_timer is not null && _timer.Interval != timeInterval)
         {
             _timer.Interval = timeInterval;
@@ -313,13 +317,8 @@ public class AutoSaveService : MediatorSubscriberBase, IDisposable
                                  .OrderByDescending(d => d.LastWriteTime)
                                  .ToList();
 
-            if(saveFolders.Count > ConfigurationService.Instance.Configuration.AutoSave.MaxAutoSaves)
-            {
-
-            }
-
             // Keep the newest files and delete the rest
-            var foldersToDelete = saveFolders.Skip(ConfigurationService.Instance.Configuration.AutoSave.MaxAutoSaves);
+            var foldersToDelete = saveFolders.Skip(Keep);
 
             foreach(var folder in foldersToDelete)
             {

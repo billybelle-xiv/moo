@@ -558,9 +558,16 @@ public class CatalogWindow : Window, IDisposable
         if(string.IsNullOrEmpty(_metaSelectedPath))
             return;
 
-        _metaPreview = _metaKind == ObjectPathKind.Model
-            ? await _worldObjectService.SpawnBgObjectAsync(_metaSelectedPath)
-            : await _worldObjectService.SpawnStaticVfxAsync(_metaSelectedPath);
+        try
+        {
+            _metaPreview = _metaKind == ObjectPathKind.Model
+                ? await _worldObjectService.SpawnBgObjectAsync(_metaSelectedPath)
+                : await _worldObjectService.SpawnStaticVfxAsync(_metaSelectedPath);
+        }
+        catch(System.Exception ex)
+        {
+            Brio.Log.Error(ex, "Couldn't show the preview.");
+        }
     }
 
     private void SetMetaTarget(PathTarget target)

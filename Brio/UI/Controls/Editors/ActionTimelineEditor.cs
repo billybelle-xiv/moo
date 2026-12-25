@@ -439,7 +439,8 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
 
         float spacing = 3f * scale;
         float minButton = ImGui.CalcTextSize("12").X + ImGui.GetStyle().FramePadding.X * 2f;
-        float niceButton = ImGui.GetTextLineHeight() * 1.5f;
+        // Never smaller than the smallest: Clamp throws then, and everything below this row was gone.
+        float niceButton = MathF.Max(minButton, ImGui.GetTextLineHeight() * 1.5f);
         float comboWidth = Math.Clamp(avail * 0.4f, 70f * scale, 112f * scale);
 
         // Everything on one line if the buttons fit beside the dropdown; otherwise the

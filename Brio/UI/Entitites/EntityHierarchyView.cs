@@ -213,7 +213,7 @@ public class EntityHierarchyView(EntityManager entityManager, GPoseService gPose
                 }
             }
 
-            DrawRowBackground(rowStart, highlighted, ImGui.IsItemHovered());
+            DrawRowBackground(rowStart, highlighted, ImGui.IsItemHovered(), dots: entity is global::Brio.Entities.World.ParticlesEntity);
             if(IsSpotlit(entity, isSelected))
                 Spotlight.Outline(rowStart, rowStart + new Vector2(ImGui.GetWindowContentRegionMax().X - ImGui.GetWindowContentRegionMin().X, 24 * ImGuiHelpers.GlobalScale));
 
@@ -480,9 +480,9 @@ public class EntityHierarchyView(EntityManager entityManager, GPoseService gPose
     };
 
     // The rounded bar behind a row: soft when you point at it, tinted with a small marker when it's selected.
-    private static void DrawRowBackground(Vector2 start, bool selected, bool hovered)
+    private static void DrawRowBackground(Vector2 start, bool selected, bool hovered, bool dots = false)
     {
-        if(!selected && !hovered)
+        if(!selected && !hovered && !dots)
             return;
 
         float scale = ImGuiHelpers.GlobalScale;
@@ -492,12 +492,17 @@ public class EntityHierarchyView(EntityManager entityManager, GPoseService gPose
 
         if(!selected)
         {
-            drawList.AddRectFilled(start, end, ImGui.GetColorU32(ImGuiCol.FrameBg), rounding);
+            if(hovered)
+                drawList.AddRectFilled(start, end, ImGui.GetColorU32(ImGuiCol.FrameBg), rounding);
+            if(dots)
+                ImBrio.PolkaDots(drawList, start, end, rounding);
             return;
         }
 
         uint accent = ThemeManager.CurrentTheme.Accent.AccentColor;
         drawList.AddRectFilled(start, end, (accent & 0x00FFFFFF) | (hovered ? 0x70000000u : 0x58000000u), rounding);
+        if(dots)
+            ImBrio.PolkaDots(drawList, start, end, rounding);
         drawList.AddRectFilled(start + (new Vector2(3, 6) * scale), new Vector2(start.X + (6 * scale), end.Y - (6 * scale)), ImGui.GetColorU32(ImGuiCol.CheckMark), 2 * scale);
     }
 

@@ -137,6 +137,15 @@ public class BackgroundBloomSettings
     public float HyperBlend { get; set; } = 0.256f;
     public float HyperWhitepoint { get; set; } = 2f;
     public float HyperSize { get; set; } = 1f;
+
+    // Light streaks, on top of either style
+    public bool Streaks { get; set; }
+    public float StreakStrength { get; set; } = 0.6f;
+    public float StreakLength { get; set; } = 0.45f;     // of the picture's height, both sides together
+    public float StreakAngle { get; set; } = 62f;        // degrees, 0 = sideways, 90 = straight up
+    public int StreakLines { get; set; } = 1;            // 1 = one line, 2 = a cross, 3 and 4 = stars
+    public float StreakFan { get; set; } = 4f;           // degrees
+    public float StreakLimit { get; set; } = 0.72f;      // how bright a light has to be
 }
 
 /// <summary>BillyBrio: a saved look for a set of pictures (BillyDrop setup, plus camera zoom and tilt).</summary>

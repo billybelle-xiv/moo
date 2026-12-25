@@ -21,6 +21,8 @@ namespace Brio.Game.World;
 ///   The full license text is in Resources/Embedded/BillyBrio/licenses.txt.
 /// - Hyperblur: our own implementation of a wide dual-filter blur (the method Marius Bjorge presented at
 ///   SIGGRAPH 2015), blended in HDR, made to match the look and settings of Anagrama's hyperblur.
+/// Light streaks go on top of either: small bright lights are drawn out into long lines, a few steps per line,
+/// each one reaching eight times further than the last.
 /// </summary>
 public unsafe class BackgroundBloom : IDisposable
 {
@@ -34,6 +36,7 @@ cbuffer Bloom : register(b0)
     float4 Hq;      // threshold, grey value, exposure, saturation
     float4 Depth;   // depth uv scale (x, y), depth texture size (x, y)
     float4 Gauss;   // sigma, direction x, y (uv per pixel), dither strength
+    float4 Streak;  // how bright a light has to be, strength, how much is left after one pixel, this step's stride (pixels)
 };
 
 Texture2D Tex0 : register(t0);
@@ -244,6 +247,66 @@ float4 PSHqOut(VSOut i) : SV_Target
     float k = Mix.x * lerp(Mix.y, 1.0, Coverage(Tex1, i.uv));
     return float4(lerp(src, lit, k), 1);
 }
+
+// ---------- Light streaks ----------
+
+// Only small lights: something bright that has darker things around it. A white wall or the sky isn't one.
+float4 PSStreakIn(VSOut i) : SV_Target
+{
+    float2 q = Texel.xy * 0.25;
+    float4 sum = 0;
+    [unroll]
+    for (int k = 0; k < 4; k++)
+    {
+        float2 uv = i.uv + q * float2((k & 1) * 2 - 1, (k >> 1) * 2 - 1);
+        sum += float4(ToLinear(Tex0.SampleLevel(Clamped, uv, 0).rgb), 1.0) * SourceWeight(Tex1, uv);
+    }
+    float3 c = sum.rgb / max(sum.a, 0.0001);
+    float peak = max(c.r, max(c.g, c.b));
+    float around = 0;
+    float size = Hyper.w;
+    [unroll]
+    for (int n = 0; n < 12; n++)
+    {
+        float a = n * 0.5235988, r = (n & 1) ? 0.075 : 0.04;
+        float3 o = Tex0.SampleLevel(Clamped, i.uv + float2(cos(a) * size, sin(a)) * r, 0).rgb;
+        around += max(o.r, max(o.g, o.b)) / 12.0;
+    }
+    // Big lamps only streak from their middle, so their lines stay thin too.
+    float close2 = 0;
+    [unroll]
+    for (int j = 0; j < 8; j++)
+    {
+        float3 o = ToLinear(Tex0.SampleLevel(Clamped, i.uv + float2(cos(j * 0.7853982) * size, sin(j * 0.7853982)) * 0.0095, 0).rgb);
+        close2 += max(o.r, max(o.g, o.b)) / 8.0;
+    }
+    float full = saturate(close2 / max(peak, 0.05));
+    float thin = lerp(1.0, 0.03 + 0.42 * pow(full, 7.0), smoothstep(0.10, 0.42, full));
+    float limit = pow(max(Streak.x, 0.02), 2.2);
+    float w = smoothstep(limit, limit + 0.30, peak) * smoothstep(0.92, 0.55, around);
+    return float4(c * w * thin * (0.6 + 1.4 * peak * peak) * sum.a * 0.25, 1);
+}
+
+// One line, in one direction: every step looks eight strides back towards the light.
+float4 PSStreak(VSOut i) : SV_Target
+{
+    float3 sum = 0;
+    [unroll]
+    for (int n = 0; n < 8; n++)
+        sum += Tex0.SampleLevel(Border, i.uv - Gauss.yz * n * Streak.w, 0).rgb * pow(abs(Streak.z), n * Streak.w);
+    return float4(sum, 1);
+}
+
+// Laid over the picture like light (a screen blend). Tex0 = all lines together, Tex1 = mask
+float4 PSStreakOut(VSOut i) : SV_Target
+{
+    float3 c = Tex0.SampleLevel(Clamped, i.uv, 0).rgb * Streak.y;
+    float peak = max(c.r, max(c.g, c.b));
+    c = lerp(c, peak.xxx, 0.35 * saturate(peak * 0.5));         // the strongest ones go white in the middle
+    c = ToGamma(1.0 - exp(-c)) * lerp(Mix.y, 1.0, Coverage(Tex1, i.uv));
+    c = saturate(c + Noise(i.pos.xy) / 255.0 * smoothstep(0.0, 0.02, c));
+    return float4(c, 1);
+}
 ";
 
     private const string ShaderName = "BillyBrioBackgroundBloom";
@@ -251,13 +314,13 @@ float4 PSHqOut(VSOut i) : SV_Target
     [
         ("VSMain", "vs_5_0"), ("PSMask", "ps_5_0"), ("PSHyperIn", "ps_5_0"), ("PSDown", "ps_5_0"), ("PSUp", "ps_5_0"),
         ("PSHyperOut", "ps_5_0"), ("PSLuma", "ps_5_0"), ("PSLumaAverage", "ps_5_0"), ("PSHqIn", "ps_5_0"),
-        ("PSGauss", "ps_5_0"), ("PSHqOut", "ps_5_0"),
+        ("PSGauss", "ps_5_0"), ("PSHqOut", "ps_5_0"), ("PSStreakIn", "ps_5_0"), ("PSStreak", "ps_5_0"), ("PSStreakOut", "ps_5_0"),
     ];
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Values
     {
-        public Vector4 Texel, Mix, Hyper, Hq, Depth, Gauss;
+        public Vector4 Texel, Mix, Hyper, Hq, Depth, Gauss, Streak;
     }
 
     private struct Pic
@@ -278,7 +341,7 @@ float4 PSHqOut(VSOut i) : SV_Target
 
     private ID3D11Device* _device;
     private ID3D11VertexShader* _vs;
-    private ID3D11PixelShader* _psMask, _psHyperIn, _psDown, _psUp, _psHyperOut, _psLuma, _psLumaAverage, _psHqIn, _psGauss, _psHqOut;
+    private ID3D11PixelShader* _psMask, _psHyperIn, _psDown, _psUp, _psHyperOut, _psLuma, _psLumaAverage, _psHqIn, _psGauss, _psHqOut, _psStreakIn, _psStreak, _psStreakOut;
     private ID3D11Buffer* _cb;
     private ID3D11SamplerState* _clamped, _mirrored, _border;
     private ID3D11RasterizerState* _raster;
@@ -286,12 +349,15 @@ float4 PSHqOut(VSOut i) : SV_Target
     private ID3D11BlendState* _opaque;   // color only (the picture's alpha is left alone)
     private ID3D11BlendState* _write;    // everything
     private ID3D11BlendState* _add;
+    private ID3D11BlendState* _addSome;  // adds, as strong as the blend factor
+    private ID3D11BlendState* _screen;   // like light: never burns out
     private ID3D11BlendState* _towards;  // mixes by the blend factor (brightness adapting over time)
     private bool _failed;
 
     private Pic _copy, _mask, _luma, _average;
     private readonly Pic[] _levels = new Pic[7]; // 0 = full size ... 6 = 1/64 (Hyperblur)
     private readonly Pic[] _blur = new Pic[2];   // HQ Bloom
+    private readonly Pic[] _streak = new Pic[4]; // the lights, two to work in, all lines together
     private DXGI_FORMAT _copyFormat;
 
     private nint _stencilResource;
@@ -372,7 +438,7 @@ float4 PSHqOut(VSOut i) : SV_Target
 
         var s = S;
         bool hyper = s.Style == 1;
-        if(!EnsurePictures(desc, hyper, s.Width))
+        if(!EnsurePictures(desc, hyper, s.Width) || !EnsureStreaks(s.Streaks))
         {
             Status = "Not enough video memory for the background bloom.";
             return;
@@ -430,6 +496,8 @@ float4 PSHqOut(VSOut i) : SV_Target
                 DrawHyperblur(c, v, softEdge, screen, desc);
             else
                 DrawHqBloom(c, v, softEdge, screen, desc, s);
+            if(s.Streaks)
+                DrawStreaks(c, v, softEdge, screen, desc, s);
 
             _lastRun = Stopwatch.GetTimestamp();
             Status = "";
@@ -484,6 +552,64 @@ float4 PSHqOut(VSOut i) : SV_Target
         v.Texel.Z = softEdge.X;
         v.Texel.W = softEdge.Y;
         PassTo(c, _psHqOut, screen, desc.Width, desc.Height, _opaque, 1f, v, _copy.Srv, _mask.Srv, _blur[0].Srv, null);
+    }
+
+    private void DrawStreaks(ID3D11DeviceContext* c, Values v, Vector2 softEdge, ID3D11RenderTargetView* screen, D3D11_TEXTURE2D_DESC desc, BackgroundBloomSettings s)
+    {
+        ref var lights = ref _streak[0];
+        ref var all = ref _streak[3];
+        v.Texel.X = 1f / lights.W;
+        v.Texel.Y = 1f / lights.H;
+        v.Hyper.W = (float)lights.H / lights.W;
+        v.Streak.X = Math.Clamp(s.StreakLimit, 0f, 0.98f);
+        Pass(c, _psStreakIn, lights, _write, v, _copy.Srv, _mask.Srv);
+
+        // Every line goes both ways from its light. A little fan makes them look like smeared glass instead of a ruler.
+        int lines = Math.Clamp(s.StreakLines, 1, 4);
+        float fan = Math.Clamp(s.StreakFan, 0f, 15f);
+        int hairs = fan > 0.05f ? 3 : 1;
+        float length = Math.Clamp(s.StreakLength, 0.02f, 1f) * lights.H * 0.5f;
+        bool first = true;
+        for(int line = 0; line < lines; line++)
+            for(int hair = 0; hair < hairs; hair++)
+                for(int side = 0; side < 2; side++)
+                {
+                    float share = hair == 0 ? 1f : 0.55f;
+                    float angle = (s.StreakAngle + (line * 180f / lines) + (hair == 0 ? 0f : hair == 1 ? fan : -fan * 0.6f)) * MathF.PI / 180f + (side * MathF.PI);
+                    v.Gauss = new Vector4(0, MathF.Cos(angle) / lights.W, -MathF.Sin(angle) / lights.H, v.Gauss.W);
+                    v.Streak.Z = MathF.Exp(-4f / MathF.Max(2f, length * (hair == 0 ? 1f : hair == 1 ? 0.62f : 0.8f)));
+                    var from = lights.Srv;
+                    for(int step = 0; step < 3; step++)
+                    {
+                        v.Streak.W = step == 0 ? 1f : step == 1 ? 8f : 64f;
+                        if(step < 2)
+                        {
+                            Pass(c, _psStreak, _streak[1 + step], _write, v, from);
+                            from = _streak[1 + step].Srv;
+                        }
+                        else
+                            PassTo(c, _psStreak, all.Rtv, all.W, all.H, first ? _write : _addSome, share, v, from, null, null, null);
+                    }
+                    first = false;
+                }
+
+        v.Texel.Z = softEdge.X;
+        v.Texel.W = softEdge.Y;
+        v.Streak.Y = Math.Clamp(s.StreakStrength, 0f, 2f) * 0.75f;
+        PassTo(c, _psStreakOut, screen, desc.Width, desc.Height, _screen, 1f, v, all.Srv, _mask.Srv, null, null);
+    }
+
+    private bool EnsureStreaks(bool on)
+    {
+        if(!on)
+        {
+            for(int i = 0; i < _streak.Length; i++) Release(ref _streak[i]);
+            return true;
+        }
+        for(int i = 0; i < _streak.Length; i++)
+            if(!Ensure(ref _streak[i], Math.Max(1, (uint)_reference.X / 2), Math.Max(1, (uint)_reference.Y / 2), DXGI_FORMAT.DXGI_FORMAT_R16G16B16A16_FLOAT))
+                return false;
+        return true;
     }
 
     private void Pass(ID3D11DeviceContext* c, ID3D11PixelShader* ps, in Pic target, ID3D11BlendState* blend, in Values v,
@@ -757,6 +883,7 @@ float4 PSHqOut(VSOut i) : SV_Target
         Release(ref _average);
         for(int i = 0; i < _levels.Length; i++) Release(ref _levels[i]);
         for(int i = 0; i < _blur.Length; i++) Release(ref _blur[i]);
+        for(int i = 0; i < _streak.Length; i++) Release(ref _streak[i]);
         Free(_stencil);
         _stencil = null;
         _stencilResource = 0;
@@ -790,7 +917,8 @@ float4 PSHqOut(VSOut i) : SV_Target
         if((_psMask = MakePs(device, "PSMask")) == null || (_psHyperIn = MakePs(device, "PSHyperIn")) == null || (_psDown = MakePs(device, "PSDown")) == null
             || (_psUp = MakePs(device, "PSUp")) == null || (_psHyperOut = MakePs(device, "PSHyperOut")) == null || (_psLuma = MakePs(device, "PSLuma")) == null
             || (_psLumaAverage = MakePs(device, "PSLumaAverage")) == null || (_psHqIn = MakePs(device, "PSHqIn")) == null
-            || (_psGauss = MakePs(device, "PSGauss")) == null || (_psHqOut = MakePs(device, "PSHqOut")) == null)
+            || (_psGauss = MakePs(device, "PSGauss")) == null || (_psHqOut = MakePs(device, "PSHqOut")) == null
+            || (_psStreakIn = MakePs(device, "PSStreakIn")) == null || (_psStreak = MakePs(device, "PSStreak")) == null || (_psStreakOut = MakePs(device, "PSStreakOut")) == null)
             return Fail("Couldn't create the bloom shaders (see log).");
 
         var cbDesc = new D3D11_BUFFER_DESC
@@ -814,6 +942,8 @@ float4 PSHqOut(VSOut i) : SV_Target
         _write = MakeBlend(device, false, D3D11_BLEND.D3D11_BLEND_ONE, D3D11_BLEND.D3D11_BLEND_ZERO, all);
         _opaque = MakeBlend(device, false, D3D11_BLEND.D3D11_BLEND_ONE, D3D11_BLEND.D3D11_BLEND_ZERO, color);
         _add = MakeBlend(device, true, D3D11_BLEND.D3D11_BLEND_ONE, D3D11_BLEND.D3D11_BLEND_ONE, all);
+        _addSome = MakeBlend(device, true, D3D11_BLEND.D3D11_BLEND_BLEND_FACTOR, D3D11_BLEND.D3D11_BLEND_ONE, all);
+        _screen = MakeBlend(device, true, D3D11_BLEND.D3D11_BLEND_ONE, D3D11_BLEND.D3D11_BLEND_INV_SRC_COLOR, color);
         _towards = MakeBlend(device, true, D3D11_BLEND.D3D11_BLEND_BLEND_FACTOR, D3D11_BLEND.D3D11_BLEND_INV_BLEND_FACTOR, all);
 
         var rasterDesc = new D3D11_RASTERIZER_DESC
@@ -835,7 +965,7 @@ float4 PSHqOut(VSOut i) : SV_Target
         if(device->CreateDepthStencilState(&depthDesc, &noDepth).SUCCEEDED)
             _noDepth = noDepth;
 
-        if(_clamped == null || _mirrored == null || _border == null || _write == null || _opaque == null || _add == null || _towards == null || _raster == null || _noDepth == null)
+        if(_clamped == null || _mirrored == null || _border == null || _write == null || _opaque == null || _add == null || _addSome == null || _screen == null || _towards == null || _raster == null || _noDepth == null)
             return Fail("Couldn't create the bloom's drawing objects.");
 
         _device = device;
@@ -907,9 +1037,9 @@ float4 PSHqOut(VSOut i) : SV_Target
         Instance = null;
         ReleasePictures();
         Free(_vs); Free(_psMask); Free(_psHyperIn); Free(_psDown); Free(_psUp); Free(_psHyperOut);
-        Free(_psLuma); Free(_psLumaAverage); Free(_psHqIn); Free(_psGauss); Free(_psHqOut);
+        Free(_psLuma); Free(_psLumaAverage); Free(_psHqIn); Free(_psGauss); Free(_psHqOut); Free(_psStreakIn); Free(_psStreak); Free(_psStreakOut);
         Free(_cb); Free(_clamped); Free(_mirrored); Free(_border); Free(_raster); Free(_noDepth);
-        Free(_opaque); Free(_write); Free(_add); Free(_towards);
+        Free(_opaque); Free(_write); Free(_add); Free(_addSome); Free(_screen); Free(_towards);
         _vs = null; _cb = null;
         Free(_device);
         _device = null;

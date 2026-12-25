@@ -119,16 +119,22 @@ public class ParticlesWidget(ParticlesCapability capability) : Widget<ParticlesC
     [
         ("Winter", [
             ("Soft snow", FontAwesomeIcon.Snowflake, new(0.62f, 0.82f, 1f)), ("Blizzard", FontAwesomeIcon.Wind, new(0.55f, 0.72f, 0.95f)),
-            ("Snowflakes", FontAwesomeIcon.Icicles, new(0.45f, 0.78f, 1f))]),
+            ("Snowflakes", FontAwesomeIcon.Icicles, new(0.45f, 0.78f, 1f)), ("Frostbite", FontAwesomeIcon.Mitten, new(0.50f, 0.86f, 0.98f)),
+            ("Deep freeze", FontAwesomeIcon.TemperatureLow, new(0.35f, 0.66f, 0.98f))]),
         ("Petals, leaves and wings", [
             ("Cherry blossoms", FontAwesomeIcon.Fan, new(1f, 0.62f, 0.80f)), ("Rose petals", FontAwesomeIcon.Spa, new(0.93f, 0.22f, 0.34f)),
+            ("Dandelion seeds", FontAwesomeIcon.Seedling, new(0.55f, 0.80f, 0.42f)), ("Blowing a dandelion", FontAwesomeIcon.Asterisk, new(0.86f, 0.86f, 0.80f)),
             ("Autumn leaves", FontAwesomeIcon.Leaf, new(0.95f, 0.50f, 0.18f)), ("Butterflies", FontAwesomeIcon.Bug, new(0.72f, 0.55f, 1f)),
             ("Feathers", FontAwesomeIcon.Feather, new(0.80f, 0.80f, 0.92f))]),
         ("Water and weather", [
             ("Rain", FontAwesomeIcon.CloudRain, new(0.45f, 0.65f, 0.95f)), ("Beach splash", FontAwesomeIcon.Water, new(0.25f, 0.70f, 0.92f)),
             ("Water on the lens", FontAwesomeIcon.Tint, new(0.40f, 0.72f, 1f)), ("Underwater", FontAwesomeIcon.Fish, new(0.20f, 0.68f, 0.80f)),
             ("Bubbles", FontAwesomeIcon.Soap, new(0.70f, 0.75f, 1f)), ("Floor fog", FontAwesomeIcon.Smog, new(0.66f, 0.70f, 0.78f)),
+            ("Steam", FontAwesomeIcon.HotTub, new(0.55f, 0.80f, 0.86f)),
             ("Smoke", FontAwesomeIcon.Smoking, new(0.60f, 0.60f, 0.66f))]),
+        ("Mud", [
+            ("Mud splash", FontAwesomeIcon.Motorcycle, new(0.72f, 0.48f, 0.28f)), ("Muddy", FontAwesomeIcon.ShoePrints, new(0.62f, 0.42f, 0.26f)),
+            ("Mud on the lens", FontAwesomeIcon.Camera, new(0.78f, 0.58f, 0.36f))]),
         ("Fire and light", [
             ("Fire sparks", FontAwesomeIcon.Fire, new(1f, 0.50f, 0.15f)), ("Embers", FontAwesomeIcon.Burn, new(0.98f, 0.36f, 0.18f)),
             ("Electricity", FontAwesomeIcon.Bolt, new(0.98f, 0.80f, 0.20f)), ("Fireflies", FontAwesomeIcon.Lightbulb, new(0.66f, 0.85f, 0.25f)),
@@ -136,7 +142,8 @@ public class ParticlesWidget(ParticlesCapability capability) : Widget<ParticlesC
             ("Dust in the light", FontAwesomeIcon.Sun, new(0.96f, 0.78f, 0.40f)), ("Bokeh lights", FontAwesomeIcon.DotCircle, new(1f, 0.70f, 0.50f))]),
         ("Magic", [
             ("Sparkles", FontAwesomeIcon.HandSparkles, new(0.98f, 0.76f, 0.30f)), ("Fairy dust", FontAwesomeIcon.Magic, new(0.95f, 0.58f, 0.92f)),
-            ("Magic swirl", FontAwesomeIcon.HatWizard, new(0.60f, 0.48f, 0.98f))]),
+            ("Magic swirl", FontAwesomeIcon.HatWizard, new(0.60f, 0.48f, 0.98f)), ("Magic circle", FontAwesomeIcon.CircleNotch, new(0.66f, 0.55f, 1f)),
+            ("Floating runes", FontAwesomeIcon.Scroll, new(0.38f, 0.80f, 0.98f)), ("Will-o'-wisps", FontAwesomeIcon.Ghost, new(0.36f, 0.88f, 0.80f))]),
         ("Party and money", [
             ("Hearts", FontAwesomeIcon.Heart, new(1f, 0.42f, 0.62f)), ("Stars", FontAwesomeIcon.Star, new(1f, 0.78f, 0.25f)),
             ("Confetti", FontAwesomeIcon.BirthdayCake, new(0.98f, 0.55f, 0.72f)), ("Fireworks", FontAwesomeIcon.Rocket, new(0.95f, 0.40f, 0.55f)),
@@ -243,7 +250,7 @@ public class ParticlesWidget(ParticlesCapability capability) : Widget<ParticlesC
             ImGui.EndCombo();
         }
         else
-            Tip("32 looks to pick from, and your own.\nPick the same one again to put its sliders back.");
+            Tip($"{ParticleLooks.All.Count} looks to pick from, and your own.\nPick the same one again to put its sliders back.");
         var (nowIcon, nowColor) = IconOf(known ? s.Look : "");
         DrawIconAndName(corner, nowIcon, nowColor, known ? s.Look : "Your own look");
 
@@ -308,7 +315,7 @@ public class ParticlesWidget(ParticlesCapability capability) : Widget<ParticlesC
             s_changed |= ImGui.IsItemDeactivatedAfterEdit();
             Tip("Each one gets a random mix of the two colors.");
 
-            Slider("amount", s.Amount, 5f, 12000f, "About %.0f on screen", "How many you see at once. Stays about the same at any zoom.", x => s.Amount = x, log: true);
+            Slider("amount", s.Amount, 5f, 12000f, s.Amount <= 0f ? "None in the air" : "About %.0f on screen", "How many you see at once. Stays about the same at any zoom.", x => s.Amount = x, log: true);
             Slider("size", s.Size, 0.2f, 120f, "Size %.2f", "Bigger or smaller, all of them.", x => s.Size = x, log: true);
             Slider("variety", s.Variety, 0f, 1f, "Size variety %.2f", "0 = all the same size, 1 = mostly small with a few big ones.", x => s.Variety = x);
             Slider("opacity", s.Opacity, 0f, 1f, "Opacity %.2f", "How solid they are.", x => s.Opacity = x);
@@ -405,6 +412,7 @@ public class ParticlesWidget(ParticlesCapability capability) : Widget<ParticlesC
             if(s.KeepFacesClear)
                 Slider("facesize", s.FaceSize, 0.3f, 3f, "Clear area %.2f", "How much room around each face.", x => s.FaceSize = x);
         }
+        DrawExtras(s);
         var config = ConfigurationService.Instance;
         bool layers = config.Configuration.Interface.ParticleLayers;
         if(ImBrio.Checkbox("Screenshots: save as separate layers###pt_layers", ref layers))
@@ -414,6 +422,84 @@ public class ParticlesWidget(ParticlesCapability capability) : Widget<ParticlesC
         }
         Tip(LayersTip);
         ImGui.TextDisabled("Saved with your scenes.");
+    }
+
+    // Three things that go with any look: snow with frost, petals with a magic circle...
+    private static void DrawExtras(ParticleSettings s)
+    {
+        if(ImGui.CollapsingHeader(s.OnYou switch { 1 => "On your character: mud###pt_h_onyou", 2 => "On your character: frost###pt_h_onyou", 3 => "On your character: water###pt_h_onyou", _ => "On your character###pt_h_onyou" }, s.OnYou != 0 ? ImGuiTreeNodeFlags.DefaultOpen : ImGuiTreeNodeFlags.None))
+        {
+            ReadOnlySpan<string> kinds = ["Nothing", "Mud", "Frost", "Water"];
+            for(int i = 0; i < kinds.Length; i++)
+            {
+                if(i > 0)
+                    ImGui.SameLine();
+                if(ImGui.RadioButton($"{kinds[i]}###pt_onyou_{i}", s.OnYou == i) && s.OnYou != i)
+                {
+                    s.OnYou = i;
+                    if(i is 1 or 2)
+                    {
+                        s.OnYouColor = i == 1 ? ParticleLooks.MudColor : ParticleLooks.FrostColor;
+                        s.OnYouColor2 = i == 1 ? ParticleLooks.MudColor2 : ParticleLooks.FrostColor2;
+                    }
+                    s_changed = true;
+                }
+                Tip("Sticks to skin, hair and clothes and stays put in every pose. Goes with any look.\nIt's on the first 8 characters in your scene.");
+            }
+            if(s.OnYou != 0)
+            {
+                bool mud = s.OnYou == 1, water = s.OnYou == 3;
+                Slider("oy_much", s.OnYouAmount, 0f, 1f, mud ? "How much mud %.2f" : water ? "How wet %.2f" : "How much frost %.2f", mud ? "A few splats on the left, caked on the right." : water ? "A few wet spots on the left, soaked through on the right." : "A light dusting on the left, frozen solid on the right.", x => s.OnYouAmount = x);
+                Slider("oy_reach", s.OnYouReach, 0.1f, 2f, mud || water ? "How far up %.2f" : "How far in %.2f", mud || water ? "Only the feet and legs on the left, all the way up on the right." : "Fingers and toes on the left, the whole body on the right.", x => s.OnYouReach = x);
+                Slider("oy_size", s.OnYouSize, 0.3f, 3f, mud ? "Splat size %.2f" : water ? "Drop size %.2f" : "Crystal size %.2f", mud ? "Little specks, or big splats." : water ? "The drops on the skin, and the wet patches with them." : "Fine frost, or big ice needles.", x => s.OnYouSize = x);
+                if(mud)
+                    Slider("oy_wet", s.OnYouWet, 0f, 1f, "Dry  <  %.2f  >  Wet", "Dusty and dried on the left, dark and shiny on the right.", x => s.OnYouWet = x);
+                if(mud || water)
+                    Slider("oy_soak", s.OnYouSoak, 0f, 1f, s.OnYouSoak <= 0f ? "Wet cloth: off" : "Wet cloth %.2f", mud ? "Soaks the clothes around the mud: darker, shiny and clinging.\nHigher spreads further. 0 = only the mud." : "Makes the clothes darker, shiny and clinging where the water hit.\n0 = only drops, like steam on your skin.", x => s.OnYouSoak = x);
+                if(!water)
+                {
+                    var color = s.OnYouColor;
+                    if(ImGui.ColorEdit3($"{(mud ? "Mud" : "Frost")} color###pt_oy_c1", ref color, ImGuiColorEditFlags.NoInputs))
+                        s.OnYouColor = color;
+                    s_changed |= ImGui.IsItemDeactivatedAfterEdit();
+                    ImGui.SameLine();
+                    color = s.OnYouColor2;
+                    if(ImGui.ColorEdit3("Second color###pt_oy_c2", ref color, ImGuiColorEditFlags.NoInputs))
+                        s.OnYouColor2 = color;
+                    s_changed |= ImGui.IsItemDeactivatedAfterEdit();
+                    Tip(mud ? "Where it's thickest." : "In the thin parts.");
+                }
+                bool face = s.OnYouFace;
+                if(ImBrio.Checkbox("On the face and hair too###pt_oy_face", ref face))
+                {
+                    s.OnYouFace = face;
+                    s_changed = true;
+                }
+            }
+        }
+
+        if(ImGui.CollapsingHeader("Magic circle###pt_h_circle", s.Circle ? ImGuiTreeNodeFlags.DefaultOpen : ImGuiTreeNodeFlags.None))
+        {
+            bool circle = s.Circle;
+            if(ImBrio.Checkbox("Show it under you###pt_circle", ref circle))
+            {
+                s.Circle = circle;
+                s_changed = true;
+            }
+            Tip("A slowly turning circle on the floor under the character closest to the camera.\nIt lights them up a little from below. Goes with any look.");
+            if(s.Circle)
+            {
+                Slider("ci_size", s.CircleSize, 0.2f, 8f, "%.2f m to the edge", "How big the circle is.", x => s.CircleSize = x, log: true);
+                Slider("ci_glow", s.CircleGlow, 0f, 3f, "Brightness %.2f", "How strongly it glows. With ReShade bloom on, it glows more.", x => s.CircleGlow = x);
+                var color = s.CircleColor;
+                if(ImGui.ColorEdit3("Circle color###pt_ci_c", ref color, ImGuiColorEditFlags.NoInputs))
+                    s.CircleColor = color;
+                s_changed |= ImGui.IsItemDeactivatedAfterEdit();
+            }
+        }
+
+        if(ImGui.CollapsingHeader("Ice on the lens###pt_h_ice", s.LensIce > 0f ? ImGuiTreeNodeFlags.DefaultOpen : ImGuiTreeNodeFlags.None))
+            Slider("ice", s.LensIce, 0f, 1f, s.LensIce <= 0f ? "Off" : "How far in %.2f", "Ice crystals growing in from the edges of the picture.\nShuffle at the top gives them another shape. Goes with any look.", x => s.LensIce = x);
     }
 
     // Some looks only move because of where they come from (fireworks, butterflies...). Anywhere else they'd

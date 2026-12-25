@@ -23,7 +23,8 @@ public unsafe class StaticVfxObject : WorldObject
     public bool Moved = false;
 
     public bool NeedsRefresh => IsValid && DateTime.Now >= Expires;
-    public int VfxRefreshIntervalSeconds { get; set; } = 15;
+    // At 0 it would start over every single frame.
+    public int VfxRefreshIntervalSeconds { get; set => field = Math.Clamp(value, 1, 3600); } = 15;
 
     public override WorldObjectType ObjectType => WorldObjectType.StaticVfx;
     public override string FriendlyName { get; protected set; } = "VFX";

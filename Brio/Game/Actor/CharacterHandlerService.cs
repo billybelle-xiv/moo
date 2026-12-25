@@ -48,10 +48,18 @@ public class CharacterHandlerService : IDisposable
         {
             foreach(var entry in CharacterHandler)
             {
-                var character = _dalamudService.GetGposeCharacterFromObjectTableByName(entry.Name, onlyGposeCharacters: true);
-                if(character is null)
+                try
                 {
-                    RevertMCDF(entry).GetAwaiter().GetResult();
+                    var character = _dalamudService.GetGposeCharacterFromObjectTableByName(entry.Name, onlyGposeCharacters: true);
+                    if(character is null)
+                    {
+                        RevertMCDF(entry).GetAwaiter().GetResult();
+                    }
+                }
+                catch(System.Exception ex)
+                {
+                    // One that won't go back mustn't keep the others in their MCDF.
+                    Brio.Log.Warning(ex, "[MCDF] Couldn't put someone back after GPose.");
                 }
             }
             CharacterHandler.Clear();

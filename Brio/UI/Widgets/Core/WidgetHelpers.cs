@@ -5,7 +5,6 @@ using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
-using Brio.UI.Theming;
 using System;
 using System.Collections.Generic;
 using System.Numerics;
@@ -44,22 +43,45 @@ public class WidgetHelpers
             if(widget.HeaderSubtitle is { } subtitle)
             {
                 if(DrawDottedHeader(widget.HeaderName, subtitle, treeFlags))
-                    widget.DrawBody();
+                    DrawBodySafely(widget);
             }
             else if(widget.Flags.HasFlag(WidgetFlags.HasAdvanced))
             {
                 if(DrawHeaderWithAdvancedButton(widget, treeFlags))
                 {
-                    widget.DrawBody();
+                    DrawBodySafely(widget);
                 }
             }
             else
             {
                 if(DrawHeaderWithAdvancedButton(widget, treeFlags, false))
                 {
-                    widget.DrawBody();
+                    DrawBodySafely(widget);
                 }
             }
+        }
+    }
+
+    private static readonly HashSet<string> s_loggedProblems = [];
+
+    /// <summary>
+    /// BillyBrio: a section that runs into a problem says so and leaves the others alone. (It used to stop
+    /// halfway without a word, and take every section under it along.)
+    /// </summary>
+    private static void DrawBodySafely(IWidget widget)
+    {
+        try
+        {
+            widget.DrawBody();
+        }
+        catch(Exception ex)
+        {
+            // Once per kind of problem, not every frame.
+            if(s_loggedProblems.Add($"{widget.GetType().Name} {ex.GetType().Name} {ex.Message}"))
+                Brio.Log.Error(ex, $"[UI] The {widget.HeaderName} section ran into a problem.");
+            ImGui.NewLine();
+            using(ImRaii.PushColor(ImGuiCol.Text, new Vector4(1f, 0.55f, 0.55f, 1f)))
+                ImGui.TextWrapped("The rest of this section ran into a problem. Report a problem (the i at the top) sends the details along.");
         }
     }
 
@@ -149,20 +171,7 @@ public class WidgetHelpers
         bool hovered = ImGui.IsWindowHovered() && ImGui.IsMouseHoveringRect(min, max - new Vector2(0.001f, 0f));
         drawList.AddRectFilled(min, max, ImGui.GetColorU32(!hovered ? ImGuiCol.Header : ImGui.IsMouseDown(ImGuiMouseButton.Left) ? ImGuiCol.HeaderActive : ImGuiCol.HeaderHovered), style.FrameRounding);
 
-        // Every other row is shifted by half a step. Barely there, so the text stays easy to read.
-        uint dot = ImGui.GetColorU32((ThemeManager.CurrentTheme.Accent.AccentColorLight & 0x00FFFFFFu) | (26u << 24));
-        float step = 13f * scale, radius = 2.4f * scale, corner = style.FrameRounding;
-        drawList.PushClipRect(min, max, true);
-        int row = 0;
-        for(float y = min.Y + (step * 0.3f); y < max.Y + radius; y += step * 0.62f, row++)
-            for(float x = min.X + (step * (row % 2 == 0 ? 0.45f : 0.95f)); x < max.X + radius; x += step)
-            {
-                // Not over the rounded corners.
-                bool nearSide = x - radius < min.X + corner || x + radius > max.X - corner, nearEdge = y - radius < min.Y + corner || y + radius > max.Y - corner;
-                if(!(nearSide && nearEdge))
-                    drawList.AddCircleFilled(new Vector2(x, y), radius, dot, 12);
-            }
-        drawList.PopClipRect();
+        ImBrio.PolkaDots(drawList, min, max, style.FrameRounding);
 
         bool open;
         using(ImRaii.PushColor(ImGuiCol.Header, UIConstants.Transparent).Push(ImGuiCol.HeaderHovered, UIConstants.Transparent).Push(ImGuiCol.HeaderActive, UIConstants.Transparent))
@@ -172,7 +181,7 @@ public class WidgetHelpers
         var text = new Vector2(min.X + line + (style.FramePadding.X * 3f), min.Y + MathF.Round(5f * scale));
         drawList.PushClipRect(min, max - new Vector2(style.FramePadding.X, 0f), true);
         drawList.AddText(text, ImGui.GetColorU32(ImGuiCol.Text), title);
-        drawList.AddText(text + new Vector2(0f, line + scale), ImGui.GetColorU32(ImGuiCol.TextDisabled), subtitle);
+        drawList.AddText(text + new Vector2(0f, line + scale), ImGui.GetColorU32(ImGuiCol.Text, 0.82f), subtitle);
         drawList.PopClipRect();
         return open;
     }

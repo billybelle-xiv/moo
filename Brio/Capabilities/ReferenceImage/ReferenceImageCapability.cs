@@ -14,6 +14,7 @@ public class ReferenceImageCapability : Capability
 {
     private readonly ReferenceImageService _service;
     private IDalamudTextureWrap? _texture;
+    private volatile bool _gone;
 
     public IDalamudTextureWrap? Texture => _texture;
     public ReferenceImageEntity ReferenceImageEntity { get; }
@@ -35,7 +36,10 @@ public class ReferenceImageCapability : Capability
         try
         {
             var bytes = await File.ReadAllBytesAsync(ReferenceImageEntity.Path);
-            _texture = await textureProvider.CreateFromImageAsync(bytes);
+            var texture = await textureProvider.CreateFromImageAsync(bytes);
+            _texture = texture;
+            if(_gone)
+                texture.Dispose(); // taken away while it was still loading
         }
         catch(Exception ex)
         {
@@ -48,6 +52,7 @@ public class ReferenceImageCapability : Capability
 
     public override void Dispose()
     {
+        _gone = true;
         _texture?.Dispose();
         base.Dispose();
     }

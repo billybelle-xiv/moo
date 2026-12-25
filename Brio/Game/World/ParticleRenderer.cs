@@ -61,6 +61,14 @@ cbuffer Particles : register(b0)
     float4 RefUp;    // up, projection y
     float4 RefFwd;
     float4 Path[32]; // along the camera's move: where it is, which way it looks
+    float4 Coat;     // what's on your characters (0 nothing, 1 mud, 2 frost, 3 water), how much, how far it reaches, pattern size
+    float4 Coat1;    // rgb, how wet it is
+    float4 Coat2;    // rgb, 1 = on the face too
+    float4 Ring;     // magic circle: its middle seen from the camera, radius (0 = none)
+    float4 RingLook; // rgb, strength
+    float4 Wanted;   // draw the coat, the circle in front, the circle behind, ice on the lens
+    float4 Bodies;   // how many characters, how soaked the cloth around mud is, unused, 1 = the light of the picture is known
+    float4 Bones[576]; // 8 characters x 24 bones, 3 each: from (w = how far out on the body, 100 = hands and feet, plus how high up on it, 0 to 0.9), to (w = the same), how it's turned.
 };
 
 Texture2D Tex0 : register(t0);              // vertex: scene light. pixel: depth (or the picture, for the light map)
@@ -141,6 +149,9 @@ float ChangeOver(uint id)
     float g = smoothstep(turn, turn + 0.28, Purse.y);
     return Purse.z < 1.5 ? 1.0 - g : g;
 }
+
+// How far the seeds of a dandelion puff reach, in metres.
+float PuffSize() { return 3.0 * Look.x * Screen.z * Still.x * 2.0 / (abs(CamUp.w) * Screen.y); }
 
 bool Find(uint id, out Spot o)
 {
@@ -229,7 +240,7 @@ bool Find(uint id, out Spot o)
     }
     else if (way == 1) // bursting out of a spot, then flying on their own
     {
-        float life = shape == 19 ? 0.9 : shape == 21 ? 5.0 : 1.7;
+        float life = shape == 19 ? 0.9 : shape == 21 ? 5.0 : shape == 38 ? 7.0 : 1.7;
         float wave = floor(a.z * 3.0);
         float when = lerp(a.z, (wave + 0.16 * c.x * c.x) / 3.0, saturate(Burst.z));
         float turn = t / life + when;
@@ -241,13 +252,17 @@ bool Find(uint id, out Spot o)
         float turnTo = k.x * 6.2831853;
         float open = sqrt(k.y) * Burst.y;
         float3 dir = normalize(float3(0, 1, 0) + (level * cos(turnTo) + ahead * sin(turnTo) * 0.7) * open);
+        if (shape == 38) // seeds leave the way the wind goes
+            dir = normalize(dir * 0.55 + float3(Still.z, 0, Still.w) * (Body.w < 0.0 ? -1.0 : 1.0));
         float sec = age * life * (shape == 19 ? 0.55 + 0.9 * q.z : 1.0);
         float slow = shape == 19 ? 1.3 : 0.35; // air
         float push = Burst.x * Burst.w * (0.35 + 0.95 * q.x) * punch;
         float gone = (1.0 - exp(-slow * sec)) / slow;
         float3 pull = float3(0, -Flow.w, 0);
         float3 start = (level * (q.y - 0.5) + ahead * (q.z - 0.5) * 0.6) * Burst.w * 0.35 * Burst.y;
-        float3 wander = Mode.x * 3.0 * float3(sin(sec * 7.0 + ph.x), sin(sec * 9.0 + ph.y), cos(sec * 8.0 + ph.z)) * age;
+        if (shape == 38) // off the edge of the puff
+            start = normalize(dir + (q - 0.5) * 1.6) * PuffSize();
+        float3 wander = shape == 38 ? Mode.x * 2.0 * float3(sin(sec * 0.9 + ph.x), sin(sec * 1.2 + ph.y), cos(sec * 1.1 + ph.z)) * age : Mode.x * 3.0 * float3(sin(sec * 7.0 + ph.x), sin(sec * 9.0 + ph.y), cos(sec * 8.0 + ph.z)) * age;
         rel = Source.xyz + start + dir * push * gone + pull * 0.5 * sec * sec + Wind3() * sec + wander;
         o.vel = dir * push * exp(-slow * sec) + pull * sec + Wind3()
               + Mode.x * 3.0 * age * float3(7.0 * cos(sec * 7.0 + ph.x), 9.0 * cos(sec * 9.0 + ph.y), -8.0 * sin(sec * 8.0 + ph.z));
@@ -272,8 +287,16 @@ bool Find(uint id, out Spot o)
         float2 flat2 = float2(b.x, b.z) * box + Drift.xz * (0.6 + 0.8 * a.z) - (Cam.xz + Body.xz);
         flat2 = (frac(flat2 / box + 0.5) - 0.5) * box;
         rel = float3(Body.x + flat2.x, Extra.x + Burst.w * 0.16 * max(Burst.x, 0.0) * a.y * a.y, Body.z + flat2.y);
+        if (shape == 21 && Flow.w < 0.0) // steam: every puff leaves the floor, climbs, and thins out
+        {
+            o.age = frac(a.z - t * Flow.w * (0.75 + 0.5 * c.x) * 0.22 / max(Burst.w, 0.01));
+            rel.y = Extra.x + Burst.w * 1.05 * max(Burst.x, 0.05) * o.age * (0.6 + 0.4 * c.y);
+            rel.xz += float2(sin(o.age * 4.0 + ph.x), cos(o.age * 3.4 + ph.z)) * Burst.w * 0.07 * o.age;
+        }
         rel += Mode.x * float3(sin(t * 0.5 + ph.x), 0.2 * sin(t * 0.4 + ph.y), cos(t * 0.5 + ph.z));
         alpha = 1.0 - smoothstep(0.55, 1.0, length(flat2) / (box * 0.5));
+        if (shape == 21 && Flow.w < 0.0)
+            alpha *= smoothstep(0.0, 0.16, o.age) * pow(1.0 - o.age, 1.1);
     }
     else if (way == 5) // on the camera's lens
     {
@@ -321,6 +344,18 @@ bool Find(uint id, out Spot o)
         rel = Flutter(t * (0.6 + 0.4 * Fx.w), a, b);
         o.vel = (Flutter(t * (0.6 + 0.4 * Fx.w) + 0.05, a, b) - rel) * 20.0;
     }
+    else if (shape == 41) // wisps: a light flying around you, and its tail where it just was
+    {
+        uint wisp = id / 32u + 50000u;
+        float back = float(id % 32u) / 31.0;
+        a = Rand(wisp, 1u); b = Rand(wisp, 2u); c = Rand(wisp, 3u); e = Rand(wisp, 4u);
+        rel = Flutter((t - back * 0.85) * 2.2, a, b) + float3(0, back * back * 0.05 * Burst.w * sin(t * 3.0 + a.y * 9.0 + back * 5.0), 0);
+        rel += (o.b - 0.5) * Burst.w * 0.012 * back;
+        o.vel = Flutter((t - back * 0.85 + 0.0274) * 2.2, a, b) - Flutter((t - back * 0.85) * 2.2, a, b);
+        o.c = c; o.e = e;
+        o.age = back;
+        alpha = pow(1.0 - back, 1.6) * (id % 32u == 0u ? 1.0 : 0.55);
+    }
     else // around your character
     {
         float rate = shape == 20 ? 5.0 : 0.35;
@@ -355,8 +390,12 @@ bool Find(uint id, out Spot o)
         float most = max((fixed3 ? 0.36 : 0.13) * min(Screen.x, Screen.y), (fixed3 ? 0.0 : 5.0) * Look.x * vary * Screen.z);
         alpha *= 1.0 - smoothstep(most, most * 1.8, r);
     }
+    if (shape == 41 && way == 2) // the tail gets thinner
+        r *= lerp(1.0, 0.25, o.age) * (id % 32u == 0u ? 1.0 : 0.66);
+    if (shape == 39 && way != 5) // mud: mostly little drops, now and then a real clod
+        r *= 0.45 + 1.5 * pow(e.z, 5.0);
     if (shape == 21) // smoke spreads out as it goes
-        r *= way == 1 ? 0.22 + 2.4 * pow(o.age, 0.8) : 1.0;
+        r *= way == 1 ? 0.22 + 2.4 * pow(o.age, 0.8) : way == 4 && Flow.w < 0.0 ? 0.55 + 0.9 * o.age : 1.0;
     if (shape == 22 && id % 3u == 0u) // specks floating in the water
     {
         r *= 0.22;
@@ -463,7 +502,7 @@ PIn VSParticle(uint vid : SV_VertexID, uint nr : SV_InstanceID)
     float2 up = Upright.xy;
     float squash = 1.0, facing = 1.0;
     float stretch = 1.0;
-    if (Source.w > 0.5 && Source.w < 1.5 && (shape == 18 || shape == 19 || shape == 5 || shape == 6) || shape == 24)
+    if (Source.w > 0.5 && Source.w < 1.5 && (shape == 18 || shape == 19 || shape == 5 || shape == 6 || shape == 39) || shape == 24)
     {
         // As long as the way it flies while the shutter is open.
         float2 way = ToScreen(s.rel + s.vel * 0.004).xy - s.px;
@@ -481,7 +520,14 @@ PIn VSParticle(uint vid : SV_VertexID, uint nr : SV_InstanceID)
     {
         up = Turn(up, c.y * 6.2831853 + (c.z - 0.5) * t * 0.35 * (0.3 + Fx.w));
     }
-    else if (shape == 23)
+    else if (shape == 41 && Source.w > 1.5 && Source.w < 2.5)
+    {
+        float2 way = ToScreen(s.rel + s.vel).xy - s.px;
+        float len = length(way);
+        up = len > 0.0001 ? float2(way.x, -way.y) / len : up;
+        stretch = s.age > 0.0 ? 1.0 + min(len * 1.1 / R, 30.0) : 1.0;
+    }
+    else if (shape == 23 || (shape == 39 && Source.w > 4.5 && Source.w < 5.5))
     {
         stretch = 1.0 + 0.35 * e.z;
     }
@@ -492,7 +538,9 @@ PIn VSParticle(uint vid : SV_VertexID, uint nr : SV_InstanceID)
     }
     else
     {
-        up = Turn(up, (c.y - 0.5) * 2.0 * Color1.w + (c.z - 0.5) * 2.0 * Fx.w * t * 1.4);
+        up = shape == 40 ? Turn(up, 0.22 * sin(t * (0.4 + 0.5 * c.y) * max(Fx.w, 0.0) + ph.x)) : Turn(up, (c.y - 0.5) * 2.0 * Color1.w + (c.z - 0.5) * 2.0 * Fx.w * t * 1.4);
+        if (shape == 40)
+            squash = 0.72 + 0.28 * abs(cos(ph.z + t * Fx.w * 0.8)); // turning a little, always readable
         if (shape == 3 || shape == 4 || shape == 11)
         {
             facing = cos(ph.z + t * Fx.w * (0.9 + 1.4 * e.z));
@@ -529,8 +577,12 @@ PIn VSParticle(uint vid : SV_VertexID, uint nr : SV_InstanceID)
         o.rnd = float4(c.x, up, s.age);
     else if (shape == 22)
         o.rnd.w = id % 3u == 0u ? 1.0 : 0.0;
-    else if (shape == 23)
+    else if (shape == 23 || shape == 39)
         o.rnd = float4(c.xy, up);
+    else if (shape == 40)
+        o.rnd.w = floor(e.y * 997.0);
+    else if (shape == 41)
+        o.rnd.w = Source.w > 1.5 && Source.w < 2.5 ? s.age : 0.0;
     else if (shape == 24)
     {
         // each firework has its own color, some with a second one in the middle
@@ -546,6 +598,28 @@ float Segment(float2 p, float2 a, float2 b)
 {
     float2 pa = p - a, ba = b - a;
     return length(pa - ba * saturate(dot(pa, ba) / dot(ba, ba)));
+}
+
+// An invented letter: a post with a few strokes on it.
+float Glyph(float2 p, float seed)
+{
+    float d = Segment(p, float2(0, -0.82), float2(0, 0.82));
+    [loop] for (int k = 0; k < 4; k++)
+    {
+        float3 h = frac(sin(float3(1.0, 2.3, 3.7) * (seed * 1.37 + k * 17.13 + 4.0)) * 43758.5453);
+        if (k > 1 && h.x < 0.35)
+            continue;
+        float side = h.y > 0.5 ? 1.0 : -1.0;
+        float from = floor(h.z * 4.999) * 0.41 - 0.82 + (side < 0.0 ? 0.21 : 0.0); // never the same on both sides: these aren't real letters
+        float to = clamp(from + (frac(h.x * 7.3) > 0.5 ? 0.41 : -0.41) * (frac(h.y * 9.1) > 0.7 ? 2.0 : 1.0), -0.82, 0.82);
+        d = min(d, Segment(p, float2(0, from), float2(side * 0.46, to)));
+        if (k == 0)
+            d = min(d, Segment(p, float2(side * 0.46, to), float2(side * 0.46, clamp(to + 0.41, -0.82, 0.82))));
+    }
+    float3 g = frac(sin(float3(5.1, 6.7, 8.9) * (seed + 2.0)) * 24634.63);
+    if (g.x > 0.55)
+        d = min(d, length(p - float2(g.y > 0.5 ? 0.34 : -0.34, g.z > 0.5 ? 0.62 : -0.62)) - 0.03);
+    return d;
 }
 
 float Heart(float2 p)
@@ -634,6 +708,16 @@ float ArcNear(float2 p, float seed)
     }
     return best;
 }
+
+float Bumpy(float2 p)
+{
+    float2 n = floor(p), f = p - n;
+    f = f * f * (3.0 - 2.0 * f);
+    float4 h = frac(sin(float4(dot(n, float2(127.1, 311.7)), dot(n + float2(1, 0), float2(127.1, 311.7)), dot(n + float2(0, 1), float2(127.1, 311.7)), dot(n + 1.0, float2(127.1, 311.7)))) * 43758.5453);
+    return lerp(lerp(h.x, h.y, f.x), lerp(h.z, h.w, f.x), f.y);
+}
+
+float melt0(float blurred) { return smoothstep(0.4, 0.88, blurred); }
 
 float4 PSParticle(PIn i) : SV_Target
 {
@@ -847,6 +931,44 @@ float4 PSParticle(PIn i) : SV_Target
         m = saturate(across * along * 1.5);
         col = lerp(col, 1.0, smoothstep(0.55, 1.0, m) * (0.9 - 0.6 * i.rnd.w));
     }
+    else if (shape == 39) // mud: a wet, lumpy blob. On the lens it's a splat with little arms.
+    {
+        bool lens = Source.w > 4.5 && Source.w < 5.5;
+        float t = atan2(p.y, p.x);
+        float2 q1 = p * 2.3 + i.rnd.xy * 40.0;
+        float lump = Bumpy(q1) * 0.65 + Bumpy(q1 * 2.7 + 9.0) * 0.35;
+        float rr = 0.80 + 0.16 * sin(2.0 * t + i.rnd.x * 6.28) + 0.10 * sin(3.0 * t + i.rnd.y * 6.28) + 0.20 * (lump - 0.5);
+        if (lens)
+        {
+float arms = pow(saturate(0.5 + 0.5 * sin(t * floor(4.0 + 4.0 * i.rnd.x) + i.rnd.y * 6.28 + 1.6 * sin(t * 2.0 + i.rnd.x * 9.0))), 2.2);
+            rr = 0.60 + 0.09 * sin(2.0 * t + i.rnd.x * 6.28) + 0.07 * sin(3.0 * t + i.rnd.y * 6.28) + 0.26 * arms * (0.5 + 0.5 * sin(t + i.rnd.y * 9.0)) + 0.10 * (lump - 0.5);
+            edge = max(edge, 0.06);
+        }
+        float g = d / max(rr, 0.15);
+        m = smoothstep(1.0 + edge, 1.0 - edge, g);
+        // Domed, with the light from above and a wet shine.
+        float2 slope = float2(Bumpy(q1 + float2(0.12, 0)) - Bumpy(q1 - float2(0.12, 0)), Bumpy(q1 + float2(0, 0.12)) - Bumpy(q1 - float2(0, 0.12)));
+        float2 n2 = p / max(d, 0.001) * pow(saturate(g), 2.5) * 0.85 - slope * 1.3;
+        float2 up1 = i.rnd.zw;
+        float2 way = float2(up1.y, -up1.x) * n2.x + up1 * n2.y;
+        float3 n = normalize(float3(way, 0.75));
+        float light1 = saturate(dot(n, normalize(float3(-0.35, 0.65, 0.65))));
+        float wet = pow(saturate(dot(n, normalize(float3(-0.28, 0.45, 0.85)))), 26.0) * (1.0 - melt0(i.info.y));
+        float3 around = LightTex.SampleLevel(Clamped, i.pos.xy / Screen.xy + float2(n.x, -n.y) * 0.25, 0).rgb;
+        col = col * (0.34 + 0.66 * light1) * (0.80 + 0.36 * lump) + wet * (lens ? 0.10 : 0.34) * (0.3 + around);
+        m *= lens ? 0.97 : 1.0;
+    }
+    else if (shape == 40) // a glowing rune
+    {
+        float gap = Glyph(p * 1.02, i.rnd.w) * 0.98;
+        m = smoothstep(0.075 + edge * 0.4, 0.075 - edge * 0.4, gap) + 0.40 * exp(-max(gap, 0.0) * 7.0) * smoothstep(1.35, 0.7, d);
+        col = lerp(col, 1.0, smoothstep(0.045, 0.0, gap) * 0.70);
+    }
+    else if (shape == 41) // a wisp: a bright heart in a soft light
+    {
+        m = i.rnd.w < 0.001 ? saturate(exp(-d * d * 14.0) + 0.42 * exp(-d * d * 3.0)) : 0.55 * exp(-d * d * 2.6);
+        col = lerp(col, 1.0, exp(-d * d * 26.0) * (i.rnd.w < 0.001 ? 0.9 : 0.25 * (1.0 - i.rnd.w)));
+    }
     else // light circle, a bit brighter at its rim
     {
         m = smoothstep(edge, -edge, d - 1.0) * (0.68 + 0.32 * pow(saturate(d), 4.0));
@@ -959,6 +1081,8 @@ float3 Bend(float2 p, int kind, float3 a, float3 e)
 int SheetKind()
 {
     int shape = (int)(Mode.w + 0.5);
+    if (shape == 38)
+        return 9; // dandelion seeds
     if (shape >= 33)
         return 8; // lanterns
     if (shape == 32)
@@ -983,10 +1107,160 @@ float3 Spin3(float3 v, float3 n, float w)
     return v * c + cross(n, v) * s + n * dot(n, v) * (1.0 - c);
 }
 
+// A dandelion seed, hair by hair: 64 thin strips that always face the camera. The first 150 of a burst
+// are the puff they leave from, standing on its stem.
+void Seedling(uint vid, uint id, inout SIn o)
+{
+    static const float2 corners[6] = { float2(0, 0), float2(1, 0), float2(0, 1), float2(0, 1), float2(1, 0), float2(1, 1) };
+    uint strip = vid / 6u;
+    float2 k = corners[vid % 6u];
+    float t = Cam.w;
+    bool puff = Source.w > 0.5 && Source.w < 1.5 && id < 150u;
+    Spot s = (Spot)0;
+    float3 up = float3(0, 1, 0); // from the seed to its hairs
+    float3 at = 0;  // where the seed's tip is (puff), in seed sizes
+    float3 wind = float3(Still.z, 0, Still.w) * (Body.w < 0.0 ? -1.0 : 1.0);
+    if (puff)
+    {
+        s.c = Rand(id, 3u);
+        s.e = Rand(id, 4u);
+        s.rel = Source.xyz;
+        float3 mid = ToScreen(s.rel);
+        if (mid.z < Place.y * 0.05 || (mid.z < Place.y ? Extra.y < 0.5 : Extra.z < 0.5))
+            return;
+        s.px = mid.xy;
+        s.z = mid.z;
+        s.r = 3.0 * Look.x * Screen.z * pow(Still.x / mid.z, 0.85);
+        s.alpha = Look.w * CamFwd.w;
+        float ct = 1.0 - (id - 0.5) / 149.0 * 1.93, st = sqrt(saturate(1.0 - ct * ct)), az = id * 2.39996;
+        up = normalize(float3(st * cos(az), ct, st * sin(az)) + (s.c - 0.5) * 0.16);
+        if (id > 0u && dot(up, wind) + 0.35 * up.y > 0.55 + 0.75 * s.e.x) // these have left already
+            return;
+        at = up * 0.16;
+    }
+    else
+    {
+        if (!Find(id, s))
+            return;
+        // The seed is the heavy end: it hangs, tips over in the wind, and swings.
+        float swing = Fx.w * (0.6 + 0.8 * s.e.z);
+        float3 lean = float3(sin(s.c.x * 6.28 + t * swing * 0.9), 0, cos(s.c.y * 6.28 + t * swing * 0.7)) * (0.25 + 0.85 * s.e.y);
+        up = normalize(float3(0, 1, 0) + lean + wind * min(abs(Body.w) / max(Burst.w, 0.01) * 5.0, 0.9));
+        at = -up * 0.45;
+    }
+
+    float3 side1 = normalize(cross(up, abs(up.y) < 0.9 ? float3(0, 1, 0) : float3(1, 0, 0)));
+    float3 side2 = cross(up, side1);
+    float3 from = 0, to = 0;
+    float wide = 0, wide2 = 0, part = 0;
+    float gather = puff ? 0.80 : 1.0;
+    if (puff && id == 0u) // the stem and the pale button the seeds sit on
+    {
+        if (strip > 12u)
+            return;
+        part = strip < 12u ? 3 : 4;
+        float a0 = strip / 12.0, a1 = (strip + 1.0) / 12.0;
+        from = strip < 12u ? float3(0.35 * a0 * a0, -0.10 - 5.5 * a0, 0) : float3(0, -0.15, 0);
+        to = strip < 12u ? float3(0.35 * a1 * a1, -0.10 - 5.5 * a1, 0) : float3(0, 0.15, 0);
+        wide = wide2 = strip < 12u ? 0.075 : 0.16;
+    }
+    else if (strip == 0u) // the brown seed
+    {
+        part = 0;
+        from = at;
+        to = at + up * 0.24;
+        wide = wide2 = 0.036;
+    }
+    else if (strip == 1u) // its thin stalk
+    {
+        part = 1;
+        from = at + up * 0.22;
+        to = at + up * gather;
+        wide = 0.0085;
+        wide2 = 0.0065;
+    }
+    else // the hairs: an umbrella with a ragged edge
+    {
+        part = 2;
+        float3 h = frac(sin(float3(12.9, 78.2, 37.7) * (strip + 1.0) + s.c * 40.0) * 43758.5453);
+        float az = (strip - 2.0) * 2.39996 + h.x * 0.5;
+        float open = lerp(0.35, 1.62, sqrt((strip - 1.0) / 62.0)) + (h.y - 0.5) * 0.30;
+        float3 dir = up * cos(open) + (side1 * cos(az) + side2 * sin(az)) * sin(open);
+        from = at + up * gather;
+        to = from + dir * (0.50 + 0.12 * h.z);
+        wide = 0.0060;
+        wide2 = 0.0040;
+    }
+
+    // Both ends on screen, and as wide as it is there (never thinner than a pixel: then it gets fainter instead).
+    float metres = s.r * s.z * 2.0 / (abs(CamUp.w) * Screen.y);
+    float3 p0 = ToScreen(s.rel + from * metres), p1 = ToScreen(s.rel + to * metres);
+    if (min(p0.z, p1.z) < 0.02)
+        return;
+    float2 way = p1.xy - p0.xy;
+    float len = length(way);
+    way = len > 0.001 ? way / len : float2(0, 1);
+    float blur = Fx.x * Screen.z * 9.0 * clamp(Still.x / s.z - 1.6, 0.0, 6.0) + Fx.x * Screen.z * saturate((s.z - Place.y) / 12.0);
+    float real = lerp(wide, wide2, k.x) * s.r;
+    float drawn = max(real, 0.62) + blur * 0.55;
+    float past = blur * 0.8 + (part == 4 ? 0.0 : 0.3);
+    float2 px = lerp(p0.xy, p1.xy, k.x) + way * (k.x * 2.0 - 1.0) * past + float2(-way.y, way.x) * (k.y * 2.0 - 1.0) * drawn * 1.35;
+    o.pos = float4(px.x / Screen.x * 2.0 - 1.0, 1.0 - px.y / Screen.y * 2.0, 0.5, 1);
+    o.q = float2(k.x + (k.x * 2.0 - 1.0) * past / max(len, 1.0), (k.y * 2.0 - 1.0) * 1.35);
+    o.z = lerp(p0.z, p1.z, k.x);
+    o.along = normalize(to - from);
+    o.across = 0;
+    float4 light = SceneTint(s.px);
+    o.tint = float4(light.rgb * Color2.w, saturate(s.alpha * light.a * 1.7));
+    o.color1 = float4(lerp(Color1.rgb, Color2.rgb, s.c.x), part);
+    o.color2 = float4(Color2.rgb, saturate(blur * 0.55 / max(drawn, 0.01)));
+    o.lamp = float4(saturate(pow(max(real, 0.03) / drawn, part == 2 ? 0.62 : 0.8)), 2.0 * past / max(len + past, 1.0), puff ? 1.0 : 0.0, 0);
+    o.rnd = float4(s.c, strip);
+}
+
+float4 PSSeedling(SIn i, float seen)
+{
+    int part = (int)(i.color1.w + 0.5);
+    float across = abs(i.q.y), along = i.q.x;
+    float shape = part == 0 ? sqrt(saturate(sin(saturate(along * 0.94 + 0.04) * 3.14159))) : part == 4 ? sqrt(saturate(1.0 - pow(along * 2.0 - 1.0, 2.0))) : 1.0;
+    float soft = lerp(max(fwidth(i.q.y), 0.02), 0.9, i.color2.w);
+    float m = lerp(smoothstep(shape + soft * 0.5, shape - soft * 0.5, across), exp(-across * across * 2.6) * smoothstep(1.35, 0.9, across), i.color2.w);
+    // Both ends melt away as it goes out of focus.
+    float ends = i.lamp.y;
+    m *= smoothstep(-0.5 * ends - 0.001, 0.5 * ends, i.q.x) * smoothstep(1.0 + 0.5 * ends + 0.001, 1.0 - 0.5 * ends, i.q.x);
+    float2 here = i.pos.xy / Screen.xy;
+    float3 around = LightTex.SampleLevel(Clamped, here, 0).rgb;
+    float shine = max(around.r, max(around.g, around.b));
+    float round1 = sqrt(saturate(1.0 - across * across));
+    float3 col;
+    if (part == 0)
+        col = float3(0.42, 0.24, 0.10) * (0.45 + 0.65 * round1) * (0.92 + 0.10 * sin(along * 70.0) * (1.0 - i.color2.w));
+    else if (part == 1)
+        col = lerp(float3(0.62, 0.50, 0.34), i.color1.rgb, smoothstep(0.0, 0.5, along)) * (0.70 + 0.30 * round1);
+    else if (part == 3)
+        col = lerp(float3(0.46, 0.56, 0.22), float3(0.56, 0.42, 0.30), 0.35 * along) * (0.30 + 0.75 * sqrt(saturate(1.0 - pow(across * 0.9 + (i.q.y > 0 ? 0.0 : 0.1), 2.0))));
+    else if (part == 4)
+        col = float3(0.86, 0.80, 0.64) * (0.50 + 0.50 * round1) * (0.85 + 0.15 * sin(along * 60.0) * sin(i.q.y * 24.0));
+    else // hairs glow when there's light behind them
+    {
+        col = i.color1.rgb * (0.90 + 0.12 * sin(i.rnd.w * 7.0)) + 0.22 * around;
+        m *= smoothstep(1.02, 0.55, along) * 0.35 + 0.65;
+        m *= lerp(0.80, 1.0, saturate(shine * 1.3)) * (i.lamp.z > 0.5 ? 0.42 : 1.0);
+    }
+    float k = m * i.lamp.x * i.tint.a * seen;
+    float3 extra = part == 2 ? Fx.y * i.color1.rgb * k * 0.6 : 0;
+    return float4(col * i.tint.rgb * k + extra, k * (1.0 - Mode.y));
+}
+
 SIn VSSheet(uint vid : SV_VertexID, uint nr : SV_InstanceID)
 {
     SIn o = (SIn)0;
     o.pos = float4(-2, -2, 0, 1);
+    if ((int)(Mode.w + 0.5) == 38)
+    {
+        Seedling(vid, Order[nr], o);
+        return o;
+    }
     Spot s;
     if (!Find(Order[nr], s))
         return o;
@@ -1345,6 +1619,8 @@ float4 PSSheet(SIn i) : SV_Target
     float blur = i.color2.w;
     if (kind == 8)
         return Lantern(i, blur, seen);
+    if (kind == 9)
+        return PSSeedling(i, seen);
 
     float4 skin;
     float4 relief = float4(0.5, 0.5, 0.5, 0.5);
@@ -1538,6 +1814,445 @@ float4 PSLight(FullOut i) : SV_Target
     return float4(sum / total, 1);
 }
 
+// ---------- On your characters: mud and frost. And a magic circle on the floor, and ice on the lens ----------
+// One pass over the whole picture. The depth says where each spot is in the world; on a character, the closest
+// bone says where on the body that is, so the pattern stays put on the skin and clothes in every pose.
+
+float3 Hash3(int3 p)
+{
+    uint3 r = Scramble((uint3)(p + 30000));
+    return float3(r >> 8u) / 16777216.0;
+}
+
+float Noise3(float3 p)
+{
+    float3 n = floor(p), f = p - n;
+    f = f * f * (3.0 - 2.0 * f);
+    int3 c = (int3)n;
+    float4 a = float4(Hash3(c).x, Hash3(c + int3(1, 0, 0)).x, Hash3(c + int3(0, 1, 0)).x, Hash3(c + int3(1, 1, 0)).x);
+    float4 b = float4(Hash3(c + int3(0, 0, 1)).x, Hash3(c + int3(1, 0, 1)).x, Hash3(c + int3(0, 1, 1)).x, Hash3(c + int3(1, 1, 1)).x);
+    float4 z = lerp(a, b, f.z);
+    float2 y = lerp(z.xy, z.zw, f.y);
+    return lerp(y.x, y.y, f.x);
+}
+
+// Splats of one size: how thick the mud is here (0 = none). share = how many of the places have one.
+float Splats(float3 p, float cell, float share, float rough, float grow)
+{
+    float3 q = p / cell;
+    float3 n = floor(q - 0.5);
+    float best = 0;
+    [loop] for (int k = 0; k < 8; k++)
+    {
+        float3 c = n + float3(k & 1, (k >> 1) & 1, k >> 2);
+        float3 h = Hash3((int3)c), g = Hash3((int3)c + 517);
+        if (h.z > share)
+            continue;
+        float3 to = q - (c + 0.28 + 0.44 * g);
+        float r = (0.15 + 0.40 * h.x * h.x) * smoothstep(0.0, 0.16, share - h.z); // fewer further up: they get smaller, never cut off
+        float d = length(to);
+        // Thrown mud: uneven edges, some with fingers.
+        float3 dir = to / max(d, 0.001);
+        float wave = Noise3(dir * (1.6 + 2.6 * h.y) + g * 50.0);
+        r = min(r * (1.0 + rough * (wave - 0.5) * 1.9) * grow, 0.76); // no further than the neighbors we look at
+        best = max(best, saturate(1.0 - d / max(r, 0.02)) * (0.4 + r * 1.5));
+    }
+    return best;
+}
+
+// Up to three sizes of splats on top of each other.
+float Field(float3 p, int count, float3 cell, float3 share, float3 rough, float3 grow, float3 gain)
+{
+    float best = 0;
+    [loop] for (int n = 0; n < count; n++)
+        best = max(best, gain[n] * Splats(p + n * 3.1, cell[n], share[n], rough[n], grow[n]));
+    return best;
+}
+
+// Little stars of ice needles, each growing out of its own spot. x = how close to the needles, y = away from the star's middle.
+float2 Needles(float3 q)
+{
+    float3 n = floor(q);
+    float near1 = 9.0, near2 = 9.0;
+    float3 from = float3(0, 1, 0), own = 0;
+    [loop] for (int x = -1; x <= 1; x++)
+        [loop] for (int y = -1; y <= 1; y++)
+            [loop] for (int z = -1; z <= 1; z++)
+            {
+                float3 c = n + float3(x, y, z);
+                float3 h = Hash3((int3)c);
+                float3 to = q - (c + h);
+                float d = length(to) * (0.75 + 0.5 * h.y);
+                if (d < near1)
+                {
+                    near2 = near1;
+                    near1 = d;
+                    from = to;
+                    own = h;
+                }
+                else
+                    near2 = min(near2, d);
+            }
+    float far0 = length(from);
+    float3 dir = from / max(far0, 0.001);
+    float ray = 1.0 - abs(Noise3(dir * 6.5 + own * 60.0) * 2.0 - 1.0);
+    float ray2 = 1.0 - abs(Noise3(dir * 15.0 + own * 90.0) * 2.0 - 1.0);
+    float line2 = max(pow(ray, 5.0), 0.7 * pow(ray2, 5.0) * smoothstep(0.15, 0.5, far0));
+    return float2(saturate(line2 * (1.0 - 0.45 * saturate(far0))), smoothstep(0.0, 0.25, near2 - near1));
+}
+
+// The same, flat, for ice on glass: straight needles.
+float2 Ferns(float2 q, float seed)
+{
+    float2 n = floor(q);
+    float near1 = 9.0, near2 = 9.0;
+    float2 from = float2(0, 1);
+    float3 own = 0;
+    [loop] for (int x = -1; x <= 1; x++)
+        [loop] for (int y = -1; y <= 1; y++)
+        {
+            float2 c = n + float2(x, y);
+            float3 h = Hash3(int3((int2)c, (int)seed));
+            float2 to = q - (c + h.xy);
+            float d = length(to) * (0.7 + 0.6 * h.z);
+            if (d < near1)
+            {
+                near2 = near1;
+                near1 = d;
+                from = to;
+                own = h;
+            }
+            else
+                near2 = min(near2, d);
+        }
+    float far0 = length(from), ang = atan2(from.y, from.x) + 3.14159265;
+    // A handful of long needles, with little ones leaving them at an angle.
+    float arms = 9.0 + floor(own.z * 6.0);
+    float a1 = ang / 6.2831853 * arms;
+    float which1 = floor(a1);
+    float off = (a1 - which1 - 0.5 - 0.5 * (Hash3(int3((int)which1, (int)(own.x * 997.0), 5)).x - 0.5)) * 6.2831853 / arms * far0; // sideways from the needle
+    float arm = smoothstep(0.022, 0.0, abs(off)) * smoothstep(0.75, 0.35, far0);
+    float side = frac((far0 - abs(off) * 0.9) * 11.0);
+    float twig = smoothstep(0.30, 0.05, abs(side - 0.5)) * smoothstep(0.16, 0.02, abs(off)) * 0.7;
+    return float2(saturate(max(arm, twig)), smoothstep(0.0, 0.2, near2 - near1));
+}
+
+// Frost: x = how much there is, y = its relief (needles and rime).
+float2 FrostAt(float3 p, float much, float size)
+{
+    float broad = Noise3(p * 8.0 / size) * 0.55 + Noise3(p * 21.0 / size) * 0.30 + Noise3(p * 60.0 / size) * 0.15;
+    float2 a = Needles(p / (0.052 * size)), b = Needles(p / (0.019 * size) + 4.0);
+    float rime = Noise3(p * 420.0 / size) * 0.6 + Noise3(p * 900.0 / size) * 0.4; // fine white grains
+    float relief = saturate(max(a.x, b.x * 0.75) * 0.95 + 0.30 * rime);
+    float have = much * 1.60 - broad - 0.12 + 0.20 * (relief - 0.45);
+    return float2(smoothstep(0.0, 0.34, have), relief);
+}
+
+float DepthAt(int2 at)
+{
+    int2 last = int2(DepthUv.xy * DepthUv.zw) - 1;
+    float depth = Tex0.Load(int3(clamp(at, 0, last), 0)).r;
+    float bottom = depth * Proj.y - Proj.x;
+    return abs(bottom) < 1e-9 ? 1e6 : abs((Proj.z - depth * Proj.w) / bottom);
+}
+
+float3 RayAt(float2 uv)
+{
+    float2 ndc = float2(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0) - Upright.zw;
+    return CamFwd.xyz + CamRight.xyz * ndc.x / CamRight.w + CamUp.xyz * ndc.y / CamUp.w;
+}
+
+float3 TurnBy(float4 q, float3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
+
+// A straight line of the circle's star.
+float Line2(float2 p, float2 a, float2 b, float wide, float px) { return smoothstep(wide + px, wide - px, Segment(p, a, b)); }
+
+float4 PSCover(FullOut i) : SV_Target
+{
+    float2 full = DepthUv.xy * DepthUv.zw;
+    float2 spot = i.uv * full - 0.5;
+    int2 at = (int2)floor(spot);
+    float2 f = spot - floor(spot);
+    // Smooth between the depth's own pixels, except across an edge.
+    float d00 = DepthAt(at), d10 = DepthAt(at + int2(1, 0)), d01 = DepthAt(at + int2(0, 1)), d11 = DepthAt(at + int2(1, 1));
+    int2 closest = int2(i.uv * full);
+    float exact = DepthAt(closest);
+    float lo = min(min(d00, d10), min(d01, d11)), hi = max(max(d00, d10), max(d01, d11));
+    float z = hi - lo < exact * 0.02 ? lerp(lerp(d00, d10, f.x), lerp(d01, d11, f.x), f.y) : exact;
+    float3 P = RayAt(i.uv) * z;
+    bool someone = Screen.w > 0.5 ? (StencilTex.Load(int3(closest, 0)).g & 8u) != 0 : true;
+
+    // Which way the surface looks: from the neighbors that are on the same surface.
+    float2 texel = 1.0 / full;
+    float2 uv0 = (closest + 0.5) * texel;
+    float l = DepthAt(closest - int2(2, 0)), r = DepthAt(closest + int2(2, 0)), u = DepthAt(closest - int2(0, 2)), b = DepthAt(closest + int2(0, 2));
+    float3 P0 = RayAt(uv0) * exact;
+    float3 dx = abs(r - exact) < abs(l - exact) ? RayAt(uv0 + float2(texel.x * 2.0, 0)) * r - P0 : P0 - RayAt(uv0 - float2(texel.x * 2.0, 0)) * l;
+    float3 dy = abs(u - exact) < abs(b - exact) ? RayAt(uv0 - float2(0, texel.y * 2.0)) * u - P0 : P0 - RayAt(uv0 + float2(0, texel.y * 2.0)) * b;
+    float3 N = normalize(cross(dx, dy) + 1e-9);
+    if (dot(N, P) > 0)
+        N = -N;
+
+    if (Misc.z > 0 && z > Misc.z * 0.985)
+    {
+        // BillyDrop painted over the floor: the circle lies where the floor was.
+        float3 ray = RayAt(i.uv);
+        float down = ray.y < -0.001 ? Ring.y / ray.y : 1e6;
+        if (down > 0.0 && down < 200.0)
+        {
+            z = down;
+            P = ray * z;
+            N = float3(0, P.y > 0 ? -1 : 1, 0);
+            someone = false;
+        }
+    }
+    float3 wide = Bodies.w > 0.5 ? LightTex.SampleLevel(Clamped, i.uv, 0).rgb : float3(0.55, 0.55, 0.55);
+    float amb = max(wide.r, max(wide.g, wide.b));
+    float3 light = lerp(float3(1, 1, 1), clamp(0.30 + 0.95 * amb, 0.0, 1.05) * lerp(float3(1, 1, 1), wide / max(amb, 0.03), 0.5 * saturate(amb * 4.0)), saturate(max(Mode.z, 0.6)));
+    float3 g3 = float3(0.3, 0.5, 0.2);
+    float2 slope = float2(dot(LightTex.SampleLevel(Clamped, i.uv + float2(0.09, 0), 0).rgb - LightTex.SampleLevel(Clamped, i.uv - float2(0.09, 0), 0).rgb, g3),
+                          dot(LightTex.SampleLevel(Clamped, i.uv - float2(0, 0.16), 0).rgb - LightTex.SampleLevel(Clamped, i.uv + float2(0, 0.16), 0).rgb, g3)) * 3.0;
+    slope /= max(1.0, length(slope) / 1.2);
+    float3 L = normalize(CamRight.xyz * slope.x + CamUp.xyz * slope.y + float3(0, 0.55, 0) - CamFwd.xyz * 0.62);
+    float3 V = -normalize(P);
+
+    float3 sum = 0;
+    float cover = 0;
+
+    // ---- on the body ----
+    float best = 1e6, second = 1e6, third = 1e6;
+    int which = -1, which2 = -1, which3 = -1;
+    if (someone && Wanted.x > 0.5 && Coat.x > 0.5)
+    {
+        [loop] for (int body = 0; body < (int)Bodies.x; body++)
+        {
+            float3 hip = P - Bones[body * 72].xyz;
+            if (dot(hip, hip) > 4.0)
+                continue;
+            [loop] for (int n = 0; n < 24; n++)
+            {
+                int row = (body * 24 + n) * 3;
+                float3 A = Bones[row].xyz, ab = Bones[row + 1].xyz - A, ap = P - A;
+                float d = length(ap - ab * saturate(dot(ap, ab) / max(dot(ab, ab), 1e-6)));
+                if (n == 5)
+                    d = max(d - 0.05, 0.0); // the head is round
+                if (d < best)
+                {
+                    third = second; which3 = which2;
+                    second = best; which2 = which;
+                    best = d; which = row;
+                }
+                else if (d < second)
+                {
+                    third = second; which3 = which2;
+                    second = d; which2 = row;
+                }
+                else if (d < third)
+                {
+                    third = d; which3 = row;
+                }
+            }
+        }
+    }
+    bool mud = Coat.x < 1.5, water = Coat.x > 2.5, frost = !mud && !water;
+    float2 h = 0, soak = 0;
+    if (which >= 0 && best < (Screen.w > 0.5 ? 0.55 : 0.17)) // without the game's marks it could also be a wall
+    {
+        // Soft where one bone's part goes over into the next one's: everything about as close has a say.
+        float3 parts = float3(1.0, which2 >= 0 ? saturate(1.0 - (second - best) / 0.022) : 0.0, which3 >= 0 ? saturate(1.0 - (third - best) / 0.022) : 0.0);
+        parts *= parts;
+        parts /= parts.x + parts.y + parts.z;
+        float body0 = floor((float)which / 72.0) * 72.0;
+        bool face = which == (int)body0 + 15;
+        [loop] for (int turn = 0; turn < 3; turn++)
+        {
+float part = parts[turn];
+            if (part <= 0.001)
+                continue;
+            int row = turn == 0 ? which : turn == 1 ? which2 : which3;
+            // Where on the body this is, not how high it is right now: a boot keeps its mud when you lift it.
+            float3 bone1 = Bones[row + 1].xyz - Bones[row].xyz;
+            float along = saturate(dot(P - Bones[row].xyz, bone1) / max(dot(bone1, bone1), 1e-6));
+            float up = lerp(frac(Bones[row].w), frac(Bones[row + 1].w), along) / 0.9;
+            float outer = lerp(floor(Bones[row].w), floor(Bones[row + 1].w), along) / 100.0;
+            float3 own = TurnBy(Bones[row + 2], P - Bones[row].xyz) + (float)(row / 3) * 1.37 + frac(Misc.x * 0.61803) * 20.0; // Shuffle: other splats
+            if (!frost)
+            {
+                // Mud, thrown up from the wheels: caked at the bottom, less and less further up.
+                // Water, a wave: soaked at the bottom, splashes further up, and drops that stay on the skin.
+                float reach = max(Coat.z, 0.05), size = Coat.w;
+                float much = Coat.y * (water ? 0.62 + 1.45 * exp(-up * up * 5.0 / (reach * reach)) : 0.42 + 1.75 * exp(-up * up * 7.0 / (reach * reach))) * smoothstep(1.35, 0.75, up / reach * 0.62);
+                float share = saturate(much);
+                float3 warped = own + (float3(Noise3(own * 55.0), Noise3(own * 55.0 + 9.0), Noise3(own * 55.0 + 21.0)) - 0.5) * 0.012;
+                float crust = Noise3(warped * 13.0 / size) * 0.60 + Noise3(warped * 34.0 / size) * 0.40;
+                float thick = Field(water ? own : warped, water ? 2 : 3, (water ? float3(0.022, 0.011, 1.0) : float3(0.150, 0.062, 0.026)) * size,
+                    share * (water ? float3(0.45, 0.55, 0.0) : float3(0.95, 0.85, 0.75)), water ? float3(0.12, 0.10, 0.0) : float3(0.75, 0.35, 0.30),
+                    water ? 0.85 : 1.0, water ? float3(1.0, 0.7, 0.0) : float3(1.0, 0.75, 0.50));
+                if (mud) // where it's thickest it runs together into a crust
+                    thick = max(thick, saturate((much - 1.70 + crust * 1.30) * 1.6));
+                h.x += part * thick;
+                float soaked = Bodies.y;
+                if (soaked > 0.0)
+                {
+                    // The water soaks out of the same splats into the cloth around them, and runs down a bit.
+                    float3 low = warped + TurnBy(Bones[row + 2], float3(0, water ? 0.014 : 0.008, 0));
+                    float wide1 = water ? 1.5 : 1.0, far1 = 1.35 + 0.95 * soaked;
+                    float w = Field(low, 2, float3(0.150, 0.062, 1.0) * size * wide1, share * float3(0.95, 0.85, 0.0), float3(0.45, 0.25, 0.0), float3(far1, far1 * 1.25, 1.0), 1.0);
+                    // Fuzzy, uneven edges, the way water creeps along threads.
+                    w = smoothstep(0.0, 0.50, w - 0.16 * (Noise3(own * 40.0) * 0.6 + Noise3(own * 130.0) * 0.4));
+                    w = max(w, smoothstep(0.0, 0.55, much - 1.25 - 0.35 * soaked + crust * 1.10));
+                    float folds = 1.0 - abs(Noise3(own * float3(34.0, 17.0, 34.0) + 3.0) * 2.0 - 1.0); // cloth that clings
+                    soak += part * float2(w, folds * folds);
+                }
+            }
+            else
+            {
+                // Fingers, toes and the nose freeze first.
+                float much = Coat.y * saturate(0.24 + 0.76 * outer + (Coat.z - 1.0) * 0.8);
+                h += part * FrostAt(own, much, Coat.w);
+            }
+        }
+        if (face && Coat2.w < 0.5)
+            h = soak = 0;
+        if (face)
+            soak.x *= water ? 0.40 : 0.25; // skin and hair get shiny, but hardly darker
+    }
+    float wetCloth = mud ? soak.x * saturate(Bodies.y * 1.7) : water ? soak.x * saturate(Bodies.y * 1.3) : 0.0;
+    // The relief, from how it changes on screen. (Out here: that can't be asked for inside a branch.)
+    float3 px = ddx(P), py = ddy(P);
+    float height = mud ? sqrt(saturate(h.x)) * 0.010 * Coat.w + wetCloth * soak.y * 0.0035 : water ? sqrt(saturate(h.x)) * 0.0045 * Coat.w + wetCloth * soak.y * 0.0035 : h.x * (0.3 + 0.7 * h.y) * 0.0020 * Coat.w;
+    float2 climb = float2(ddx(height), ddy(height));
+    float3 fromRing = P - Ring.xyz;
+    float rr = length(fromRing.xz) / max(Ring.w, 0.01);
+    float px1 = z * 2.0 / (abs(CamUp.w) * Screen.y) / max(Ring.w, 0.01) / max(-dot(N, normalize(P)), 0.15) * 0.8;
+    if (h.x > 0.0 || wetCloth > 0.0)
+    {
+        float3 r1 = cross(py, N), r2 = cross(N, px);
+        float det = dot(px, r1);
+        float3 grad = (climb.x * r1 + climb.y * r2) * (det < 0 ? -1.0 : 1.0);
+        float edgeOk = step(max(abs(px.x) + abs(px.y) + abs(px.z), abs(py.x) + abs(py.y) + abs(py.z)), z * 0.02);
+        float3 Nb = normalize(N * abs(det) - grad * edgeOk + N * 1e-9);
+        if (dot(Nb, N) < 0.1)
+            Nb = N;
+        float lit = saturate(dot(Nb, L) * 0.6 + 0.4);
+        float ndh = saturate(dot(Nb, normalize(L + V)));
+        if (water)
+        {
+            // Wet cloth and skin, with clear drops: a bright spot, and a darker edge where they bend the light.
+            float drop = smoothstep(0.02, 0.16, h.x), damp = saturate(wetCloth);
+            float gleam = (pow(ndh, 26.0) * 0.46 + pow(ndh, 7.0) * 0.08 + pow(1.0 - saturate(dot(Nb, V)), 4.0) * 0.10) * (0.35 + 0.65 * amb);
+            float glint = pow(ndh, 48.0) * 1.5 + 0.22 * saturate(-dot(Nb, L) * 0.5 + 0.5) * saturate(dot(Nb, V));
+            sum = gleam * light * damp * (1.0 - drop) + glint * light * drop;
+            cover = saturate(damp * 0.44 * (1.0 - drop) + drop * (0.05 + 0.26 * (1.0 - saturate(dot(Nb, V)))));
+        }
+        else if (mud)
+        {
+            float m = smoothstep(0.02, 0.12, h.x);
+            float dry = saturate(1.0 - Coat1.w);
+            float3 c = lerp(Coat1.rgb, Coat2.rgb, saturate(h.x * 1.1));
+            c *= lerp(0.78, 1.0, dry) * (0.45 + 0.85 * lit);
+            float wet = pow(ndh, lerp(14.0, 70.0, Coat1.w)) * Coat1.w * 0.85;
+            c = c * light + wet * light * (0.35 + 0.65 * wide);
+            m *= 0.97;
+            // Wet cloth: darker, with a soft shine on the folds that cling.
+            float damp = saturate(wetCloth) * (1.0 - m);
+            float gleam = (pow(ndh, 26.0) * 0.42 + pow(1.0 - saturate(dot(Nb, V)), 4.0) * 0.10) * (0.35 + 0.65 * amb);
+            sum = c * m + gleam * light * damp;
+            cover = m + damp * 0.50;
+        }
+        else
+        {
+            float m = h.x * (0.34 + 0.56 * smoothstep(0.15, 0.75, h.y));
+            float rim = pow(1.0 - saturate(dot(N, V)), 2.5);
+            float3 c = lerp(Coat2.rgb, Coat1.rgb, saturate(0.30 + 0.70 * h.y)) * (0.55 + 0.60 * lit) * light;
+            c += (pow(ndh, 40.0) * 0.8 + rim * 0.25) * light;
+            float3 bit = Hash3((int3)floor((P + Cam.xyz) * 900.0));
+            c += step(0.988, bit.x) * h.x * pow(saturate(dot(normalize(Nb + (bit - 0.5) * 0.9), normalize(L + V))), 8.0) * 1.6 * light;
+            m = saturate(m + rim * h.x * 0.25);
+            // The skin goes cold and blue just before the ice.
+            float chill = saturate(h.x * 2.0) * 0.20 * (1.0 - m);
+            sum = c * m + Coat2.rgb * float3(0.45, 0.62, 0.95) * light * chill;
+            cover = m + chill;
+        }
+    }
+
+    // ---- the magic circle ----
+    if (Ring.w > 0.0 && RingLook.w > 0.0)
+    {
+        float3 to = fromRing;
+        bool front = z < Place.y;
+        float want = front ? Wanted.y : Wanted.z;
+        bool person = Screen.w > 0.5 && someone;
+        if (want > 0.5 && rr < 1.6)
+        {
+            float t = Cam.w;
+            float breathe = 0.88 + 0.12 * sin(t * 1.4);
+            float3 glow = 0;
+            if (person)
+            {
+                // Its light on you, from below.
+                float high = max(to.y, 0.0) / Ring.w;
+                glow = RingLook.rgb * exp(-high * 2.6) * saturate(0.45 - N.y * 0.55) * 0.42 * smoothstep(1.3, 0.8, rr);
+            }
+            else
+            {
+                float flat1 = smoothstep(0.30, 0.10, abs(to.y)) * smoothstep(0.35, 0.75, N.y);
+                float ang = atan2(to.z, to.x);
+                float2 p = to.xz / Ring.w;
+                float w = 0.0055;
+                float lines = smoothstep(w + px1, w - px1, abs(rr - 0.985)) + smoothstep(w * 0.6 + px1, w * 0.6 - px1, abs(rr - 0.955))
+                            + smoothstep(w * 0.7 + px1, w * 0.7 - px1, abs(rr - 0.765));
+                // letters all the way round, slowly turning
+                float a1 = (ang + t * 0.10) / 6.2831853 * 30.0;
+                float2 g = float2((frac(a1) - 0.5) * 6.2831853 * rr / 30.0, rr - 0.860) / 0.082;
+                float gap = Glyph(g, floor(a1) - 30.0 * floor(floor(a1) / 30.0) + 3.0) * 0.082;
+                lines += smoothstep(w * 0.9 + px1, w * 0.9 - px1, gap) * smoothstep(0.10, 0.08, abs(rr - 0.860));
+                // a seven-pointed star turning the other way, with a small ring on every point
+                float2 q = Turn(p, t * 0.16);
+                [loop] for (int k = 0; k < 7; k++)
+                {
+                    float2 e1 = float2(cos(k * 0.8975979), sin(k * 0.8975979)) * 0.755;
+                    float2 e2 = float2(cos((k + 3) * 0.8975979), sin((k + 3) * 0.8975979)) * 0.755;
+                    lines += Line2(q, e1, e2, w * 0.55, px1) * 0.85;
+                    float o1 = length(q - e1 * 0.62);
+                    lines += smoothstep(w * 0.6 + px1, w * 0.6 - px1, abs(o1 - 0.055));
+                }
+                lines += smoothstep(w * 0.7 + px1, w * 0.7 - px1, abs(rr - 0.235)) + smoothstep(w * 0.5 + px1, w * 0.5 - px1, abs(rr - 0.205));
+                lines = min(lines, 1.3);
+                float air = exp(-abs(rr - 0.86) * 9.0) * 0.20 + exp(-rr * rr * 2.0) * 0.10 * smoothstep(1.6, 0.6, rr);
+                glow = (lerp(RingLook.rgb, float3(1, 1, 1), 0.45 * saturate(lines)) * lines + RingLook.rgb * air) * flat1;
+                float ground2 = 0.5 * saturate(lines) * flat1 * saturate(RingLook.w) * CamFwd.w; // still shows on a bright floor
+                sum *= 1.0 - ground2;
+                cover = cover + (1.0 - cover) * ground2;
+            }
+            sum += glow * breathe * RingLook.w * CamFwd.w;
+        }
+    }
+
+    // ---- ice growing in from the edges of the lens ----
+    if (Wanted.w > 0.0)
+    {
+        float2 spread2 = Screen.xy / min(Screen.x, Screen.y);
+        float2 p = (i.uv * 2.0 - 1.0) * spread2;
+        float2 in2 = spread2 - abs(p);
+        float edge2 = min(in2.x, in2.y);
+        float corner = length(max(0.55 - in2, 0.0));
+        // Ferns of ice, bent a little, finer towards their tips.
+        float2 q = p + 0.10 * (float2(Noise3(float3(p * 2.5, 1.0)), Noise3(float3(p * 2.5, 7.0))) - 0.5);
+        float2 big = Ferns(q * 2.4, 3.0 + Misc.x), mid2 = Ferns(q * 5.5, 11.0 + Misc.x), fine2 = Ferns(q * 14.0, 23.0 + Misc.x);
+        float needles = saturate(max(big.x, max(mid2.x * 0.80, fine2.x * 0.55)) + 0.22 * Noise3(float3(p * 170.0, 0.0)));
+        float broad = Noise3(float3(p * 1.7, Misc.x)) * 0.6 + Noise3(float3(p * 5.0, 3.0)) * 0.4;
+        float deep = Wanted.w * 0.62 * (0.45 + 1.0 * broad) + corner * 0.30 * Wanted.w - edge2;
+        float ice = smoothstep(0.0, 0.30, deep - 0.20 * (1.0 - needles) + 0.05);
+        float3 look = Mirror.SampleLevel(Clamped, i.uv + (needles - 0.5) * 0.02, 2.0).rgb;
+        float3 c = lerp(float3(0.62, 0.80, 0.96), float3(0.97, 0.99, 1.0), needles) * (0.40 + 0.75 * amb) + 0.12 * look;
+        float m = ice * (0.26 + 0.70 * needles);
+        sum = sum * (1.0 - m) + c * m;
+        cover = cover + (1.0 - cover) * m;
+    }
+    return float4(sum * CamFwd.w, saturate(cover) * CamFwd.w);
+}
+
 float4 PSMirror(FullOut i) : SV_Target
 {
     float3 sum = 0;
@@ -1550,9 +2265,10 @@ float4 PSMirror(FullOut i) : SV_Target
 
     private const string ShaderName = "BillyBrioParticles";
     private static readonly (string Entry, string Target)[] Shaders =
-        [("VSParticle", "vs_5_0"), ("PSParticle", "ps_5_0"), ("VSSheet", "vs_5_0"), ("PSSheet", "ps_5_0"), ("VSFull", "vs_5_0"), ("PSLight", "ps_5_0"), ("PSMirror", "ps_5_0")];
+        [("VSParticle", "vs_5_0"), ("PSParticle", "ps_5_0"), ("VSSheet", "vs_5_0"), ("PSSheet", "ps_5_0"), ("VSFull", "vs_5_0"), ("PSLight", "ps_5_0"), ("PSMirror", "ps_5_0"), ("PSCover", "ps_5_0")];
 
     private const int MaxFaces = 8;
+    private const int MaxBodies = 8, BodyBones = 24;
     private const int MaxDrawn = 160000;     // most of them are outside the picture and cost next to nothing
     private const int MaxPlaced = 24000;     // solid ones get sorted out here first, only what's in the picture is drawn
     private const int MaxSheets = 6000;      // real 3D pieces have 128 triangles each
@@ -1568,6 +2284,8 @@ float4 PSMirror(FullOut i) : SV_Target
         public fixed float Faces[MaxFaces * 4];
         public Vector4 Still, RefCam, RefRight, RefUp, RefFwd;
         public fixed float Path[PathStops * 8];
+        public Vector4 Coat, Coat1, Coat2, Ring, RingLook, Wanted, Bodies;
+        public fixed float Bones[MaxBodies * BodyBones * 12];
     }
 
     public static ParticleRenderer? Instance { get; private set; }
@@ -1582,7 +2300,7 @@ float4 PSMirror(FullOut i) : SV_Target
     private ID3D11DeviceContext* _context;
     private ID3D11VertexShader* _vs, _vsFull;
     private ID3D11VertexShader* _vsSheet;
-    private ID3D11PixelShader* _ps, _psLight, _psSheet, _psMirror;
+    private ID3D11PixelShader* _ps, _psLight, _psSheet, _psMirror, _psCover;
     private ID3D11SamplerState* _fine;
     private ID3D11Buffer* _cb;
     private ID3D11SamplerState* _clamped;
@@ -1647,6 +2365,39 @@ float4 PSMirror(FullOut i) : SV_Target
     // Your characters (looked up once per frame from our own drawing)
     private readonly List<Vector3> _heads = [];
     private readonly List<float> _floors = []; // where each one stands
+    private readonly List<Vector3> _middles = []; // the floor right under each one
+    private readonly (Vector3 From, float Out, Vector3 To, float OutTo, Quaternion Back)[] _bones = new (Vector3, float, Vector3, float, Quaternion)[MaxBodies * BodyBones];
+    private int _bodies;
+
+    // Where mud, frost and water hold on: from one bone to the next, how far out on the body that is (hands and feet: 100),
+    // and how high up it is on someone standing straight (0 = soles, 1 = top of the head). The sixth is the head (the shader counts on it).
+    private static readonly (string From, string To, int Out, int OutTo, float High, float HighTo)[] s_body =
+    [
+        ("j_kosi", "j_sebo_a", 0, 0, 0.55f, 0.6f),
+        ("j_sebo_a", "j_sebo_b", 0, 0, 0.6f, 0.67f),
+        ("j_sebo_b", "j_sebo_c", 0, 0, 0.67f, 0.76f),
+        ("j_sebo_c", "j_kubi", 0, 0, 0.76f, 0.85f),
+        ("j_kubi", "j_kao", 0, 10, 0.85f, 0.9f),
+        ("j_kao", "", 10, 45, 0.9f, 1f),
+        ("j_ude_a_l", "j_ude_b_l", 10, 45, 0.82f, 0.66f),
+        ("j_ude_b_l", "j_te_l", 45, 90, 0.66f, 0.5f),
+        ("j_te_l", "", 90, 100, 0.5f, 0.44f),
+        ("j_ude_a_r", "j_ude_b_r", 10, 45, 0.82f, 0.66f),
+        ("j_ude_b_r", "j_te_r", 45, 90, 0.66f, 0.5f),
+        ("j_te_r", "", 90, 100, 0.5f, 0.44f),
+        ("j_asi_a_l", "j_asi_b_l", 0, 35, 0.52f, 0.28f),
+        ("j_asi_b_l", "j_asi_c_l", 35, 60, 0.28f, 0.16f),
+        ("j_asi_c_l", "j_asi_d_l", 60, 90, 0.16f, 0.05f),
+        ("j_asi_d_l", "j_asi_e_l", 90, 100, 0.05f, 0.01f),
+        ("j_asi_a_r", "j_asi_b_r", 0, 35, 0.52f, 0.28f),
+        ("j_asi_b_r", "j_asi_c_r", 35, 60, 0.28f, 0.16f),
+        ("j_asi_c_r", "j_asi_d_r", 60, 90, 0.16f, 0.05f),
+        ("j_asi_d_r", "j_asi_e_r", 90, 100, 0.05f, 0.01f),
+        ("n_sippo_a", "n_sippo_b", 0, 30, 0.52f, 0.45f),
+        ("n_sippo_b", "n_sippo_c", 30, 60, 0.45f, 0.38f),
+        ("n_sippo_c", "n_sippo_d", 60, 85, 0.38f, 0.3f),
+        ("n_sippo_d", "n_sippo_e", 85, 100, 0.3f, 0.24f),
+    ];
 
     public ParticleRenderer(IDalamudPluginInterface pluginInterface, ConfigurationService config, EntityManager entityManager, CoinPurse coins)
     {
@@ -1882,8 +2633,8 @@ float4 PSMirror(FullOut i) : SV_Target
 
             foreach(var (name, part, on) in new[]
             {
-                ("particles_front", Part.OnlyFront, Settings.ShowFront),
-                ("particles_behind", uncut ? Part.OnlyBehindUncut : Part.OnlyBehind, Settings.ShowBehind),
+                ("particles_front", Part.OnlyFront, Settings.ShowFront || Settings.Extras()),
+                ("particles_behind", uncut ? Part.OnlyBehindUncut : Part.OnlyBehind, Settings.ShowBehind || Settings.Circle),
             })
             {
                 if(!on)
@@ -1977,8 +2728,14 @@ float4 PSMirror(FullOut i) : SV_Target
                 return;
             bool front = Settings.ShowFront && (part is Part.Everything or Part.Together or Part.OnlyFront), behind = Settings.ShowBehind && part != Part.OnlyFront;
             v.Extra = new Vector4(v.Extra.X, front ? 1f : 0f, behind ? 1f : 0f, part == Part.OnlyBehindUncut ? 1f : 0f);
-            if(!front && !behind)
+            // On your characters belongs to what's in front; the circle on the floor is split like the rest.
+            bool coat = Settings.OnYou != 0 && _bodies > 0 && part is (Part.Everything or Part.Together or Part.OnlyFront);
+            bool circle = Settings.Circle && v.Ring.W > 0f, inFront = part is Part.Everything or Part.Together or Part.OnlyFront, inBack = part != Part.OnlyFront;
+            float ice = inFront ? Math.Clamp(Settings.LensIce, 0f, 1f) : 0f;
+            if(!front && !behind && !coat && !circle && ice <= 0f)
                 return;
+            if(!front && !behind)
+                count = 0;
 
             var saved = new BackgroundBloom.SavedState();
             saved.Save(c);
@@ -2013,6 +2770,9 @@ float4 PSMirror(FullOut i) : SV_Target
                     UpdateLight(c, res, desc, ref v);
                 else if(!_lightReady)
                     v.Mode.Z = 0f;
+                v.Bodies.W = _lightReady ? 1f : 0f;
+                if(coat || circle)
+                    DrawCover(c, target, desc, v, new Vector4(coat ? 1f : 0f, circle && inFront ? 1f : 0f, circle && inBack ? 1f : 0f, 0f), depth, part);
                 for(int pass = 0; pass < (v.Purse.Y > 0f ? 2 : 1); pass++)
                 {
                 if(pass == 1)
@@ -2023,6 +2783,8 @@ float4 PSMirror(FullOut i) : SV_Target
                     v.Drift -= new Vector4(_velocity * back, 0f);
                     v.Purse.Z = 2f;
                 }
+                if(count == 0)
+                    break;
                 uint drawn = count;
                 bool placed = Settings.Source == 0 && IsSheet(Settings.Shape);
                 if(!Upload(c, v) || !(placed ? PlaceSolid(c, ref drawn, v) : SortFarFirst(c, count)))
@@ -2055,6 +2817,8 @@ float4 PSMirror(FullOut i) : SV_Target
                 c->PSSetShaderResources(0, 7, srvs);
                 c->DrawInstanced(sheets ? SheetVertices : 6, drawn, 0, 0);
                 }
+                if(ice > 0f)
+                    DrawCover(c, target, desc, v, new Vector4(0f, 0f, 0f, ice), depth, part);
                 Status = "";
             }
             finally
@@ -2078,6 +2842,30 @@ float4 PSMirror(FullOut i) : SV_Target
         {
             res->Release();
         }
+    }
+
+    /// <summary>Mud or frost on your characters, the circle on the floor, or ice on the lens: one pass over the picture.</summary>
+    private void DrawCover(ID3D11DeviceContext* c, ID3D11RenderTargetView* target, in D3D11_TEXTURE2D_DESC desc, Values v, Vector4 wanted, ID3D11ShaderResourceView* depth, Part part)
+    {
+        v.Wanted = wanted;
+        if(!Upload(c, v))
+            return;
+        var viewport = new D3D11_VIEWPORT(0, 0, desc.Width, desc.Height, 0, 1);
+        c->RSSetViewports(1, &viewport);
+        c->OMSetRenderTargets(1, &target, null);
+        float* factor = stackalloc float[4] { 0, 0, 0, 0 };
+        c->OMSetBlendState(part == Part.Everything ? _over : _overAll, factor, 0xffffffff);
+        c->VSSetShader(_vsFull, null, 0);
+        c->PSSetShader(_psCover, null, 0);
+        var srvs = stackalloc ID3D11ShaderResourceView*[6];
+        srvs[0] = depth;
+        srvs[1] = _stencil;
+        srvs[2] = _lightSrv;
+        srvs[3] = null;
+        srvs[4] = null;
+        srvs[5] = _mirrorSrv;
+        c->PSSetShaderResources(0, 6, srvs);
+        c->Draw(3, 0);
     }
 
     private bool Upload(ID3D11DeviceContext* c, in Values v)
@@ -2116,6 +2904,7 @@ float4 PSMirror(FullOut i) : SV_Target
         // Your closest character in view decides what's in front and what's behind.
         float focus = float.MaxValue, farthest = 0f;
         var closest = camera;
+        var ringAt = _middles.Count > 0 ? _middles[0] : new Vector3(float.NaN);
         int faces = 0;
         float facePixels = MathF.Abs(proj.M22) * 0.5f * desc.Height;
         float floor = float.NaN;
@@ -2135,6 +2924,7 @@ float4 PSMirror(FullOut i) : SV_Target
                 focus = z;
                 closest = head;
                 floor = _floors[h];
+                ringAt = _middles[h];
             }
             farthest = MathF.Max(farthest, z);
             if(s.KeepFacesClear && faces < MaxFaces)
@@ -2299,6 +3089,12 @@ float4 PSMirror(FullOut i) : SV_Target
         int source = Math.Clamp(s.Source, 0, ParticleLooks.SourceNames.Length - 1);
         float inView = source == 0 ? 4f * tanX * tanY / (cover * cover) : 1f;
         count = (uint)Math.Clamp(s.Amount / MathF.Max(inView, 0.02f), 1f, IsSheet(s.Shape) ? MaxSheets : MaxDrawn);
+        if(s.Amount <= 0f)
+            count = 0;
+        else if(source == 1 && s.Shape == 38)
+            count += 150; // the puff itself
+        else if(source == 2 && s.Shape == 41)
+            count = (uint)Math.Clamp(s.Amount, 1f, 500f) * 32; // each one with its tail
         // A clip with a camera move: they're spread along all of it, and there are more, so every moment has enough.
         int stops = 0;
         if(clip && source == 0 && !hung && global::Brio.Game.Camera.DollyService.Instance is { } dolly)
@@ -2389,13 +3185,32 @@ float4 PSMirror(FullOut i) : SV_Target
         v.RefRight = new Vector4(seen.Item2, seen.Item5);
         v.RefUp = new Vector4(seen.Item3, seen.Item6);
         v.RefFwd = new Vector4(seen.Item4, 0f);
+        v.Coat = new Vector4(s.OnYou, Math.Clamp(s.OnYouAmount, 0f, 1f), Math.Clamp(s.OnYouReach, 0.1f, 2f), Math.Clamp(s.OnYouSize, 0.3f, 3f));
+        v.Coat1 = new Vector4(s.OnYouColor, Math.Clamp(s.OnYouWet, 0f, 1f));
+        v.Coat2 = new Vector4(s.OnYouColor2, s.OnYouFace ? 1f : 0f);
+        v.Ring = float.IsNaN(ringAt.X) || !s.Circle ? default : new Vector4(ringAt - camera, Math.Clamp(s.CircleSize, 0.2f, 8f));
+        v.RingLook = new Vector4(s.CircleColor, Math.Clamp(s.CircleGlow, 0f, 3f));
+        v.Bodies = new Vector4(_bodies, Math.Clamp(s.OnYouSoak, 0f, 1f), 0f, 1f);
+        fixed(float* bones = v.Bones)
+        for(int i = 0; i < _bodies * BodyBones; i++)
+        {
+            float* at = bones + (i * 12);
+            var bone = _bones[i];
+            var from = bone.From - camera;
+            var to = bone.To - camera;
+            at[0] = from.X; at[1] = from.Y; at[2] = from.Z;
+            at[3] = bone.Out;
+            at[4] = to.X; at[5] = to.Y; at[6] = to.Z;
+            at[7] = bone.OutTo;
+            at[8] = bone.Back.X; at[9] = bone.Back.Y; at[10] = bone.Back.Z; at[11] = bone.Back.W;
+        }
         v.Extra.X = (float.IsNaN(floor) ? closest.Y - 1.4f : floor) - camera.Y;
         return true;
     }
 
     // ---------- Order, and the 3D surfaces ----------
 
-    private static bool IsSheet(int shape) => shape is (>= 14 and <= 17) or (>= 25 and <= 37);
+    private static bool IsSheet(int shape) => shape is (>= 14 and <= 17) or (>= 25 and <= 38);
     private bool NeedsSurface => Settings.Shape is (>= 14 and <= 16) or 21 or (>= 25 and <= 30) or (>= 32 and <= 37);
     private bool NeedsCoins => Settings.Shape == 31;
 
@@ -2674,6 +3489,8 @@ float4 PSMirror(FullOut i) : SV_Target
     {
         _heads.Clear();
         _floors.Clear();
+        _middles.Clear();
+        _bodies = 0;
         foreach(var actor in _entityManager.TryGetAllActors())
         {
             try
@@ -2696,6 +3513,11 @@ float4 PSMirror(FullOut i) : SV_Target
                 {
                     _heads.Add(Vector3.Transform(head.LastTransform.Position, model) + new Vector3(0, 0.06f, 0));
                     _floors.Add(body->CharacterBase.DrawObject.Object.Position.Y);
+                    var hips = skeleton.GetFirstVisibleBone("j_kosi");
+                    var middle = hips is not null ? Vector3.Transform(hips.LastTransform.Position, model) : _heads[^1];
+                    _middles.Add(middle with { Y = _floors[^1] });
+                    if(hips is not null && Settings.OnYou != 0 && _bodies < MaxBodies)
+                        FindBones(skeleton, model, (Quaternion)body->CharacterBase.DrawObject.Object.Rotation, _heads[^1].Y);
                 }
             }
             catch(Exception ex)
@@ -2705,12 +3527,44 @@ float4 PSMirror(FullOut i) : SV_Target
         }
     }
 
+    // Where every part of a body is, and how it's turned: the mud and the frost turn along with it.
+    private void FindBones(global::Brio.Game.Posing.Skeletons.Skeleton skeleton, Matrix4x4 model, Quaternion turned, float headAt)
+    {
+        int first = _bodies * BodyBones;
+        float floor = _floors[^1];
+        for(int i = 0; i < BodyBones; i++)
+        {
+            var (fromName, toName, outer, outerTo, high, highTo) = s_body[i];
+            var bone = skeleton.GetFirstVisibleBone(fromName);
+            if(bone is null)
+            {
+                _bones[first + i] = (new Vector3(1e5f), 0f, new Vector3(1e5f), 0f, Quaternion.Identity); // no tail, for example: never the closest
+                continue;
+            }
+            var from = Vector3.Transform(bone.LastTransform.Position, model);
+            Vector3 to;
+            if(toName.Length > 0)
+                to = skeleton.GetFirstVisibleBone(toName) is { } next ? Vector3.Transform(next.LastTransform.Position, model) : from;
+            else
+            {
+                // The top of the head, or the fingers: on in the same direction.
+                var before = _bones[first + i - 1].From;
+                var way = from - before;
+                float length = way.Length();
+                to = length > 1e-4f && length < 10f ? from + (way * (i == 5 ? 0.11f * MathF.Max(headAt - floor, 0.4f) / 1.5f / length : 0.32f)) : from;
+            }
+            var back = Quaternion.Conjugate(Quaternion.Normalize(turned * bone.LastTransform.Rotation));
+            _bones[first + i] = (from, outer + (high * 0.9f), to, outerTo + (highTo * 0.9f), back); // two numbers in one
+        }
+        _bodies++;
+    }
+
     // ---------- The picture's light ----------
 
     private void UpdateLight(ID3D11DeviceContext* c, ID3D11Resource* picture, in D3D11_TEXTURE2D_DESC desc, ref Values v)
     {
         // During a screenshot the last one is kept: no big copies while memory is tight.
-        if((FlatBackgroundRenderer.IsCapturing && !Clips.ClipClock.Recording) || (Settings.SceneLight <= 0f && Settings.Shape < 14))
+        if((FlatBackgroundRenderer.IsCapturing && !Clips.ClipClock.Recording) || (Settings.SceneLight <= 0f && Settings.Shape < 14 && !Settings.Extras()))
         {
             ReleaseCopy();
             if(!_lightReady)
@@ -2737,7 +3591,7 @@ float4 PSMirror(FullOut i) : SV_Target
         var srv = _copySrv;
         c->PSSetShaderResources(0, 1, &srv);
         c->Draw(3, 0);
-        if(Settings.Shape is 18 or 23)
+        if(Settings.Shape is 18 or 23 || Settings.LensIce > 0f)
         {
             viewport = new D3D11_VIEWPORT(0, 0, MirrorW, MirrorH, 0, 1);
             c->RSSetViewports(1, &viewport);
@@ -2888,7 +3742,7 @@ float4 PSMirror(FullOut i) : SV_Target
 
         if((_vs = MakeVs(device, "VSParticle")) == null || (_vsFull = MakeVs(device, "VSFull")) == null
             || (_ps = MakePs(device, "PSParticle")) == null || (_psLight = MakePs(device, "PSLight")) == null
-            || (_vsSheet = MakeVs(device, "VSSheet")) == null || (_psSheet = MakePs(device, "PSSheet")) == null || (_psMirror = MakePs(device, "PSMirror")) == null)
+            || (_vsSheet = MakeVs(device, "VSSheet")) == null || (_psSheet = MakePs(device, "PSSheet")) == null || (_psMirror = MakePs(device, "PSMirror")) == null || (_psCover = MakePs(device, "PSCover")) == null)
             return Fail("Couldn't get PixieDot ready (see log).");
 
         var cbDesc = new D3D11_BUFFER_DESC
@@ -3061,8 +3915,8 @@ float4 PSMirror(FullOut i) : SV_Target
         Instance = null;
         ReleasePictures();
         Free(_lightSrv); Free(_lightRtv); Free(_light); Free(_surfaceSrv); Free(_surface); Free(_orderSrv); Free(_order);
-        Free(_vsSheet); Free(_psSheet); Free(_fine); Free(_psMirror); Free(_mirrorSrv); Free(_mirrorRtv); Free(_mirror); Free(_overAll);
-        _psMirror = null; _mirrorSrv = null; _mirrorRtv = null; _mirror = null; _overAll = null;
+        Free(_vsSheet); Free(_psSheet); Free(_fine); Free(_psMirror); Free(_psCover); Free(_mirrorSrv); Free(_mirrorRtv); Free(_mirror); Free(_overAll);
+        _psMirror = null; _psCover = null; _mirrorSrv = null; _mirrorRtv = null; _mirror = null; _overAll = null;
         _surfaceSrv = null; _surface = null; _orderSrv = null; _order = null; _vsSheet = null; _psSheet = null; _fine = null;
         Free(_vs); Free(_vsFull); Free(_ps); Free(_psLight); Free(_cb); Free(_clamped); Free(_raster); Free(_noDepth); Free(_over); Free(_write);
         _lightSrv = null; _lightRtv = null; _light = null;

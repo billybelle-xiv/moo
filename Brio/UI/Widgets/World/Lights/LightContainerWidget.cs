@@ -218,6 +218,36 @@ public class LightContainerWidget(LightContainerCapability capability) : Widget<
                 changed |= Slider("sat", s.Saturation, 0f, 2f, "Extra color %.2f", "ReShade calls this Bloom Add Saturation.", x => s.Saturation = x);
             }
             ImGui.Separator();
+            bool streaks = s.Streaks;
+            if(ImBrio.Checkbox("Light streaks###bb_streaks", ref streaks))
+            {
+                s.Streaks = streaks;
+                changed = true;
+            }
+            if(ImGui.IsItemHovered())
+                ImGui.SetTooltip("Stretches street lamps, neon and headlights into long lines, like a rainy night through glass.\nBest at night: it looks for small bright lights with darker things around them.\nOnly want the streaks? Set the glow's Strength to 0.");
+            if(s.Streaks)
+            {
+                ReadOnlySpan<string> kinds = ["One line", "Cross", "6-point star", "8-point star"];
+                int lines = Math.Clamp(s.StreakLines, 1, 4);
+                ImGui.SetNextItemWidth(-1);
+                if(ImGui.BeginCombo("###bb_streak_lines", $"Shape: {kinds[lines - 1]}"))
+                {
+                    for(int i = 0; i < kinds.Length; i++)
+                        if(ImGui.Selectable($"{kinds[i]}###bb_streak_{i}", i == lines - 1))
+                        {
+                            s.StreakLines = i + 1;
+                            changed = true;
+                        }
+                    ImGui.EndCombo();
+                }
+                changed |= Slider("st_power", s.StreakStrength, 0f, 2f, "Streak strength %.2f", "How bright the lines are.", x => s.StreakStrength = x);
+                changed |= Slider("st_length", s.StreakLength, 0.02f, 1f, "Length %.2f", "How far they reach. 1 goes across the whole picture.", x => s.StreakLength = x);
+                changed |= Slider("st_angle", s.StreakAngle, 0f, 180f, "Angle %.0f\u00b0", "Which way they lean. 0 is sideways, 90 is straight up and down.", x => s.StreakAngle = x);
+                changed |= Slider("st_fan", s.StreakFan, 0f, 15f, "Smear %.1f\u00b0", "0 gives clean, straight lines, like a star filter.\nHigher fans them out a little, like a wet windshield.", x => s.StreakFan = x);
+                changed |= Slider("st_limit", s.StreakLimit, 0f, 0.98f, "Only lights above %.2f", "How bright a light has to be. Lower it if some lamps don't streak, raise it if too much does.", x => s.StreakLimit = x);
+            }
+            ImGui.Separator();
             changed |= Slider("spill", s.Spill, 0f, 1f, "Spill onto characters %.2f", "How much of the background's glow lands on your characters.\n0 keeps them completely clean, 1 is like normal bloom.\nA little helps them sit in the scene.", x => s.Spill = x);
             changed |= Slider("edge", s.SoftEdge, 0.5f, 12f, "Soft edge %.1f px", "How gently the glow fades out at your characters' outlines.", x => s.SoftEdge = x);
             ImGui.TextDisabled("Using the same bloom in ReShade? Turn it off there,\nor you get it twice (and on your characters).");

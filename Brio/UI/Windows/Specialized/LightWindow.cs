@@ -74,7 +74,7 @@ public class LightWindow : Window, IDisposable
             {
                 foreach(var value in _lightingService.SpawnedLightEntities)
                 {
-                    if(ImGui.Selectable($"Select Light: [ {value.FriendlyName} ]"))
+                    if(ImGui.Selectable($"Select Light: [ {value.FriendlyName} ]###setlight_{value.Id}"))
                     {
                         _lightingService.SelectedLightEntity = value;
                         if(!isDecoupled)

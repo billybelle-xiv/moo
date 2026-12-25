@@ -281,7 +281,7 @@ public class ActorAppearanceCapability : ActorCharacterCapability
         }
     }
 
-    public async void SetCollection(Guid collection)
+    public void SetCollection(Guid collection)
     {
         if(IsYoinked())
             return;
@@ -292,20 +292,35 @@ public class ActorAppearanceCapability : ActorCharacterCapability
             return;
         }
 
-        var old = _penumbraService.SetCollectionForObject(Character, collection);
+        try
+        {
+            var old = _penumbraService.SetCollectionForObject(Character, collection);
 
-        if(!IsCollectionOverridden && old is not null)
-            _oldCollection = old.ToString();
+            if(!IsCollectionOverridden && old is not null)
+                _oldCollection = old.ToString();
 
-        _ = _actorAppearanceService.Redraw(Character, HasMCDF);
+            _ = _actorAppearanceService.Redraw(Character, HasMCDF);
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Error(ex, "Couldn't change the Penumbra collection.");
+            Brio.NotifyError("Penumbra didn't take the new collection. Try again in a moment.");
+        }
     }
-    public async void ResetCollection()
+    public void ResetCollection()
     {
         if(IsCollectionOverridden)
         {
-            _penumbraService.SetCollectionForObject(Character, Guid.Parse(_oldCollection!));
-            _oldCollection = null;
-            _ = _actorAppearanceService.Redraw(Character, HasMCDF);
+            try
+            {
+                _penumbraService.SetCollectionForObject(Character, Guid.Parse(_oldCollection!));
+                _oldCollection = null;
+                _ = _actorAppearanceService.Redraw(Character, HasMCDF);
+            }
+            catch(Exception ex)
+            {
+                Brio.Log.Error(ex, "Couldn't put the Penumbra collection back.");
+            }
         }
     }
 
@@ -398,7 +413,18 @@ public class ActorAppearanceCapability : ActorCharacterCapability
     }
 
     public async void SetAppearanceAsTask(ActorAppearance appearance, AppearanceImportOptions options)
-        => await SetAppearance(appearance, options);
+    {
+        // Nobody waits for this one: an error in here would close the whole game.
+        try
+        {
+            await SetAppearance(appearance, options);
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Error(ex, "Couldn't change the appearance.");
+            Brio.NotifyError("Couldn't change that character's appearance.");
+        }
+    }
 
     public async Task SetAppearance(ActorAppearance appearance, AppearanceImportOptions options, bool forceRedaw = false)
     {

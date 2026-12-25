@@ -1153,13 +1153,22 @@ public class LibraryWindow : Window, IDisposable
         Stopwatch sw = new();
         sw.Start();
 
-        await _libraryManager.ScanAsync();
-        ResolvePath();
-        TryRefresh(true);
-
-        sw.Stop();
-        _lastRefreshTimeMs = sw.ElapsedMilliseconds;
-        _isRescanning = false;
+        try
+        {
+            await _libraryManager.ScanAsync();
+            ResolvePath();
+            TryRefresh(true);
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Error(ex, "Couldn't refresh the library.");
+        }
+        finally
+        {
+            sw.Stop();
+            _lastRefreshTimeMs = sw.ElapsedMilliseconds;
+            _isRescanning = false;
+        }
     }
 
     private void ResolvePath()

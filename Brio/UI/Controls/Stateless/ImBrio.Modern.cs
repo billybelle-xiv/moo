@@ -55,6 +55,29 @@ public static partial class ImBrio
         return clicked;
     }
 
+    /// <summary>
+    /// PixieDot's polka dots, in the colorway's own light color. Draw them after the background and before the text.
+    /// </summary>
+    public static void PolkaDots(ImDrawListPtr drawList, Vector2 min, Vector2 max, float rounding)
+    {
+        // Every other row is shifted by half a step.
+        const uint strength = 60; // of 255: easy to see, and the text on top still reads well
+        uint dot = ImGui.GetColorU32((global::Brio.UI.Theming.ThemeManager.CurrentTheme.Accent.AccentColorLight & 0x00FFFFFFu) | (strength << 24));
+        float scale = Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale;
+        float step = 13f * scale, radius = 2.4f * scale;
+        drawList.PushClipRect(min, max, true);
+        int row = 0;
+        for(float y = min.Y + (step * 0.3f); y < max.Y + radius; y += step * 0.62f, row++)
+            for(float x = min.X + (step * (row % 2 == 0 ? 0.45f : 0.95f)); x < max.X + radius; x += step)
+            {
+                // Not over the rounded corners.
+                bool nearSide = x - radius < min.X + rounding || x + radius > max.X - rounding, nearEdge = y - radius < min.Y + rounding || y + radius > max.Y - rounding;
+                if(!(nearSide && nearEdge))
+                    drawList.AddCircleFilled(new Vector2(x, y), radius, dot, 12);
+            }
+        drawList.PopClipRect();
+    }
+
     /// <summary>A slider whose bar fills up to its value. Ctrl+click still lets you type a number.</summary>
     public static bool FillSlider(ImU8String label, ref float value, float min, float max)
     {
