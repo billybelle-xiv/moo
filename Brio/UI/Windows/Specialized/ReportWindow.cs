@@ -1,5 +1,6 @@
 using Brio.Config;
 using Brio.Game.GPose;
+using Brio.Resources;
 using Brio.Services;
 using Brio.UI.Controls.Stateless;
 using Dalamud.Bindings.ImGui;
@@ -31,7 +32,7 @@ public class ReportWindow : Window
     private readonly GPoseService _gPose;
 
     private bool _idea;
-    private string _wrong = "", _before = "", _suggestion = "", _name = "";
+    private string _wrong = "", _before = "", _suggestion = "", _discord = "", _first = "", _last = "", _world = "";
     private bool _withLog = true;
     private Task<string>? _log;
     private Task<bool>? _sending;
@@ -45,7 +46,7 @@ public class ReportWindow : Window
         _plugin = plugin;
         _objects = objects;
         _gPose = gPose;
-        Size = new Vector2(460, 630);
+        Size = new Vector2(460, 665);
         SizeCondition = ImGuiCond.FirstUseEver;
         SizeConstraints = new WindowSizeConstraints { MinimumSize = new Vector2(340, 300), MaximumSize = new Vector2(1000, 1400) };
         AllowBackgroundBlur = false;
@@ -57,7 +58,7 @@ public class ReportWindow : Window
         _sent = _failed = false;
         // Two names, so each popup keeps its own size. Both open tall enough to show the note at the bottom.
         WindowName = idea ? "Suggest something###billybrio_suggest_window" : "Report a problem###billybrio_report_window";
-        Size = new Vector2(460, idea ? 415 : 630);
+        Size = new Vector2(460, idea ? 450 : 665);
         if(!idea)
             Snapshot();
         IsOpen = true;
@@ -118,10 +119,7 @@ public class ReportWindow : Window
                 Box("What were you doing right before? (optional)", "before", ref _before, 3);
                 Box("Any suggestions while you're here? (optional)", "idea", ref _suggestion, 2);
             }
-            ImGui.TextWrapped("Your name or Discord, in case I have a question (optional)");
-            ImGui.SetNextItemWidth(-1);
-            ImGui.InputText("###report_name", ref _name, 80);
-            ImGui.Spacing();
+            DrawWho();
 
             if(!_idea)
                 DrawLog();
@@ -146,13 +144,24 @@ public class ReportWindow : Window
         float left = ImGui.GetCursorPosX(), top = ImGui.GetCursorPosY();
         float wrap = MathF.Max(80f, ImGui.GetContentRegionAvail().X - room.X);
         float textHeight = ImGui.CalcTextSize(note, false, wrap).Y;
-        float height = MathF.Max(room.Y, textHeight);
+
+        // Signed in cursive: a white picture (BillyBrio/signature.png), colored like the note.
+        var signature = ResourceProvider.Instance.GetResourceImage("BillyBrio.signature.png");
+        float signHeight = MathF.Min(19f * ImGuiHelpers.GlobalScale, wrap * signature.Height / signature.Width);
+        var signSize = new Vector2(signHeight * signature.Width / signature.Height, signHeight);
+        float gap = 4f * ImGuiHelpers.GlobalScale;
+        float allText = textHeight + gap + signHeight;
+        float height = MathF.Max(room.Y, allText);
+        var pink = LightWindow ? new Vector4(0.80f, 0.20f, 0.48f, 1f) : new Vector4(1f, 0.55f, 0.8f, 1f);
 
         ImBrio.DrawStrawberryCow(ImGui.GetWindowDrawList(), start + new Vector2(size * 1.45f, ((height - room.Y) * 0.5f) + (size * 1.95f)), size, (float)ImGui.GetTime());
 
-        ImGui.SetCursorPos(new Vector2(left + room.X, top + ((height - textHeight) * 0.5f)));
-        using(ImRaii.PushColor(ImGuiCol.Text, LightWindow ? new Vector4(0.80f, 0.20f, 0.48f, 1f) : new Vector4(1f, 0.55f, 0.8f, 1f)))
+        float textTop = (height - allText) * 0.5f;
+        ImGui.SetCursorPos(new Vector2(left + room.X, top + textTop));
+        using(ImRaii.PushColor(ImGuiCol.Text, pink))
             ImGui.TextWrapped(note);
+        var sign = start + new Vector2(room.X + wrap - signSize.X, textTop + textHeight + gap);
+        ImGui.GetWindowDrawList().AddImage(signature.Handle, sign, sign + signSize, Vector2.Zero, Vector2.One, ImGui.GetColorU32(pink));
         ImGui.SetCursorPos(new Vector2(left, top + height));
         ImGui.Dummy(Vector2.One);
     }
@@ -162,6 +171,49 @@ public class ReportWindow : Window
         ImGui.TextWrapped(label);
         ImGui.InputTextMultiline($"###report_{id}", ref text, 3000, new Vector2(-1, (ImGui.GetTextLineHeight() * lines) + (ImGui.GetStyle().FramePadding.Y * 2f)));
         ImGui.Spacing();
+    }
+
+    private void DrawWho()
+    {
+        ImGui.TextWrapped("Where can I find you if I have a question? (optional)");
+        float boxes = ImGui.GetCursorPosX() + ImGui.CalcTextSize("Discord username:").X + (10f * ImGuiHelpers.GlobalScale);
+
+        ImGui.AlignTextToFramePadding();
+        ImGui.Text("Discord username:");
+        ImGui.SameLine(boxes);
+        ImGui.SetNextItemWidth(-1);
+        ImGui.InputTextWithHint("###report_discord", "yourname", ref _discord, 60);
+
+        ImGui.AlignTextToFramePadding();
+        ImGui.Text("Character:");
+        ImGui.SameLine(boxes);
+        // [First name] [Last name] @ [World]
+        float gap = ImGui.GetStyle().ItemSpacing.X;
+        float width = MathF.Max(40f, (ImGui.GetContentRegionAvail().X - ImGui.CalcTextSize("@").X - (gap * 3f)) / 3f);
+        ImGui.SetNextItemWidth(width);
+        ImGui.InputTextWithHint("###report_first", "First name", ref _first, 20);
+        ImGui.SameLine(0, gap);
+        ImGui.SetNextItemWidth(width);
+        ImGui.InputTextWithHint("###report_last", "Last name", ref _last, 20);
+        ImGui.SameLine(0, gap);
+        ImGui.Text("@");
+        ImGui.SameLine(0, gap);
+        ImGui.SetNextItemWidth(-1);
+        ImGui.InputTextWithHint("###report_world", "World", ref _world, 24);
+        ImGui.Spacing();
+    }
+
+    // Both go in the form's one Name question.
+    private string Who()
+    {
+        var who = new List<string>();
+        if(!string.IsNullOrWhiteSpace(_discord))
+            who.Add($"Discord: {_discord.Trim()}");
+        var character = $"{_first.Trim()} {_last.Trim()}".Trim();
+        var world = _world.Trim().TrimStart('@');
+        if(character.Length > 0 || world.Length > 0)
+            who.Add($"Character: {character}{(world.Length > 0 ? $"@{world}" : "")}");
+        return string.Join(", ", who);
     }
 
     private void DrawLog()
@@ -203,7 +255,7 @@ public class ReportWindow : Window
         {
             ["kind"] = $"{(_idea ? "Suggestion" : "Problem")} ({version})",
             ["idea"] = _suggestion.Trim(),
-            ["name"] = _name.Trim(),
+            ["name"] = Who(),
         };
         if(!_idea)
         {

@@ -374,6 +374,11 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.0.81"
+    date: "December 24th 2026"
+    tagline: "Where to find you"
+    items:
+      - "Reports and suggestions now have a box for your Discord username and one for your character and world. Both are optional."
   - version: "1.0.80"
     date: "December 24th 2026"
     tagline: "Tell Billy!"
