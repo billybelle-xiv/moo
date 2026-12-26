@@ -233,14 +233,17 @@ public class TrackKeyframe(int frame, Transform transform)
     }
     private static float SolveBezierX(float x, float p1x, float p2x)
     {
-        var t = x;
-        for(var i = 0; i < 5; i++)
+        // Newton's steps, kept between two borders: with extreme handles they used to jump off the curve.
+        float low = 0f, high = 1f, t = x;
+        for(var i = 0; i < 16; i++)
         {
-            var currentX = BezierCoordinate(t, p1x, p2x);
-            var derivative = (3f * (1f - t) * (1f - t) * p1x) + (6f * (1f - t) * t * (p2x - p1x)) + (3f * t * t * (1f - p2x));
-            if(Math.Abs(derivative) < 1e-6f)
+            var off = BezierCoordinate(t, p1x, p2x) - x;
+            if(Math.Abs(off) < 1e-5f)
                 break;
-            t -= (currentX - x) / derivative;
+            if(off > 0f) high = t; else low = t;
+            var derivative = (3f * (1f - t) * (1f - t) * p1x) + (6f * (1f - t) * t * (p2x - p1x)) + (3f * t * t * (1f - p2x));
+            var step = Math.Abs(derivative) < 1e-6f ? float.NaN : t - (off / derivative);
+            t = step > low && step < high ? step : (low + high) * 0.5f;
         }
         return Math.Clamp(t, 0f, 1f);
     }

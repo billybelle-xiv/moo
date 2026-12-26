@@ -55,12 +55,15 @@ public class TimeWeatherWidget(TimeWeatherCapability weatherCapability) : Widget
 
             ImGui.SameLine();
 
-            dragday = ImBrio.FillSlider("##day_set"u8, ref dayOfMonth, 1, 31);
+            dragday = ImBrio.FillSlider("##day_set"u8, ref dayOfMonth, 1, 32);
             ImBrio.AttachToolTip("Day of Month");
         }
 
         if(realTime || time || dragday)
         {
+            // Ctrl+click lets you type anything, and a time before the first day kept this from drawing.
+            minuteOfDay = Math.Clamp(minuteOfDay, 0, DayTime - 1);
+            dayOfMonth = Math.Clamp(dayOfMonth, 1, 32);
             isTimeFrozen = true;
             Capability.TimeService.MinuteOfDay = minuteOfDay;
             Capability.TimeService.DayOfMonth = dayOfMonth;
@@ -123,7 +126,7 @@ public class TimeWeatherWidget(TimeWeatherCapability weatherCapability) : Widget
         if(currentWeather != previousWeather)
         {
             isWeatherOverrideEnabledLocked = true;
-            Capability.EnvironmentService.CurrentWeather = currentWeather;
+            Capability.EnvironmentService.CurrentWeather = Math.Clamp(currentWeather, 0, 255);
         }
 
         if(isWeatherOverrideEnabledLocked != isWeatherOverrideEnabledLockedPrevious)

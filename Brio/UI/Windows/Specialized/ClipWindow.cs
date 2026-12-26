@@ -326,6 +326,13 @@ public class ClipWindow : Window, IDisposable
         return picked;
     }
 
+    // Held at a moment, the camera stays there. Without this window there's no button to get your own view back.
+    public override void OnClose()
+    {
+        if(_clips.PreviewPaused)
+            _clips.StopPreview();
+    }
+
     private void OnGPose(bool inGPose)
     {
         if(!inGPose)

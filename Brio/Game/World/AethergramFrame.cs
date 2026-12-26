@@ -352,6 +352,23 @@ public class AethergramFrame : IDisposable
                 }
             }
 
+            if(Cfg.FrameLevelLine && Lean() is { } lean)
+            {
+                var middle = (fmin + fmax) * 0.5f;
+                var spot = map(middle);
+                var right = Vector2.Normalize(map(middle + new Vector2(0.05f, 0f)) - spot);
+                var down = Vector2.Normalize(map(middle + new Vector2(0f, 0.05f)) - spot);
+                float unit = Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale, half = 90f * unit, degrees = lean * 180f / MathF.PI;
+                bool level = MathF.Abs(degrees) < 0.4f;
+                uint color = level ? 0xFF8CF29Eu : 0xFF6EC8FFu;
+                draw.AddLine(spot - (right * half), spot - (right * half * 0.7f), soft, 2f * unit); // where level is
+                draw.AddLine(spot + (right * half * 0.7f), spot + (right * half), soft, 2f * unit);
+                var along = (right * MathF.Cos(lean)) + (down * MathF.Sin(lean));
+                draw.AddLine(spot - (along * half * 0.66f), spot + (along * half * 0.66f), color, 2f * unit);
+                if(!level)
+                    draw.AddText(spot + (down * 8f * unit), color, $"{MathF.Abs(degrees):0.0}\u00b0");
+            }
+
             if(F.Grid)
             {
                 if(F.Guide == 2)
@@ -381,6 +398,25 @@ public class AethergramFrame : IDisposable
             Brio.Log.Warning(ex, "[Frame] Drawing the frame failed, so it was turned off.");
             F.Shape = 0;
         }
+    }
+
+    /// <summary>How far the horizon leans in the picture (radians), or null when you look straight up or down.</summary>
+    private static unsafe float? Lean()
+    {
+        var cameras = FFXIVClientStructs.FFXIV.Client.Game.Control.CameraManager.Instance();
+        var camera = cameras == null ? null : cameras->GetActiveCamera();
+        if(camera == null)
+            return null;
+        var viewport = ImGui.GetMainViewport();
+        var middle = viewport.Pos + (viewport.Size * 0.5f);
+        float step = viewport.Size.Y * 0.1f;
+        Vector3 Towards(Vector2 spot) => camera->CameraBase.SceneCamera.ScreenPointToRay(spot).Direction;
+        var right = Vector3.Normalize(Towards(middle + new Vector2(step, 0f)) - Towards(middle - new Vector2(step, 0f)));
+        var up = Vector3.Normalize(Towards(middle - new Vector2(0f, step)) - Towards(middle + new Vector2(0f, step)));
+        if(!float.IsFinite(right.Y + up.Y) || (right.Y * right.Y) + (up.Y * up.Y) < 0.04f)
+            return null;
+        // A camera on its side for tall pictures is level too.
+        return MathF.IEEERemainder(MathF.Atan2(right.Y, up.Y), MathF.PI / 2f);
     }
 
     /// <summary>What's around BillyBrio's preview: black, or the sideways picture like ReShade's previewer.</summary>
@@ -533,6 +569,14 @@ public class AethergramFrame : IDisposable
                     ImGui.SetTooltip(tip);
             }
         }
+        bool levelLine = Cfg.FrameLevelLine;
+        if(ImBrio.Checkbox("Level line###frame_level", ref levelLine))
+        {
+            Cfg.FrameLevelLine = levelLine;
+            Changed();
+        }
+        if(ImGui.IsItemHovered())
+            ImGui.SetTooltip("Shows how far your camera leans, and turns green when it's straight.\nNever in your screenshots.");
         bool crop = Cfg.FrameCropShots;
         if(ImBrio.Checkbox("Crop BillyBrio screenshots to the frame###frame_crop", ref crop))
         {

@@ -91,10 +91,14 @@ public unsafe class StaticVfxObject : WorldObject
 
     private void Create()
     {
-        VFX = VfxObject.Create(Path, string.Empty);
-        if(!IsValid) return;
-
+        // Before it's made: the game may read the file right away.
         _vFXService.AddHandledVFX(Path);
+        VFX = VfxObject.Create(Path, string.Empty);
+        if(!IsValid)
+        {
+            _vFXService.RemoveHandledVFX(Path);
+            return;
+        }
 
         VFX->SomeFlags &= 0xF7;
         VFX->Update(0f);
@@ -122,8 +126,13 @@ public unsafe class StaticVfxObject : WorldObject
 
     public void Reload()
     {
+        _vFXService.AddHandledVFX(Path);
         VFX = VfxObject.Create(Path, string.Empty);
-        if(!IsValid) return;
+        if(!IsValid)
+        {
+            _vFXService.RemoveHandledVFX(Path);
+            return;
+        }
 
         SetTransform(Transform);
         IsDirty = false;

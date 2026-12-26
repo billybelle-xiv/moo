@@ -116,7 +116,7 @@ public class AutoSaveService : MediatorSubscriberBase, IDisposable
 
     private void OnConfirmationOpened(Dalamud.Game.Addon.Lifecycle.AddonEvent type, Dalamud.Game.Addon.Lifecycle.AddonArgTypes.AddonArgs args)
     {
-        if(!IsEnabled || !_gPoseService.IsGPosing || _sceneService.IsLoading)
+        if(!IsEnabled || !_gPoseService.IsGPosing || _sceneService.IsLoading || global::Brio.Game.World.FlatBackgroundRenderer.IsCapturing)
             return;
         if(DateTime.Now - _lastConfirmSave < TimeSpan.FromSeconds(10))
             return;
@@ -157,6 +157,8 @@ public class AutoSaveService : MediatorSubscriberBase, IDisposable
 
     private void AutoSave()
     {
+        if(!_gPoseService.IsGPosing)
+            return; // you left while it was waiting: everything's gone, and an empty save would push out a good one
         if(global::Brio.Core.BeforeView.EndAll())
         {
             _ = _framework.RunOnTick(AutoSave, delayTicks: 4);
@@ -375,7 +377,8 @@ public class AutoSaveService : MediatorSubscriberBase, IDisposable
         base.Dispose();
         _addonLifecycle.UnregisterListener(Dalamud.Game.Addon.Lifecycle.AddonEvent.PostSetup, "SelectYesno", OnConfirmationOpened);
 
-        Stop();
+        // Only the timer. BillyBrio updating or restarting isn't leaving GPose, so your auto-saves stay.
+        _timer?.Stop();
         _timer?.Dispose();
 
         GC.SuppressFinalize(this);

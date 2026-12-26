@@ -106,7 +106,7 @@ public class WorldObjectTimelineCapability : WorldObjectCapability, ITimelineHos
         }
 
 
-        if(defined.HasFlag(WorldObjectComponents.Color) && GameBgObject is StaticVfxObject vfx)
+        if(defined.HasFlag(WorldObjectComponents.Color) && GameBgObject is StaticVfxObject { IsValid: true } vfx) // (one that never loaded has nothing to color: that closed the game)
             vfx.VFX->Color = value.Color;
     }
 
@@ -122,7 +122,7 @@ public class WorldObjectTimelineCapability : WorldObjectCapability, ITimelineHos
             Position = transform.Position,
             Rotation = transform.Rotation,
             Scale = transform.Scale,
-            Color = GameBgObject is StaticVfxObject vfx ? vfx.VFX->Color : Vector4.Zero
+            Color = GameBgObject is StaticVfxObject { IsValid: true } vfx ? vfx.VFX->Color : Vector4.Zero
         };
     }
 

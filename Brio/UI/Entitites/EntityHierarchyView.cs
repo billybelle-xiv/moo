@@ -50,6 +50,8 @@ public class EntityHierarchyView(EntityManager entityManager, GPoseService gPose
                 entityManager.ClearSelectedEntities();
                 foreach(var e in entityManager.TryGetAllActors())
                 {
+                    if(global::Brio.Game.Actor.OverworldHideService.IsClearedActor(e.GameObject))
+                        continue; // not in the list, so not selected either
                     entityManager.AddSelectedEntity(e.Id);
                 }
             }
@@ -139,6 +141,12 @@ public class EntityHierarchyView(EntityManager entityManager, GPoseService gPose
             if(draw)
             {
                 _visibleItems.Add((entity, offset, disabled));
+
+                if(entity is FolderEntity { StartCollapsed: true } fresh)
+                {
+                    fresh.StartCollapsed = false;
+                    _collapsedFolders.Add(entity.Id);
+                }
 
                 if(entity.Flags.HasFlag(EntityFlags.IsFolder) && _collapsedFolders.Contains(entity.Id))
                     return;

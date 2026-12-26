@@ -26,25 +26,55 @@ public static class FilmLook
 
     private static Vector3 _sunBase, _sunWritten, _moonBase, _moonWritten, _ambBase, _ambWritten;
     private static float _satBase, _satWritten = float.NaN;
+    private static bool _nightWritten;
+    private static EnvFog _fogBase;
+    private static EnvFog? _hazeWritten;
+
+    private static bool SameFog(in EnvFog a, in EnvFog b)
+        => a.Color == b.Color && a.Distance == b.Distance && a.Thickness == b.Thickness && a.SkyOpacity == b.SkyOpacity && a.FogOpacity == b.FogOpacity;
 
     public static unsafe void Apply(EnvState* state)
     {
-        if(state == null || !InGPose || (!HazeOn && !NightOn))
+        if(state == null)
+            return;
+        // Switched off: your own fog and light under Environment are kept every frame, so ours has to be taken out again.
+        bool haze = InGPose && HazeOn && !HazeBlockedByBillyDrop, night = InGPose && NightOn;
+        if(_hazeWritten is { } hazed && !haze)
+        {
+            if(SameFog(state->Fog, hazed))
+                state->Fog = _fogBase;
+            _hazeWritten = null;
+        }
+        if(_nightWritten && !night)
+        {
+            _nightWritten = false;
+            if(state->EnvironmentLighting.SunlightColor == _sunWritten) state->EnvironmentLighting.SunlightColor = _sunBase;
+            if(state->EnvironmentLighting.MoonlightColor == _moonWritten) state->EnvironmentLighting.MoonlightColor = _moonBase;
+            if(state->EnvironmentLighting.AmbientColor == _ambWritten) state->EnvironmentLighting.AmbientColor = _ambBase;
+            if(state->EnvironmentLighting.AmbientSaturation == _satWritten) state->EnvironmentLighting.AmbientSaturation = _satBase;
+            _sunWritten = _moonWritten = _ambWritten = new Vector3(float.NaN);
+            _satWritten = float.NaN;
+        }
+        if(!haze && !night)
             return;
         try
         {
-            if(HazeOn && !HazeBlockedByBillyDrop)
+            if(haze)
             {
+                if(_hazeWritten is not { } mine || !SameFog(state->Fog, mine))
+                    _fogBase = state->Fog; // not our own from the last frame
                 float a = Math.Clamp(HazeAmount, 0f, 1f);
                 state->Fog.Color = new Vector4(HazeColor, 1f);
                 state->Fog.Distance = MathF.Max(0f, HazeStart);
                 state->Fog.Thickness = MathF.Max(0.5f, HazeDepth);
                 state->Fog.FogOpacity = a * 10f;
-                state->Fog.SkyOpacity = MathF.Max(state->Fog.SkyOpacity, a * 4f);
+                state->Fog.SkyOpacity = MathF.Max(_fogBase.SkyOpacity, a * 4f);
+                _hazeWritten = state->Fog;
             }
 
-            if(NightOn)
+            if(night)
             {
+                _nightWritten = true;
                 float k = Math.Clamp(NightAmount, 0f, 1f);
                 var sun = Vector3.Lerp(Vector3.One, new Vector3(0.26f, 0.34f, 0.62f), k);
                 var amb = Vector3.Lerp(Vector3.One, new Vector3(0.2f, 0.26f, 0.48f), k);

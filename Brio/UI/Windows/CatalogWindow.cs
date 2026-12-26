@@ -943,13 +943,15 @@ public partial class CatalogWindow : Window, IDisposable
         IconRightClick($"###rightclick_{key}", kind, path, name, iconId);
     }
 
-    private void IconRightClick(string id, ObjectPathKind kind, string path, string name, uint iconId)
+    private void IconRightClick(string id, ObjectPathKind kind, string path, string name, uint iconId, Vector3? scale = null)
     {
         if(ImGui.BeginPopupContextItem(id))
         {
             bool fav = IsFav(kind, path);
             if(ImGui.MenuItem(fav ? "Remove Favorite" : "Add Favorite"))
                 ToggleFav(kind, path, name, iconId);
+            if(kind is ObjectPathKind.Model or ObjectPathKind.SharedGroup && ImGui.MenuItem("Add to Decorate"))
+                Specialized.ScatterBrushWindow.Instance?.Add(kind, path, name, scale);
             if(ImGui.MenuItem("Copy Path"))
                 ImGui.SetClipboardText(path);
             ImGui.EndPopup();

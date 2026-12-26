@@ -281,17 +281,17 @@ public static class NearbyPlayerPicker
                 safe = "Player";
             var path = System.IO.Path.Combine(folder, $"{safe} {DateTime.Now:yyyy-MM-dd HH-mm-ss}.mcdf");
 
-            Brio.Log.Info($"[Nearby] Saving an MCDF of {name} so scenes can bring them back: {path}");
+            Brio.Log.Info($"[Nearby] Saving an MCDF of {(global::Brio.Services.ProblemReport.Who(name))} so scenes can bring them back.");
             await mcdf.SaveCharaFileAsync($"{name} (saved by BillyBrio Nearby Player)", path, source).ConfigureAwait(false);
 
             if(System.IO.File.Exists(path))
                 _copyMcdfs[copyAddress] = (name, path);
             else
-                Brio.Log.Warning($"[Nearby] The MCDF of {name} wasn't saved.");
+                Brio.Log.Warning($"[Nearby] The MCDF of {(global::Brio.Services.ProblemReport.Who(name))} wasn't saved.");
         }
         catch(Exception ex)
         {
-            Brio.Log.Warning(ex, $"[Nearby] Couldn't save an MCDF of {name}.");
+            Brio.Log.Warning(ex, $"[Nearby] Couldn't save an MCDF of {(global::Brio.Services.ProblemReport.Who(name))}.");
         }
         finally
         {

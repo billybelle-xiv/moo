@@ -54,7 +54,7 @@ public sealed class ZoomScrollbar
             s.MinViewSpan = contentSpan * 0.001;
 
         var dynamicMinSpan = 30.0 / (pxPerUnit > 0 ? pxPerUnit : 1);
-        s.MinViewSpan = Math.Max(s.MinViewSpan, dynamicMinSpan);
+        s.MinViewSpan = Math.Max(5.0, dynamicMinSpan); // (it only ever grew: once long, a short timeline couldn't be zoomed in)
         s.MinViewSpan = Math.Min(s.MinViewSpan, contentSpan);
 
         if(s.ContentMax <= s.ContentMin)

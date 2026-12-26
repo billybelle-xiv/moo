@@ -67,11 +67,17 @@ public unsafe class LightContainerCapability : LightCapability
         var folder = _entityManager.CreateEntityOnEntityContainer<FolderEntity>("World Lights");
         folder.IsEditable = false;
 
+        bool any = false;
         foreach(var (light, _) in worldLights)
         {
             var entity = _lightingService.AddWorldLight((BrioLight*)light);
             if(entity != null)
+            {
                 _entityManager.AttachEntity(entity, folder, autoDetach: true);
+                any = true;
+            }
         }
+        if(!any) // they're all in your list already
+            _entityManager.DetachEntity(folder, true);
     }
 }

@@ -342,6 +342,7 @@ public class Brio(IDalamudPluginInterface pluginInterface) : IAsyncDalamudPlugin
         serviceCollection.AddSingleton<MCDFWindow>();
         serviceCollection.AddSingleton<PosingGraphicalWindow>();
         serviceCollection.AddSingleton<CatalogWindow>();
+        serviceCollection.AddSingleton<global::Brio.UI.Windows.Specialized.ScatterBrushWindow>();
         serviceCollection.AddSingleton<global::Brio.Resources.Extra.PlaceCatalog>();
         serviceCollection.AddSingleton<global::Brio.Resources.Extra.WorldCatalog>();
         serviceCollection.AddSingleton<LightWindow>();

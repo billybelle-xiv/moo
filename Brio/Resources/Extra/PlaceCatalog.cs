@@ -142,7 +142,7 @@ public sealed class PlaceCatalog(IDataManager dataManager, FestivalService festi
             found[key] = piece;
             return;
         }
-        var from = had.From.Contains(piece.From, StringComparison.Ordinal) || had.From.Length > 1500 ? had.From : $"{had.From}, {piece.From}";
+        var from = $", {had.From}, ".Contains($", {piece.From}, ", StringComparison.Ordinal) || had.From.Length > 1500 ? had.From : $"{had.From}, {piece.From}";
         found[key] = had with { Count = had.Count + 1, From = from };
     }
 

@@ -169,6 +169,14 @@ public class SpawnMenu
                 }
                 ImBrio.AttachToolTip("Bring something from a place you're not at, like a Starlight tree to the beach.");
 
+                if(ImBrio.IconButtonWithText(FontAwesomeIcon.PaintBrush, "Decorate", buttonSize))
+                {
+                    if(global::Brio.UI.Windows.Specialized.ScatterBrushWindow.Instance is { } brush)
+                        brush.IsOpen = true;
+                    ImGui.CloseCurrentPopup();
+                }
+                ImBrio.AttachToolTip("Paint flowers, candles or presents onto the ground, hang them up as strands, or put them in rings and rows.");
+
                 if(ImBrio.IconButtonWithText(FontAwesomeIcon.Cubes, "Prop", buttonSize))
                 {
                     _worldObjectService.SpawnProp(new FFXIVClientStructs.FFXIV.Client.Graphics.Scene.WeaponCreateInfo
@@ -272,17 +280,23 @@ public class SpawnMenu
                                 var folder = _entityManager.CreateEntityOnEntityContainer<FolderEntity>("World Lights");
                                 folder.IsEditable = false;
 
+                                bool any = false;
                                 foreach(var (light, _) in worldLights)
                                 {
                                     var entity = _lightingService.AddWorldLight((BrioLight*)light);
                                     if(entity != null)
+                                    {
                                         _entityManager.AttachEntity(entity, folder, autoDetach: true);
+                                        any = true;
+                                    }
                                 }
+                                if(!any) // they're all in your list already
+                                    _entityManager.DetachEntity(folder, true);
 
                                 ImGui.CloseCurrentPopup();
                             }
                             ImGui.Separator();
-                            foreach(var (light, distance) in worldLights)
+                            foreach(var (light, distance) in worldLights.OrderBy(l => l.Item2))
                             {
                                 if(ImGui.MenuItem($"Light: {distance:F1}y##worldlight_{light}"))
                                 {

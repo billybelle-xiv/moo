@@ -501,6 +501,44 @@ public class PosingCapability : ActorCharacterCapability, IHistoryCompatible
     }
 
     // you can blame the chons for me getting off my ass and making this work
+    // ---------- Make it natural ----------
+
+    // How much each bone may turn, in degrees at full strength. No arms, legs or back: hands and feet that touch something stay there.
+    private static readonly (string Bone, float Most)[] s_loose =
+    [
+        ("j_kubi", 2.5f), ("j_kao", 4f),
+        .. from finger in (string[])["hito", "naka", "kusu", "ko", "oya"]
+           from part in (string[])["a", "b"]
+           from side in (string[])["l", "r"]
+           select ($"j_{finger}_{part}_{side}", finger == "oya" ? 4f : part == "a" ? 7f : 9f),
+    ];
+    private static readonly (string Bone, float Most)[] s_shoulders = [("j_sako_l", 4f), ("j_sako_r", 4f)];
+
+    /// <summary>
+    /// Tiny turns, different for every bone, so a pose looks less stiff. "had" is what the last call returned:
+    /// that's taken out again first, so a slider can go up and down without piling up.
+    /// </summary>
+    public Dictionary<string, Quaternion> Loosen(float strength, int seed, bool shoulders, Dictionary<string, Quaternion>? had)
+    {
+        var random = new Random(seed);
+        var now = new Dictionary<string, Quaternion>();
+        float Some() => (random.NextSingle() + random.NextSingle() - 1f) * strength * (MathF.PI / 180f); // mostly small
+        foreach(var (name, most) in s_loose.Concat(s_shoulders))
+        {
+            var turn = Quaternion.CreateFromYawPitchRoll(Some() * most * 0.35f, Some() * most * 0.5f, Some() * most);
+            if(SkeletonPosing.GetBone(name, PoseInfoSlot.Character) is not { Freeze: false } bone || (!shoulders && name.StartsWith("j_sako", StringComparison.Ordinal)))
+                turn = Quaternion.Identity;
+            else
+                now[name] = turn;
+            var before = had?.GetValueOrDefault(name, Quaternion.Identity) ?? Quaternion.Identity;
+            var change = Quaternion.Normalize(Quaternion.Conjugate(before) * turn);
+            if(MathF.Abs(change.W) > 0.9999999f || SkeletonPosing.GetBone(name, PoseInfoSlot.Character) is not { } target)
+                continue;
+            SkeletonPosing.GetBonePose(target).Apply(new Transform { Position = Vector3.Zero, Rotation = change, Scale = Vector3.Zero }, mirrorMode: PoseMirrorMode.None);
+        }
+        return now;
+    }
+
     public void MirrorPose()
     {
         // Mirrors the entire pose, Left/right bone pairs (_l/_r) are swapped with mirrored transforms.

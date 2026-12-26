@@ -299,7 +299,7 @@ public partial class CatalogWindow
                     SpawnPiece(piece);
                 if(ImGui.IsItemHovered())
                     DrawPieceTip(piece);
-                IconRightClick($"###rightclick_{key}", piece.Kind, piece.Path, piece.Name, 0);
+                IconRightClick($"###rightclick_{key}", piece.Kind, piece.Path, piece.Name, 0, piece.Scale);
             }
         }
         clipper.End();
@@ -362,7 +362,7 @@ public partial class CatalogWindow
                             draw.AddRect(at, at + new Vector2(tile), ImGui.GetColorU32(ImGuiCol.ButtonHovered), 0f, ImDrawFlags.None, 2f);
                             DrawPieceTip(piece);
                         }
-                        IconRightClick($"###rightclick_tile_{i}", piece.Kind, piece.Path, piece.Name, 0);
+                        IconRightClick($"###rightclick_tile_{i}", piece.Kind, piece.Path, piece.Name, 0, piece.Scale);
                         ImBrio.TruncatedText(piece.Name, tile);
                     }
                 }

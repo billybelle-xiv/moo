@@ -85,7 +85,7 @@ public class PosingWidget(PosingCapability capability) : Widget<PosingCapability
 
         ImBrio.VerticalSeparator(24, 1);
 
-        if(ImBrio.FontIconButton("flipButton", FontAwesomeIcon.Repeat, "Mirror Pose\nRight-click: copy one side of the body onto the other"))
+        if(ImBrio.FontIconButton("flipButton", FontAwesomeIcon.Repeat, "Mirror Pose\nRight-click: make it natural, or copy one side of the body onto the other"))
         {
             Capability.MirrorPose();
         }
@@ -95,6 +95,8 @@ public class PosingWidget(PosingCapability capability) : Widget<PosingCapability
         {
             if(popup.Success)
             {
+                DrawNatural();
+                ImGui.Separator();
                 if(ImGui.Selectable("Copy left side → right"))
                     Capability.CopySide(leftToRight: true);
                 if(ImGui.Selectable("Copy right side → left"))
@@ -184,5 +186,37 @@ public class PosingWidget(PosingCapability capability) : Widget<PosingCapability
     public override void ToggleAdvancedWindow()
     {
         UIManager.Instance.ToggleGraphicalPosingWindow();
+    }
+
+    private float _natural;
+    private int _naturalSeed = 1;
+    private bool _shoulders;
+    private System.Collections.Generic.Dictionary<string, System.Numerics.Quaternion>? _naturalNow;
+
+    private void DrawNatural()
+    {
+        if(ImGui.IsWindowAppearing())
+            (_natural, _naturalNow) = (0f, null); // what's there is yours now
+        ImGui.TextUnformatted("Make it natural");
+        ImGui.SetNextItemWidth(230 * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale);
+        float percent = _natural * 100f;
+        bool changed = ImBrio.FillSlider("###natural_amount", ref percent, 0f, 200f, "%.0f%%", ImGuiSliderFlags.AlwaysClamp), done = ImGui.IsItemDeactivatedAfterEdit();
+        ImBrio.AttachToolTip("Tiny turns of the head, neck and fingers, so the pose looks less stiff.\nArms, legs and locked bones don't move.");
+        _natural = percent / 100f;
+        if(ImGui.Button("Shuffle###natural_shuffle"))
+        {
+            _naturalSeed = System.Random.Shared.Next();
+            if(_natural == 0f)
+                _natural = 1f;
+            changed = done = true;
+        }
+        ImGui.SameLine();
+        if(ImBrio.Checkbox("Shoulders too###natural_shoulders", ref _shoulders))
+            changed = done = _natural > 0f;
+        ImBrio.AttachToolTip("Uneven shoulders look lovely, but the hands move along a little.");
+        if(changed)
+            _naturalNow = Capability.Loosen(_natural, _naturalSeed, _shoulders, _naturalNow);
+        if(done)
+            Capability.Snapshot(false, false);
     }
 }

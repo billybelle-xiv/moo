@@ -331,6 +331,7 @@ public class PosingGraphicalWindow : Window, IDisposable
             if(ImBrio.Checkbox("Show Genitalia", ref showGenitalia))
             {
                 _configurationService.Configuration.Posing.ShowGenitaliaInAdvancedPoseWindow = showGenitalia;
+                _configurationService.ApplyChange();
             }
         }
 
@@ -338,6 +339,7 @@ public class PosingGraphicalWindow : Window, IDisposable
         if(ImBrio.Checkbox("Swap Sides", ref swapped))
         {
             _configurationService.Configuration.Posing.GraphicalSidesSwapped = swapped;
+            _configurationService.ApplyChange();
         }
     }
 
@@ -838,7 +840,7 @@ public class PosingGraphicalWindow : Window, IDisposable
                 circleColor = ImGui.GetColorU32(ImGuiCol.Text);
             }
 
-            if(parentPosition != null)
+            if(parentPosition != null && parentPosition.Value != entry.Position)
             {
                 Vector2 parentPos = ImGui.GetCursorScreenPos() + (parentPosition.Value - entry.Position) + new Vector2(ImGui.GetFrameHeight() / 2);
                 Vector2 offset = Vector2.Normalize(parentPos - pos) * (circleSize - 0.5f);

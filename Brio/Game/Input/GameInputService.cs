@@ -92,6 +92,14 @@ public class GameInputService : IDisposable
 
         if(_gPoseService.IsGPosing is true && !RaptureAtkModule.Instance()->AtkModule.IsTextInputActive())
         {
+            // The scatter brush: the left button paints and the wheel sizes the circle, so the camera and your target leave them alone.
+            if(global::Brio.UI.Windows.Specialized.ScatterBrushWindow.HoldsMouse && mouseFrame != null)
+            {
+                mouseFrame->ButtonsPressed &= ~MouseState.Left;
+                mouseFrame->ButtonsClicked &= ~MouseState.Left;
+                mouseFrame->ScrollValue = 0;
+            }
+
             bool ctrlPressed = keyboardFrame->KeyState[17] == 1;
             bool shiftPressed = keyboardFrame->KeyState[16] == 1;
             bool altPressed = keyboardFrame->KeyState[18] == 1;

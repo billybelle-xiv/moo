@@ -403,11 +403,11 @@ public class LightContainerWidget(LightContainerCapability capability) : Widget<
                 {
                     Capability.LightingService.SpawnLight(LightType.SpotLight);
                 }
-                if(ImGui.MenuItem("Area Light###containerwidgetpopup_spawn_SpotLight"))
+                if(ImGui.MenuItem("Point Light###containerwidgetpopup_spawn_PointLight"))
                 {
                     Capability.LightingService.SpawnLight(LightType.PointLight);
                 }
-                if(ImGui.MenuItem("Flat Light###containerwidgetpopup_spawn_SpotLight"))
+                if(ImGui.MenuItem("Flat Light###containerwidgetpopup_spawn_FlatLight"))
                 {
                     Capability.LightingService.SpawnLight(LightType.FlatLight);
                 }

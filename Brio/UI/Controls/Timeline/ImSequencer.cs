@@ -145,7 +145,6 @@ public class ImSequencer
 
             state.ZoomState.MinViewSpan = Math.Max(state.ZoomState.MinViewSpan, 5);
             CalculateZoomAndSpan(state, frameMin, frameMax, viewWidthPixels);
-            var firstFrameUsed = (int)Math.Round(state.ZoomState.ViewMin);
 
             DrawHeader(canvasPos, canvasSize, itemHeight, scale);
 
@@ -210,7 +209,7 @@ public class ImSequencer
                 if(!state.IsDraggingSplitter)
                 {
                     HandleSelectionAndInput(ctx, state, tracks, visibleTracks, ref selectedEntry, clickedOnKeyframe, ref requestContextMenu);
-                    HandlePlayhead(ctx, state, frameMin, frameMax, ref currentFrame, firstFrameUsed);
+                    HandlePlayhead(ctx, state, frameMin, frameMax, ref currentFrame);
                 }
 
                 if(state.IsDragging)
@@ -628,7 +627,7 @@ public class ImSequencer
         }
     }
 
-    private void HandlePlayhead(RenderContext ctx, ImSequencerState state, int frameMin, int frameMax, ref int currentFrame, int firstFrameUsed)
+    private void HandlePlayhead(RenderContext ctx, ImSequencerState state, int frameMin, int frameMax, ref int currentFrame)
     {
         var topRect = new ImRect(
             new Vector2(ctx.CanvasPos.X + ctx.LeftOffset, ctx.CanvasPos.Y),
@@ -646,7 +645,7 @@ public class ImSequencer
             var safeMax = Math.Max(frameMin, frameMax);
 
             var calculatedFrame = state.FramePixelWidth > 0
-                ? (int)((ctx.IO.MousePos.X - topRect.Min.X) / state.FramePixelWidth) + firstFrameUsed
+                ? (int)Math.Round(((ctx.IO.MousePos.X - topRect.Min.X) / state.FramePixelWidth) + state.ZoomState.ViewMin)
                 : safeMin;
 
             currentFrame = Math.Clamp(calculatedFrame, safeMin, safeMax);
@@ -697,11 +696,17 @@ public class ImSequencer
 
         if(Math.Abs(diffFrame) > 0)
         {
-            var canMove = state.SelectedKeyframes.All(sk =>
-            {
-                var kf = GetTrack(tracks, sk.TrackIndex)?.Keyframes.FirstOrDefault(k => k.Id == sk.KeyframeId);
-                return kf != null && kf.Frame + diffFrame >= frameMin && kf.Frame + diffFrame <= frameMax;
-            });
+            // As far as they can go together (a quick drag to the edge used to stop short).
+            int lowest = int.MaxValue, highest = int.MinValue;
+            foreach(var sk in state.SelectedKeyframes)
+                if(GetTrack(tracks, sk.TrackIndex)?.Keyframes.FirstOrDefault(k => k.Id == sk.KeyframeId) is { } kf)
+                    (lowest, highest) = (Math.Min(lowest, kf.Frame), Math.Max(highest, kf.Frame));
+            var canMove = lowest <= highest;
+            if(canMove && diffFrame < 0)
+                diffFrame = Math.Max(diffFrame, Math.Min(0, frameMin - lowest));
+            else if(canMove)
+                diffFrame = Math.Min(diffFrame, Math.Max(0, frameMax - highest));
+            canMove &= diffFrame != 0;
 
             if(canMove)
             {
@@ -711,6 +716,11 @@ public class ImSequencer
                     if(kf != null)
                         kf.Frame += diffFrame;
                 }
+
+                // Past another one? They're read from left to right.
+                foreach(var trackIndex in state.SelectedKeyframes.Select(sk => sk.TrackIndex).Distinct())
+                    if(GetTrack(tracks, trackIndex) is { } moved)
+                        moved.Keyframes = [.. moved.Keyframes.OrderBy(k => k.Frame)];
 
                 state.MovingPos += (int)Math.Round(diffFrame * state.FramePixelWidth);
                 ret = true;

@@ -127,6 +127,8 @@ public class LightTransformCapability : LightCapability, ITransformable, IHistor
 
         IsAdvancedGismoVisible = _configurationService.Configuration.Posing.IsAdvancedGizmoEnabled;
 
+        _lastSnapProps = ReadProps();
+
         Widget = new LightTransformWidget(this);
     }
 
@@ -161,11 +163,15 @@ public class LightTransformCapability : LightCapability, ITransformable, IHistor
     }
 
     public object CaptureInitialState()
-        => new LightStack(GameLight.SpawnPosition, GameLight.SpawnRotation, GameLight.SpawnScale, ReadProps());
+        => new LightStack(GameLight.SpawnPosition, GameLight.SpawnRotation, GameLight.SpawnScale, _propsBefore ?? ReadProps());
+
+    // How it was before this change: the first undo goes back to that.
+    private LightProps? _propsBefore;
 
     public void Snapshot()
     {
         var props = ReadProps();
+        _propsBefore = _lastSnapProps ?? props;
         _lastSnapProps = props;
         _historyService.Snapshot(Entity.Id, this, new LightStack(StructsTransform.Position, StructsTransform.Rotation, StructsTransform.Scale, props));
     }

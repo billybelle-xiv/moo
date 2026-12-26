@@ -232,6 +232,10 @@ public unsafe class LightingService : MediatorSubscriberBase
 
     public Entity? AddWorldLight(BrioLight* light)
     {
+        // Once is enough. A second time, its changed settings would count as the map's own and stay after GPose.
+        if(_handledLights.AsEnumerable().Any(l => l.Address == (nint)light))
+            return null;
+
         if(_worldGameLights.Contains((nint)light))
         {
             var blight = new Light(light, light->Transform.Position, light->Transform.Rotation, light->Transform.Scale, true);
@@ -364,6 +368,8 @@ public unsafe class LightingService : MediatorSubscriberBase
                 Brio.Log.Error("Couldn't read the light to clone it.");
                 return;
             }
+            if(_lightEntities.Components[sourceLight.EntityIndex] is { } from && ReferenceEquals(from.GameLight, sourceLight))
+                (dto.FriendlyName, dto.ColorTag) = (from.RawName, from.ColorTag);
             SpawnFromDTO(dto);
         });
     }

@@ -97,6 +97,17 @@ public class TimelineSequencerEditor(TimelineService timelineService, Configurat
                         state.SelectedEntry = matchIndex;
                 }
 
+                // Capturing a new bone sorts the list again: the keyframes you selected may be in another row now.
+                if(state.SelectedKeyframes.Count > 0 && state.SelectedKeyframes.Any(sk => sk.TrackIndex < 0 || sk.TrackIndex >= host.Tracks.Count || !host.Tracks[sk.TrackIndex].Keyframes.Exists(k => k.Id == sk.KeyframeId)))
+                {
+                    var ids = state.SelectedKeyframes.Select(sk => sk.KeyframeId).ToHashSet();
+                    state.SelectedKeyframes.Clear();
+                    for(var t = 0; t < host.Tracks.Count; t++)
+                        foreach(var k in host.Tracks[t].Keyframes)
+                            if(ids.Contains(k.Id))
+                                state.SelectedKeyframes.Add(new SelectedKeyframe(t, k.Id));
+                }
+
                 var entryBeforeDraw = state.SelectedEntry;
 
                 var frame = _timelineService.CurrentFrame;
@@ -287,11 +298,14 @@ public class TimelineSequencerEditor(TimelineService timelineService, Configurat
         if(keyframe.Camera.HasValue)
         {
             var camera = keyframe.Camera.Value;
+            var turned = camera.Rotation * MathHelpers.RadiansToDegrees;
 
             var posChanged = ImBrio.DragFloat3("###inspector_cam_position", ref camera.Position, 0.01f, FontAwesomeIcon.ArrowsUpDownLeftRight, "Position").didChange;
             ImBrio.VerticalPadding(2);
-            var rotChanged = ImBrio.DragFloat3("###inspector_cam_rotation", ref camera.Rotation, 1f, FontAwesomeIcon.ArrowsSpin, "Rotation").didChange;
+            var rotChanged = ImBrio.DragFloat3("###inspector_cam_rotation", ref turned, 0.5f, FontAwesomeIcon.ArrowsSpin, "Rotation").didChange;
 
+            if(rotChanged)
+                camera.Rotation = turned * MathHelpers.DegreesToRadians;
             if(posChanged || rotChanged)
             {
                 keyframe.Camera = camera;
@@ -418,9 +432,6 @@ public class TimelineSequencerEditor(TimelineService timelineService, Configurat
             changed = true;
         }
 
-        if((InterpolationMode)mode == InterpolationMode.Step)
-            changed = true;
-
         var preset = MatchPreset(representative.P1, representative.P2);
         if(ImGui.Combo("Preset", ref preset, _presetNames, _presetNames.Length) && preset < _presetP1.Length)
         {
@@ -521,8 +532,8 @@ public class TimelineSequencerEditor(TimelineService timelineService, Configurat
             return null;
 
         var newFrame = source.Frame + 1;
-        if(track.Keyframes.Any(k => k.Frame == newFrame))
-            return null;
+        while(track.Keyframes.Any(k => k.Frame == newFrame)) // the next free spot
+            newFrame++;
 
         var duplicate = new TrackKeyframe(newFrame, source.Transform)
         {

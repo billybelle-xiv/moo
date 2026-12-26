@@ -85,7 +85,7 @@ public class ReferenceImageService : MediatorSubscriberBase
 
         ImGui.SetNextWindowBgAlpha(showChrome ? 0.7f : 0.0f);
         ImGui.SetNextWindowSizeConstraints(new Vector2(100, 100), new Vector2(float.MaxValue, float.MaxValue));
-        ImGui.SetNextWindowSize(new Vector2(800, 600), ImGuiCond.Appearing);
+        ImGui.SetNextWindowSize(new Vector2(800, 600) * ImGuiHelpers.GlobalScale, ImGuiCond.Once);
 
         using(ImRaii.PushStyle(ImGuiStyleVar.WindowBorderSize, 0f))
             windowVisible = ImGui.Begin($"###ref_img_{entity.Id}", ref isOpen, flags);

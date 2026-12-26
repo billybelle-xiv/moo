@@ -24,6 +24,7 @@ public class FolderEntity : Entity
 
     public bool AreChildrenHidden { get; set; }
     public bool IsEditable { get; set; } = true;
+    public bool StartCollapsed { get; set; } // the list closes it the first time it sees it
 
     public FolderEntity(string name, IServiceProvider serviceProvider) : base($"folder_{Guid.NewGuid():N}", serviceProvider)
     {

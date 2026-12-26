@@ -220,6 +220,26 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
             return made;
         });
 
+    /// <summary>BillyBrio: one thing from the scatter brush, right into its folder. Only on the game's own thread.</summary>
+    public IWorldObject? SpawnPainted(ObjectPathKind kind, string path, string name, Transform transform, FolderEntity folder)
+    {
+        IWorldObject? made = kind == ObjectPathKind.SharedGroup ? SpawnFurnitureInternal(path) : SpawnBgObjectInternal(path);
+        if(made is null)
+            return null;
+        if(!made.IsValid)
+        {
+            Destroy(made);
+            return null;
+        }
+        made.SetName(name);
+        made.OriginalTransform = transform;
+        made.SetTransform(transform);
+        MoveToFolder(made, folder);
+        return made;
+    }
+
+    public void RemovePainted(IWorldObject obj) => DestroyWhenLoaded(obj);
+
     // Taking a group away while the game is still loading its pieces is asking for trouble.
     private void DestroyWhenLoaded(IWorldObject obj)
     {

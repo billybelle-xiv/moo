@@ -56,9 +56,12 @@ public sealed class WorldCatalog : IDisposable
     private readonly Dictionary<string, Entry> _known = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Entry> _shipped = new(StringComparer.Ordinal); // the list that comes with the plugin
     private Dictionary<string, string> _betterNames = new(StringComparer.Ordinal);
+    private readonly Task _loading;
+    private long _shownAt; // when the other tabs last got the new names
     private CancellationTokenSource? _stop;
     private readonly Stopwatch _time = new();
     private int _doneAtStart;
+    private volatile bool _damaged;
 
     /// <summary>Only there in the test build and in one you built yourself.</summary>
     public bool Available { get; }
@@ -90,7 +93,7 @@ public sealed class WorldCatalog : IDisposable
         _reader = new ModelReader(data);
         Available = plugin.IsDev || plugin.IsTesting;
         Folder = Path.Combine(plugin.ConfigDirectory.FullName, "World catalog");
-        _ = Task.Run(Load);
+        _loading = Task.Run(Load);
     }
 
     private void Load()
@@ -129,7 +132,7 @@ public sealed class WorldCatalog : IDisposable
                             if(JsonSerializer.Deserialize<Entry>(line) is { Path.Length: > 0 } entry)
                                 _known[entry.Path] = entry;
                         }
-                        catch(JsonException) { } // half a line, from when the game closed: that one is done again
+                        catch(JsonException) { _damaged = true; } // half a line, from when the game closed: that one is done again
                     }
                 }
                 if(File.Exists(NamesFile))
@@ -149,6 +152,25 @@ public sealed class WorldCatalog : IDisposable
             return _known.GetValueOrDefault(path) ?? _shipped.GetValueOrDefault(path);
     }
 
+    /// <summary>How far a model reaches in every direction, from its own middle. Reads files: not for the game's own thread.</summary>
+    public (Vector3 Min, Vector3 Max)? BoundsOf(string path)
+    {
+        try
+        {
+            Vector3 min = new(float.MaxValue), max = new(float.MinValue);
+            foreach(var part in _reader.Read(path))
+                foreach(var i in part.Triangles)
+                    if(float.IsFinite(part.Points[i].LengthSquared()))
+                        (min, max) = (Vector3.Min(min, part.Points[i]), Vector3.Max(max, part.Points[i]));
+            return max.X >= min.X ? (min, max) : null;
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Verbose(ex, $"[World catalog] Couldn't measure {path}.");
+            return null;
+        }
+    }
+
     /// <summary>The best name there is, or null.</summary>
     public string? NameOf(string path)
     {
@@ -161,6 +183,7 @@ public sealed class WorldCatalog : IDisposable
     /// <summary>The whole world from the list that comes with the plugin, without looking around first. Null when there is none.</summary>
     public PlaceCatalog.World? ShippedWorld()
     {
+        _loading.Wait(); // (called in the background) it may still be reading the list
         List<Entry> all;
         lock(_lock)
             all = [.. _shipped.Values];
@@ -186,12 +209,13 @@ public sealed class WorldCatalog : IDisposable
         {
             try
             {
+                await _loading; // or things you already have would be done again
                 await Run(everything, stop);
                 Status = "All done!";
             }
             catch(OperationCanceledException)
             {
-                Status = "Stopped. Start goes on where it was.";
+                Status = "Stopped. It goes on from here whenever you like.";
             }
             catch(Exception ex)
             {
@@ -257,7 +281,8 @@ public sealed class WorldCatalog : IDisposable
         var todo = new List<PlaceCatalog.Piece>();
         var used = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase); // names given so far
         int sheet = 0;
-        bool older = false;
+        bool older = _damaged; // half a line at the end would spoil the next one
+        _damaged = false;
         lock(_lock)
         {
             var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -424,6 +449,12 @@ public sealed class WorldCatalog : IDisposable
         }
         Done += entries.Count;
         WithoutPicture += entries.Count(e => e.Sheet == 0);
+        // The other tabs sort everything again for this, so not after every few things.
+        if(Environment.TickCount64 - _shownAt > 20_000)
+        {
+            _shownAt = Environment.TickCount64;
+            Version++;
+        }
     }
 
     // ---------- Pictures the moment you see them ----------
