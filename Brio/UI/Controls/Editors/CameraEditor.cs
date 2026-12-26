@@ -293,17 +293,21 @@ public static class CameraEditor
 
                 ImBrio.VerticalSeparator(24);
 
-                if(ImBrio.FontIconButton("undo", FontAwesomeIcon.Reply, "Undo", capability.CanUndo) || (InputManagerService.ActionKeysPressedLastFrame(InputAction.Posing_Undo) && capability.CanUndo))
+                if(ImBrio.FontIconButton("undo", FontAwesomeIcon.Reply, "Undo", capability.CanUndo) || InputManagerService.ActionKeysPressedOnce(InputAction.Posing_Undo, capability.CanUndo, "camera"))
                 {
                     capability.Undo();
                 }
 
                 ImGui.SameLine();
 
-                if(ImBrio.FontIconButton("redo", FontAwesomeIcon.Share, "Redo", capability.CanRedo) || (InputManagerService.ActionKeysPressedLastFrame(InputAction.Posing_Redo) && capability.CanRedo))
+                if(ImBrio.FontIconButton("redo", FontAwesomeIcon.Share, "Redo", capability.CanRedo) || InputManagerService.ActionKeysPressedOnce(InputAction.Posing_Redo, capability.CanRedo, "camera"))
                 {
                     capability.Redo();
                 }
+
+                ImGui.SameLine();
+
+                ImBrio.CompareEye("compare", capability.CanCompare, capability.IsShowingBefore, capability.ToggleBefore, capability.CompareFromHere);
 
                 ImBrio.VerticalSeparator(24);
 
@@ -363,7 +367,7 @@ public static class CameraEditor
                     if(ImBrio.SeparatorTextButton("Properties", FontAwesomeIcon.Undo, "Reset to Default"))
                     {
                         camera.FoV = 0f;
-                        camera.PivotRotation = 0;
+                        camera.PivotRotation = camera.LevelPivot;
                         camera.FreeCamValues.MovementSpeed = capability._configurationService.Configuration.Interface.DefaultFreeCameraMovementSpeed;
                         camera.FreeCamValues.MouseSensitivity = capability._configurationService.Configuration.Interface.DefaultFreeCameraMouseSensitivity;
                         capability.Snapshot();
@@ -406,9 +410,9 @@ public static class CameraEditor
 
                 ImGui.SameLine();
 
-                if(ImBrio.FontIconButtonRight("resetRotation", FontAwesomeIcon.Undo, 1f, "Reset", pivoRotation != 0))
+                if(ImBrio.FontIconButtonRight("resetRotation", FontAwesomeIcon.Undo, 1f, "Reset", pivoRotation != camera.LevelPivot))
                 {
-                    camera.PivotRotation = 0;
+                    camera.PivotRotation = camera.LevelPivot;
                     capability.Snapshot();
                 }
 
@@ -502,7 +506,7 @@ public static class CameraEditor
 
                     ImBrio.VerticalSeparator(24);
 
-                    if(ImBrio.ToggelFontIconButton("save", FontAwesomeIcon.BookBookmark, new Vector2(25, 0), camera.FreeCamValues.Move2D, tooltip: "Presets"))
+                    if(ImBrio.ToggelFontIconButton("save", FontAwesomeIcon.BookBookmark, new Vector2(25, 0), false, tooltip: "Camera Presets"))
                     {
                         ImGui.OpenPopup("DrawPresetPopup");
                     }
@@ -511,17 +515,21 @@ public static class CameraEditor
 
                     ImBrio.VerticalSeparator(24);
 
-                    if(ImBrio.FontIconButton("undo", FontAwesomeIcon.Reply, "Undo", capability.CanUndo) || (InputManagerService.ActionKeysPressedLastFrame(InputAction.Posing_Undo) && capability.CanUndo))
+                    if(ImBrio.FontIconButton("undo", FontAwesomeIcon.Reply, "Undo", capability.CanUndo) || InputManagerService.ActionKeysPressedOnce(InputAction.Posing_Undo, capability.CanUndo, "camera"))
                     {
                         capability.Undo();
                     }
 
                     ImGui.SameLine();
 
-                    if(ImBrio.FontIconButton("redo", FontAwesomeIcon.Share, "Redo", capability.CanRedo) || (InputManagerService.ActionKeysPressedLastFrame(InputAction.Posing_Redo) && capability.CanRedo))
+                    if(ImBrio.FontIconButton("redo", FontAwesomeIcon.Share, "Redo", capability.CanRedo) || InputManagerService.ActionKeysPressedOnce(InputAction.Posing_Redo, capability.CanRedo, "camera"))
                     {
                         capability.Redo();
                     }
+
+                    ImGui.SameLine();
+
+                    ImBrio.CompareEye("compare", capability.CanCompare, capability.IsShowingBefore, capability.ToggleBefore, capability.CompareFromHere);
 
                     //
 
@@ -564,7 +572,7 @@ public static class CameraEditor
                         {
                             camera.Zoom = 2.5f;
                             camera.FoV = 0f;
-                            camera.PivotRotation = 0;
+                            camera.PivotRotation = camera.LevelPivot;
                             capability.Snapshot();
                         }
 
@@ -626,9 +634,9 @@ public static class CameraEditor
 
                     ImGui.SameLine();
 
-                    if(ImBrio.FontIconButtonRight("resetRotation", FontAwesomeIcon.Undo, 1f, "Reset", pivotRotation != 0))
+                    if(ImBrio.FontIconButtonRight("resetRotation", FontAwesomeIcon.Undo, 1f, "Reset", pivotRotation != camera.LevelPivot))
                     {
-                        camera.PivotRotation = 0;
+                        camera.PivotRotation = camera.LevelPivot;
                         capability.Snapshot();
                     }
 
@@ -691,7 +699,7 @@ public static class CameraEditor
     {
         var camera = capability.VirtualCamera;
 
-        using(ImRaii.Disabled(camera.IsSelectingActor))
+        using(ImRaii.Disabled(!camera.IsSelectingActor && camera.SelectedActorName == "Select an actor to track"))
             if(ImBrio.SeparatorTextButton("Target Entity", FontAwesomeIcon.Undo, "Target Entity"))
             {
                 camera.TargetOffset = new Vector3(0);
@@ -703,7 +711,7 @@ public static class CameraEditor
             if(ImBrio.FontIconButton("recenter_on_selected", FontAwesomeIcon.Bullseye, "Recenter on Selected Actor"))
             {
                 var entity = capability._entityManager.SelectedEntity;
-                if(entity is ActorEntity actor)
+                if(entity is ActorEntity actor && actor.GameObject.GetDrawObject<DrawObject>() != null)
                 {
                     capability.VirtualCamera.SelectedActorName = $"Selected: [ {actor.FriendlyName} ]";
                     camera.TargetOffset = (actor.GameObject.GetDrawObject<DrawObject>()->Object.Position - ((GameObject*)actor.GameObject.Address)->Position);

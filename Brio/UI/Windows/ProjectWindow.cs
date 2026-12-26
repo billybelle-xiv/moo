@@ -48,7 +48,7 @@ public class ProjectWindow : Window, IDisposable
     public override void PreDraw()
     {
         this.Size = new Vector2(440, 500);
-        ImGui.SetNextWindowPos(new Vector2((ImGui.GetIO().DisplaySize.X - Size!.Value.X) / 2, (ImGui.GetIO().DisplaySize.Y - Size!.Value.Y) / 2), ImGuiCond.Appearing);
+        ImGui.SetNextWindowPos(new Vector2((ImGui.GetIO().DisplaySize.X - (Size!.Value.X * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale)) / 2, (ImGui.GetIO().DisplaySize.Y - (Size!.Value.Y * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale)) / 2), ImGuiCond.Appearing);
     }
 
     public override void Draw()
@@ -119,7 +119,7 @@ public class ProjectWindow : Window, IDisposable
 
             using(ImRaii.Disabled(selectedItem is null))
             {
-                if(ImBrio.Button("Load", FontAwesomeIcon.FileImport, new(120, 0), centerTest: true, tooltip: "Load Project"))
+                if(ImBrio.Button("Load", FontAwesomeIcon.FileImport, new(120 * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale, 0), centerTest: true, tooltip: "Load Project"))
                 {
                     _projectSystem.LoadProject(selectedItem!, destroyAll, useRelativeLightPositions, useRelativeWorldObjectPositions, importOptions);
                 }
@@ -159,7 +159,7 @@ public class ProjectWindow : Window, IDisposable
             }
             using(ImRaii.Disabled(selectedItem is null))
             {
-                if(ImBrio.HoldButton("proj_delete", "Delete", FontAwesomeIcon.Trash, 1.1f, new(120, 0), centerTest: true, tooltip: "[HOLD]\nDelete Project"))
+                if(ImBrio.HoldButton("proj_delete", "Delete", FontAwesomeIcon.Trash, 1.1f, new(120 * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale, 0), centerTest: true, tooltip: "[HOLD]\nDelete Project"))
                 {
                     _projectSystem.DeleteProject(selectedItem!);
                     selectedItem = null;

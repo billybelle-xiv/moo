@@ -98,16 +98,6 @@ public class LightEntity(IGameLight gameLight, IServiceProvider provider) : Tran
     {
         if(!GameLight.IsValid) return;
 
-        if(GameLight.IsWorldLight)
-        {
-            if(visible)
-                GameLight.GameLight->RenderLight->Intensity = 0f;
-            else
-                GameLight.GameLight->RenderLight->Intensity = 1f;
-
-            return;
-        }
-
         GameLight.SetVisibility(visible);
     }
 

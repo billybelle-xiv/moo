@@ -17,8 +17,8 @@ public unsafe class Light : IGameLight, IDisposable
     public BrioLight* GameLight => _gameLight;
     public IntPtr Address => (nint)GameLight;
 
-    public Vector3 Position => GameLight->Transform.Position;
-    public Quaternion Rotation => GameLight->Transform.Rotation;
+    public Vector3 Position => GameLight != null ? GameLight->Transform.Position : SpawnPosition;
+    public Quaternion Rotation => GameLight != null ? GameLight->Transform.Rotation : SpawnRotation;
 
     public Vector3 SpawnPosition { get; set; }
     public Quaternion SpawnRotation { get; set; }
@@ -28,6 +28,7 @@ public unsafe class Light : IGameLight, IDisposable
     public bool IsAdvancedGismoVisible { get; set; } = false;
     public bool NeedsUpdate { get; set; }
     public bool IsWorldLight { get; init; }
+    public float WorldIntensity { get; set; } = 1f;
 
     public bool IsGPoseLight { get; set; }
     public uint GposeLightIndex { get; set; }
@@ -83,6 +84,9 @@ public unsafe class Light : IGameLight, IDisposable
         }
     }
 
+    /// <summary>The game deleted it: nothing may read it from here on.</summary>
+    public void Gone() => _gameLight = null;
+
     public void Update()
     {
         if(IsValid)
@@ -105,7 +109,12 @@ public unsafe interface IGameLight
     public int EntityIndex { get; }
     public bool IsValid { get; }
     public bool NeedsUpdate { get; set; }
-    public bool IsVisible => GameLight != null && GameLight->VisibilityFlags != 0;
+    /// <summary>A light of the map itself is switched by its brightness: this is what it was.</summary>
+    public float WorldIntensity { get; set; }
+
+    public bool IsVisible => GameLight != null && (IsWorldLight
+        ? GameLight->RenderLight != null && GameLight->RenderLight->Intensity != 0f
+        : GameLight->VisibilityFlags != 0);
 
     public Vector3 SpawnPosition { get; set; }
     public Quaternion SpawnRotation { get; set; }
@@ -124,22 +133,27 @@ public unsafe interface IGameLight
     public uint GposeLightIndex { get; set; }
 
     public void Destroy();
+    public void Gone();
     public void Update();
     public void CopyFrom(BrioLight data);
-    public void ToggleLight()
-    {
-        if(IsWorldLight)
-        {
-            if(GameLight->RenderLight->Intensity > 0f)
-                GameLight->RenderLight->Intensity = 0f;
-            else
-                GameLight->RenderLight->Intensity = 1f;
+    public void ToggleLight() => SetVisibility(!IsVisible);
 
+    public void SetVisibility(bool visible)
+    {
+        if(GameLight == null)
+            return;
+
+        if(!IsWorldLight)
+        {
+            GameLight->VisibilityFlags = (byte)(visible ? 79 : 0);
             return;
         }
 
-        GameLight->VisibilityFlags = (byte)(GameLight->VisibilityFlags == 0 ? 79 : 0);
+        var light = GameLight->RenderLight;
+        if(light == null || visible == IsVisible)
+            return;
+        if(!visible)
+            WorldIntensity = light->Intensity;
+        light->Intensity = visible ? WorldIntensity : 0f;
     }
-
-    public void SetVisibility(bool visible) => GameLight->VisibilityFlags = (byte)(visible ? 79 : 0);
 }

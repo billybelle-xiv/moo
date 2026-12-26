@@ -49,6 +49,12 @@ public class Bone(int index, Skeleton skeleton, PartialSkeleton partial)
     internal PoseInfoSlot PoseInfoSlot;
     internal BonePoseInfo? CachedPoseInfo;
 
+    // The same for the overlay's filter.
+    internal BoneFilter? FilteredBy;
+    internal int FilterVersion;
+    internal PoseInfoSlot FilterSlot;
+    internal bool FilterAllows;
+
     public Transform LastTransform = Transform.Identity;
     public Transform LastRawTransform = Transform.Identity;
 

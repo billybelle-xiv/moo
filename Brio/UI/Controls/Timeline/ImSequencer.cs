@@ -18,7 +18,7 @@ using System.Numerics;
 
 namespace Brio.UI.Controls.Timeline;
 
-public class ImRect(Vector2 min, Vector2 max)
+public readonly struct ImRect(Vector2 min, Vector2 max)
 {
     public Vector2 Min { get; } = min;
     public Vector2 Max { get; } = max;
@@ -95,6 +95,8 @@ public class ImSequencer
         public float LeftOffset;
         public float ItemHeight;
         public float Scale;
+        public bool Hovered;     // the mouse is really on the rows (not on a window over them, or below the edge)
+        public int FirstRow, LastRow; // the ones on screen
     }
 
     private static TimelineTrack? GetTrack(List<TimelineTrack> tracks, int index) => index >= 0 && index < tracks.Count ? tracks[index] : null;
@@ -190,7 +192,10 @@ public class ImSequencer
                     LegendWidth = state.LegendWidth,
                     LeftOffset = leftOffset,
                     ItemHeight = itemHeight,
-                    Scale = scale
+                    Scale = scale,
+                    Hovered = ImGui.IsWindowHovered(ImGuiHoveredFlags.AllowWhenBlockedByActiveItem),
+                    FirstRow = Math.Max(0, (int)((canvasPos.Y + itemHeight - contentMin.Y) / itemHeight) - 1),
+                    LastRow = (int)((canvasPos.Y + itemHeight + childFrameSize.Y - contentMin.Y) / itemHeight) + 1
                 };
 
                 var totalPossibleStripes = (int)((ctx.ContentMax.Y - ctx.ContentMin.Y) / ctx.ItemHeight);
@@ -307,7 +312,7 @@ public class ImSequencer
 
     private void DrawTrackStripes(RenderContext ctx, int visibleTrackCount)
     {
-        for(var i = 0; i < visibleTrackCount; i++)
+        for(var i = ctx.FirstRow; i < visibleTrackCount && i <= ctx.LastRow; i++)
         {
             var col = (i & 1) != 0 ? ImGui.GetColorU32(ColorStripe1) : ImGui.GetColorU32(ColorStripe2);
             var pos = new Vector2(ctx.ContentMin.X + ctx.LeftOffset, ctx.ContentMin.Y + ctx.ItemHeight * i + ctx.Scale);
@@ -378,7 +383,7 @@ public class ImSequencer
         ctx.DrawList.PushClipRect(ctx.ContentMin, new Vector2(ctx.ContentMin.X + ctx.LegendWidth, ctx.ContentMax.Y), true);
         try
         {
-            for(var i = 0; i < visibleTracks.Count; i++)
+            for(var i = ctx.FirstRow; i < visibleTracks.Count && i <= ctx.LastRow; i++)
             {
                 var track = visibleTracks[i];
                 var indent = track.Depth * 14f * ctx.Scale;
@@ -410,7 +415,7 @@ public class ImSequencer
                     var hitHalf = new Vector2(8f * ctx.Scale, 8f * ctx.Scale);
 
                     var arrowRect = new ImRect(center - hitHalf, center + hitHalf);
-                    hoveredArrow = arrowRect.Contains(ctx.IO.MousePos);
+                    hoveredArrow = ctx.Hovered && arrowRect.Contains(ctx.IO.MousePos);
                     var color = ImGui.GetColorU32(hoveredArrow ? ImGuiCol.Text : ImGuiCol.TextDisabled);
 
                     if(hoveredArrow && ImGui.IsMouseClicked(0))
@@ -424,7 +429,7 @@ public class ImSequencer
 
                 var muteCenter = new Vector2(ctx.ContentMin.X + ctx.LegendWidth - (12f * ctx.Scale), ctx.ContentMin.Y + i * ctx.ItemHeight + (ctx.ItemHeight / 2f));
                 var muteRect = new ImRect(muteCenter - new Vector2(8f * ctx.Scale, 8f * ctx.Scale), muteCenter + new Vector2(8f * ctx.Scale, 8f * ctx.Scale));
-                var hoveredMute = muteRect.Contains(ctx.IO.MousePos);
+                var hoveredMute = ctx.Hovered && muteRect.Contains(ctx.IO.MousePos);
 
                 if(hoveredMute && ImGui.IsMouseClicked(0))
                     track.IsMuted = !track.IsMuted;
@@ -434,7 +439,7 @@ public class ImSequencer
                 var muteTextSize = ImGui.CalcTextSize(muteLabel);
                 ctx.DrawList.AddText(muteCenter - (muteTextSize * 0.5f), muteColor, muteLabel);
 
-                if(!hoveredArrow && !hoveredMute && rowRect.Contains(ctx.IO.MousePos) && ImGui.IsMouseClicked(0))
+                if(!hoveredArrow && !hoveredMute && ctx.Hovered && rowRect.Contains(ctx.IO.MousePos) && ImGui.IsMouseClicked(0))
                     selectedEntry = absoluteIndex;
 
                 var nameColor = ImGui.GetColorU32(track.IsMuted ? ImGuiCol.TextDisabled : ColorLegendText);
@@ -446,7 +451,7 @@ public class ImSequencer
             ctx.DrawList.PopClipRect();
         }
 
-        for(var i = 0; i < visibleTracks.Count; i++)
+        for(var i = ctx.FirstRow; i < visibleTracks.Count && i <= ctx.LastRow; i++)
         {
             var absoluteIndex = tracks.IndexOf(visibleTracks[i]);
             if(selectedEntry == absoluteIndex)
@@ -465,7 +470,7 @@ public class ImSequencer
         ctx.DrawList.PushClipRect(new Vector2(ctx.ContentMin.X + ctx.LeftOffset, ctx.ContentMin.Y), ctx.ContentMax, true);
         try
         {
-            for(var i = 0; i < visibleTracks.Count; i++)
+            for(var i = ctx.FirstRow; i < visibleTracks.Count && i <= ctx.LastRow; i++)
             {
                 var track = visibleTracks[i];
                 var absoluteIndex = tracks.IndexOf(track);
@@ -477,7 +482,7 @@ public class ImSequencer
                     var size = KeyframeHalfSize * ctx.Scale;
                     var keyframeRect = new ImRect(new Vector2(x - size, y - size), new Vector2(x + size, y + size));
 
-                    var isHovered = keyframeRect.Contains(ctx.IO.MousePos);
+                    var isHovered = ctx.Hovered && ctx.IO.MousePos.X >= ctx.ContentMin.X + ctx.LeftOffset && keyframeRect.Contains(ctx.IO.MousePos);
                     var isSelected = state.SelectedKeyframes.Contains(new SelectedKeyframe(absoluteIndex, kf.Id));
 
                     if(isHovered && ImGui.IsMouseClicked((ImGuiMouseButton)1))
@@ -561,7 +566,7 @@ public class ImSequencer
     private void HandleSelectionAndInput(RenderContext ctx, ImSequencerState state, List<TimelineTrack> tracks, List<TimelineTrack> visibleTracks, ref int selectedEntry, bool clickedOnKeyframe, ref bool requestContextMenu)
     {
         var contentRect = new ImRect(ctx.ContentMin, ctx.ContentMax);
-        var clickedOnContent = ImGui.IsMouseClicked(0) && contentRect.Contains(ctx.IO.MousePos) && ImGui.IsWindowFocused();
+        var clickedOnContent = ImGui.IsMouseClicked(0) && ctx.Hovered && contentRect.Contains(ctx.IO.MousePos) && ImGui.IsWindowFocused();
         var clickedOnTrackArea = clickedOnContent && ctx.IO.MousePos.X > ctx.ContentMin.X + ctx.LeftOffset;
 
         if(state.IsBoxSelecting)
@@ -587,7 +592,7 @@ public class ImSequencer
                 selectedEntry = tracks.IndexOf(visibleTracks[clickedRow]);
         }
 
-        if(ImGui.IsMouseClicked((ImGuiMouseButton)1) && contentRect.Contains(ctx.IO.MousePos) && !clickedOnKeyframe)
+        if(ImGui.IsMouseClicked((ImGuiMouseButton)1) && ctx.Hovered && contentRect.Contains(ctx.IO.MousePos) && !clickedOnKeyframe)
         {
             var hoveredRow = (int)((ctx.IO.MousePos.Y - ctx.ContentMin.Y) / ctx.ItemHeight);
             state.ContextTrackIndex = hoveredRow >= 0 && hoveredRow < visibleTracks.Count ? tracks.IndexOf(visibleTracks[hoveredRow]) : -1;
@@ -629,7 +634,8 @@ public class ImSequencer
             new Vector2(ctx.CanvasPos.X + ctx.LeftOffset, ctx.CanvasPos.Y),
             new Vector2(ctx.CanvasPos.X + ctx.CanvasSize.X, ctx.CanvasPos.Y + ctx.ItemHeight));
 
-        if(!state.IsDragging && !state.IsBoxSelecting && topRect.Contains(ctx.IO.MousePos) && ctx.IO.MouseDown[0])
+        if(!state.IsDragging && !state.IsBoxSelecting && topRect.Contains(ctx.IO.MousePos) && ImGui.IsMouseClicked(0)
+            && ImGui.IsWindowHovered(ImGuiHoveredFlags.RootAndChildWindows | ImGuiHoveredFlags.AllowWhenBlockedByActiveItem))
             state.MovingCurrentFrame = true;
 
         if(state.MovingCurrentFrame)

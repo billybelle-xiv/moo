@@ -1,5 +1,6 @@
 ﻿using Brio.UI.Theming;
 using Dalamud.Plugin;
+using Dalamud.Plugin.Services;
 using System;
 using System.Reflection;
 
@@ -23,9 +24,11 @@ public class ConfigurationService : IDisposable
 
     public string ConfigDirectory => _pluginInterface.ConfigDirectory.FullName;
 
-    public ConfigurationService(IDalamudPluginInterface pluginInterface)
+    public ConfigurationService(IDalamudPluginInterface pluginInterface, IFramework framework)
     {
         Instance = this;
+        _framework = framework;
+        _framework.Update += OnUpdate;
         _pluginInterface = pluginInterface;
 
         CopySettingsFromRegularBrio(pluginInterface);
@@ -38,6 +41,15 @@ public class ConfigurationService : IDisposable
         {
             Brio.Log.Error(ex, "Couldn't read the settings file, starting with default settings.");
             Configuration = new Configuration();
+            try // the next save would write over it, and there may be something left to rescue
+            {
+                if(_pluginInterface.ConfigFile.Exists)
+                    System.IO.File.Copy(_pluginInterface.ConfigFile.FullName, _pluginInterface.ConfigFile.FullName + ".broken", true);
+            }
+            catch(Exception copyEx)
+            {
+                Brio.Log.Warning(copyEx, "Couldn't keep a copy of the damaged settings file.");
+            }
         }
 
         // The new look: move Brio's default theme over to BillyBrio's. Anyone who picked a theme keeps it.
@@ -106,9 +118,43 @@ public class ConfigurationService : IDisposable
             CopyFolder(dir, System.IO.Path.Combine(to, System.IO.Path.GetFileName(dir)));
     }
 
+    private readonly IFramework _framework;
+    private long _changedAt, _firstChangeAt; // 0: nothing to write
+
+    /// <summary>
+    /// Writes the settings half a second after the last change. Dragging a slider changes them many
+    /// times a second, and writing the whole file every time made it stutter.
+    /// </summary>
     public void Save()
     {
-        _pluginInterface.SavePluginConfig(Configuration);
+        long now = Math.Max(1, Environment.TickCount64);
+        System.Threading.Interlocked.CompareExchange(ref _firstChangeAt, now, 0);
+        System.Threading.Interlocked.Exchange(ref _changedAt, now);
+    }
+
+    private void OnUpdate(IFramework framework)
+    {
+        long changed = System.Threading.Interlocked.Read(ref _changedAt);
+        if(changed == 0)
+            return;
+
+        long now = Environment.TickCount64;
+        if(now - changed >= 500 || now - System.Threading.Interlocked.Read(ref _firstChangeAt) >= 5000)
+            SaveNow();
+    }
+
+    private void SaveNow()
+    {
+        System.Threading.Interlocked.Exchange(ref _changedAt, 0);
+        System.Threading.Interlocked.Exchange(ref _firstChangeAt, 0);
+        try
+        {
+            _pluginInterface.SavePluginConfig(Configuration);
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Error(ex, "Couldn't write the settings file.");
+        }
     }
 
     public void ApplyChange(bool save = true)
@@ -128,7 +174,9 @@ public class ConfigurationService : IDisposable
 
     public void Dispose()
     {
-        Save();
+        _framework.Update -= OnUpdate;
+        global::Brio.Core.BeforeView.EndAll(onlySettings: true);
+        SaveNow();
     }
 
     public static void OpenConfigFolder(IDalamudPluginInterface pluginInterface)

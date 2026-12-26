@@ -181,6 +181,8 @@ public struct ActorAppearance()
             actorAppearance.Weapons.MainHand.Stain0 = (byte)npc.DyeMainHand.RowId;
             actorAppearance.Weapons.MainHand.Stain1 = (byte)npc.Dye2MainHand.RowId;
         }
+        else if(npc.Dye2MainHand.RowId != 0) // only the second one
+            actorAppearance.Weapons.MainHand.Stain1 = (byte)npc.Dye2MainHand.RowId;
 
         if(npc.ModelOffHand != 0)
             actorAppearance.Weapons.OffHand.Value = npc.ModelOffHand;
@@ -190,6 +192,8 @@ public struct ActorAppearance()
             actorAppearance.Weapons.OffHand.Stain0 = (byte)npc.DyeOffHand.RowId;
             actorAppearance.Weapons.OffHand.Stain1 = (byte)npc.Dye2OffHand.RowId;
         }
+        else if(npc.Dye2OffHand.RowId != 0) // only the second one
+            actorAppearance.Weapons.OffHand.Stain1 = (byte)npc.Dye2OffHand.RowId;
 
         if(npc.ModelHead != 0)
             actorAppearance.Equipment.Head.Value = npc.ModelHead;
@@ -199,6 +203,8 @@ public struct ActorAppearance()
             actorAppearance.Equipment.Head.Stain0 = (byte)npc.DyeHead.RowId;
             actorAppearance.Equipment.Head.Stain1 = (byte)npc.Dye2Head.RowId;
         }
+        else if(npc.Dye2Head.RowId != 0) // only the second one
+            actorAppearance.Equipment.Head.Stain1 = (byte)npc.Dye2Head.RowId;
 
         if(npc.ModelBody != 0)
             actorAppearance.Equipment.Top.Value = npc.ModelBody;
@@ -208,6 +214,8 @@ public struct ActorAppearance()
             actorAppearance.Equipment.Top.Stain0 = (byte)npc.DyeBody.RowId;
             actorAppearance.Equipment.Top.Stain1 = (byte)npc.Dye2Body.RowId;
         }
+        else if(npc.Dye2Body.RowId != 0) // only the second one
+            actorAppearance.Equipment.Top.Stain1 = (byte)npc.Dye2Body.RowId;
 
         if(npc.ModelHands != 0)
             actorAppearance.Equipment.Arms.Value = npc.ModelHands;
@@ -217,6 +225,8 @@ public struct ActorAppearance()
             actorAppearance.Equipment.Arms.Stain0 = (byte)npc.DyeHands.RowId;
             actorAppearance.Equipment.Arms.Stain1 = (byte)npc.Dye2Hands.RowId;
         }
+        else if(npc.Dye2Hands.RowId != 0) // only the second one
+            actorAppearance.Equipment.Arms.Stain1 = (byte)npc.Dye2Hands.RowId;
 
         if(npc.ModelLegs != 0)
             actorAppearance.Equipment.Legs.Value = npc.ModelLegs;
@@ -226,6 +236,8 @@ public struct ActorAppearance()
             actorAppearance.Equipment.Legs.Stain0 = (byte)npc.DyeLegs.RowId;
             actorAppearance.Equipment.Legs.Stain1 = (byte)npc.Dye2Legs.RowId;
         }
+        else if(npc.Dye2Legs.RowId != 0) // only the second one
+            actorAppearance.Equipment.Legs.Stain1 = (byte)npc.Dye2Legs.RowId;
 
         if(npc.ModelFeet != 0)
             actorAppearance.Equipment.Feet.Value = npc.ModelFeet;
@@ -235,6 +247,8 @@ public struct ActorAppearance()
             actorAppearance.Equipment.Feet.Stain0 = (byte)npc.DyeFeet.RowId;
             actorAppearance.Equipment.Feet.Stain1 = (byte)npc.Dye2Feet.RowId;
         }
+        else if(npc.Dye2Feet.RowId != 0) // only the second one
+            actorAppearance.Equipment.Feet.Stain1 = (byte)npc.Dye2Feet.RowId;
 
         if(npc.ModelEars != 0)
             actorAppearance.Equipment.Ear.Value = npc.ModelEars;
@@ -244,6 +258,8 @@ public struct ActorAppearance()
             actorAppearance.Equipment.Ear.Stain0 = (byte)npc.DyeEars.RowId;
             actorAppearance.Equipment.Ear.Stain1 = (byte)npc.Dye2Ears.RowId;
         }
+        else if(npc.Dye2Ears.RowId != 0) // only the second one
+            actorAppearance.Equipment.Ear.Stain1 = (byte)npc.Dye2Ears.RowId;
 
         if(npc.ModelNeck != 0)
             actorAppearance.Equipment.Neck.Value = npc.ModelNeck;
@@ -253,6 +269,8 @@ public struct ActorAppearance()
             actorAppearance.Equipment.Neck.Stain0 = (byte)npc.DyeNeck.RowId;
             actorAppearance.Equipment.Neck.Stain1 = (byte)npc.Dye2Neck.RowId;
         }
+        else if(npc.Dye2Neck.RowId != 0) // only the second one
+            actorAppearance.Equipment.Neck.Stain1 = (byte)npc.Dye2Neck.RowId;
 
         if(npc.ModelWrists != 0)
             actorAppearance.Equipment.Wrist.Value = npc.ModelWrists;
@@ -262,6 +280,8 @@ public struct ActorAppearance()
             actorAppearance.Equipment.Wrist.Stain0 = (byte)npc.DyeWrists.RowId;
             actorAppearance.Equipment.Wrist.Stain1 = (byte)npc.Dye2Wrists.RowId;
         }
+        else if(npc.Dye2Wrists.RowId != 0) // only the second one
+            actorAppearance.Equipment.Wrist.Stain1 = (byte)npc.Dye2Wrists.RowId;
 
         if(npc.ModelRightRing != 0)
             actorAppearance.Equipment.RFinger.Value = npc.ModelRightRing;
@@ -271,6 +291,8 @@ public struct ActorAppearance()
             actorAppearance.Equipment.RFinger.Stain0 = (byte)npc.DyeRightRing.RowId;
             actorAppearance.Equipment.RFinger.Stain1 = (byte)npc.Dye2RightRing.RowId;
         }
+        else if(npc.Dye2RightRing.RowId != 0) // only the second one
+            actorAppearance.Equipment.RFinger.Stain1 = (byte)npc.Dye2RightRing.RowId;
 
         if(npc.ModelLeftRing != 0)
             actorAppearance.Equipment.LFinger.Value = npc.ModelLeftRing;
@@ -280,6 +302,8 @@ public struct ActorAppearance()
             actorAppearance.Equipment.LFinger.Stain0 = (byte)npc.DyeLeftRing.RowId;
             actorAppearance.Equipment.LFinger.Stain1 = (byte)npc.Dye2LeftRing.RowId;
         }
+        else if(npc.Dye2LeftRing.RowId != 0) // only the second one
+            actorAppearance.Equipment.LFinger.Stain1 = (byte)npc.Dye2LeftRing.RowId;
 
         // TODO: Can NPCs have facewear?
         // yes? but I don't know where they are in the sheet, Probably one of the unknowns. I will look later

@@ -21,6 +21,8 @@ public abstract class EntryBase : ITagged
     }
 
     public abstract string Name { get; }
+    /// <summary>When the file was last changed, for putting the newest first.</summary>
+    public virtual System.DateTime Changed => default;
     public abstract IDalamudTextureWrap? Icon { get; }
 
     public virtual bool IsVisible { get; set; }

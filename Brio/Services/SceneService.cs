@@ -259,6 +259,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
 
     public BrioScene CaptureScene()
     {
+        BeforeView.EndAll(); // a "before" that's only being looked at isn't what you want to keep
         BrioScene scene = new();
 
         // Remember which zone this was saved in, so loading it in the same zone
@@ -389,6 +390,8 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
                         ParentFolderId = FolderOf(cameraEntity),
                         ColorTag = cameraEntity.ColorTag,
                         IsLocked = cameraEntity.IsLocked,
+                        IsHardLocked = cameraEntity.HardLocked,
+                        Name = cameraEntity.RawName,
                         WasActive = _virtualCameraManager.CurrentCamera == cameraEntity.VirtualCamera,
                         IsPreviewCamera = _virtualCameraManager.IsPreviewCamera(cameraEntity.VirtualCamera),
                     });
@@ -566,7 +569,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
                     }
 
                     _framework.RunUntilSatisfied(
-                        () => actor.Native()->IsReadyToDraw(),
+                        () => _entityManager.EntityExists(actorId) && actor.Native()->IsReadyToDraw(), // (gone again: that memory isn't theirs anymore)
                         (__) =>
                         {
                             _framework.RunOnTick(() =>
@@ -606,6 +609,9 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
                 if(cameraEntity is not null)
                 {
                     cameraEntity.IsLocked = item.IsLocked;
+                    cameraEntity.HardLocked = item.IsHardLocked;
+                    if(!string.IsNullOrEmpty(item.Name))
+                        cameraEntity.RawName = item.Name;
                     cameraEntity.ColorTag = item.ColorTag;
                     if(item.WasActive)
                         cameraToActivate = cameraEntity;
@@ -1048,6 +1054,10 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
                         100,
                         dontStartFor: 3
                     );
+                }
+                else if(mountPose) // no room for the mount this time: the rider still gets their pose
+                {
+                    posingCapability.ImportPose(actorFile.PoseFile, asScene: true, forceAbsolutePosition: exactPositions);
                 }
 
                 // Once the pose has landed: restore the transform lock, then report

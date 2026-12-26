@@ -33,12 +33,24 @@ public class InputManagerService : MediatorSubscriberBase
         Instance = this;
     }
 
+    private bool _typing;
+
+    private static unsafe bool IsTypingInGame()
+    {
+        var atk = FFXIVClientStructs.FFXIV.Client.UI.RaptureAtkModule.Instance();
+        return atk != null && atk->AtkModule.IsTextInputActive();
+    }
+
     private void OnFrameworkUpdate()
     {
-        if(_gPoseService.IsGPosing is false || _configurationService.Configuration.InputManager.Enable is false)
-            return;
-
         _keysUpLastFrame.Clear();
+        _typing = _gPoseService.IsGPosing && IsTypingInGame();
+        if(_gPoseService.IsGPosing is false || _typing || _configurationService.Configuration.InputManager.Enable is false)
+        {
+            Array.Clear(_wasDown); // nothing carries over to when it's on again
+            return;
+        }
+
         for(int i = 0; i < _keys.Length; i++)
         {
             var isDown = _keyState[_keys[i]];
@@ -80,6 +92,20 @@ public class InputManagerService : MediatorSubscriberBase
         return false;
     }
 
+    private static bool ModifiersHeld(KeyConfig value, InputAction action, bool exactly)
+    {
+        bool ctrl = value.RequireCtrl || action is InputAction.Brio_Ctrl;
+        bool shift = value.RequireShift || action is InputAction.Brio_Shift;
+        bool alt = value.RequireAlt || action is InputAction.Brio_Alt;
+        if(!ctrl && !shift && !alt)
+            return true;
+
+        return Held(ctrl, VirtualKey.CONTROL) && Held(shift, VirtualKey.SHIFT) && Held(alt, VirtualKey.MENU);
+
+        bool Held(bool wanted, VirtualKey key)
+            => wanted ? Instance.IsKeyDown(key) : !exactly || value.Key == key || !Instance.IsKeyDown(key);
+    }
+
     public static bool ActionKeysPressedLastFrame(InputAction action)
     {
         if(Instance._configurationService.Configuration.InputManager.Enable is false)
@@ -90,39 +116,28 @@ public class InputManagerService : MediatorSubscriberBase
             if(value.Key == VirtualKey.NO_KEY)
                 return false;
 
-            if(value.RequireCtrl || action is InputAction.Brio_Ctrl)
-            {
-                if(Instance.IsKeyDown(VirtualKey.CONTROL) && Instance.WasKeyReleased(value.Key))
-                {
-                    Brio.Log.Debug($"ActionKeysPressedLastFrame: {action} with key {value.Key} and Ctrl pressed");
-                    return true;
-                }
-            }
-            else if(value.RequireShift || action is InputAction.Brio_Shift)
-            {
-                if(Instance.IsKeyDown(VirtualKey.SHIFT) && Instance.WasKeyReleased(value.Key))
-                {
-                    Brio.Log.Debug($"ActionKeysPressedLastFrame: {action} with key {value.Key} and Shift pressed");
-                    return true;
-                }
-            }
-            else if(value.RequireAlt || action is InputAction.Brio_Alt)
-            {
-                if(Instance.IsKeyDown(VirtualKey.MENU) && Instance.WasKeyReleased(value.Key))
-                {
-                    Brio.Log.Debug($"ActionKeysPressedLastFrame: {action} with key {value.Key} and Alt pressed");
-                    return true;
-                }
-            }
-            else
-            {
-                if(Instance.WasKeyReleased(value.Key))
-                {
-                    return true;
-                }
-            }
+            // Exactly the ones it asks for: Ctrl+Shift+Z is not Ctrl+Z.
+            if(ModifiersHeld(value, action, exactly: true) && Instance.WasKeyReleased(value.Key))
+                return true;
         }
         return false;
+    }
+
+    private static readonly Dictionary<(InputAction, string), int> s_usedIn = [];
+
+    /// <summary>
+    /// One press does one thing, however many windows have a button for it. With the overlay and the posing panel both open,
+    /// Ctrl+Z went back two steps and the freeze key froze and unfroze right away.
+    /// </summary>
+    public static bool ActionKeysPressedOnce(InputAction action, bool usable = true, string who = "")
+    {
+        if(!usable || !ActionKeysPressedLastFrame(action))
+            return false;
+        int frame = Dalamud.Bindings.ImGui.ImGui.GetFrameCount();
+        if(s_usedIn.TryGetValue((action, who), out var last) && last == frame)
+            return false;
+        s_usedIn[(action, who)] = frame;
+        return true;
     }
 
     public static bool ActionKeysPressed(InputAction action)
@@ -132,34 +147,12 @@ public class InputManagerService : MediatorSubscriberBase
             if(value.Key == VirtualKey.NO_KEY)
                 return false;
 
-            if(value.RequireCtrl || action is InputAction.Brio_Ctrl)
-            {
-                if(Instance.IsKeyDown(VirtualKey.CONTROL) && Instance.IsKeyDown(value.Key))
-                {
-                    return true;
-                }
-            }
-            else if(value.RequireShift || action is InputAction.Brio_Shift)
-            {
-                if(Instance.IsKeyDown(VirtualKey.SHIFT) && Instance.IsKeyDown(value.Key))
-                {
-                    return true;
-                }
-            }
-            else if(value.RequireAlt || action is InputAction.Brio_Alt)
-            {
-                if(Instance.IsKeyDown(VirtualKey.MENU) && Instance.IsKeyDown(value.Key))
-                {
-                    return true;
-                }
-            }
-            else
-            {
-                if(Instance.IsKeyDown(value.Key))
-                {
-                    return true;
-                }
-            }
+            // Typing in the game's chat isn't pressing hotkeys.
+            if(Instance._typing && value.Key is not (VirtualKey.CONTROL or VirtualKey.SHIFT or VirtualKey.MENU))
+                return false;
+
+            if(ModifiersHeld(value, action, exactly: false) && Instance.IsKeyDown(value.Key))
+                return true;
         }
         return false;
     }

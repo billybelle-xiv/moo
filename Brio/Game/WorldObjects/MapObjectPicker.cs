@@ -123,9 +123,16 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
 
     // ---------- Reading the map (from Ktisis' WorldService / WorldObject) ----------
 
-    private void Scan()
+    private long _lastFullScan = -10000;
+
+    // Not picking: only which pieces are still there. Their names and boxes are most of the work, and only picking needs them.
+    private void Scan(bool details = true)
     {
-        _pieces.Clear();
+        if(details)
+        {
+            _pieces.Clear();
+            _lastFullScan = Environment.TickCount64;
+        }
         _onMap.Clear();
         _lastScan = DateTime.Now;
 
@@ -156,7 +163,7 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
             {
                 var bg = (BrioBgObjectEx*)obj;
                 var handle = bg->ModelResourceHandle;
-                if(handle != null && _onMap.Add((nint)obj))
+                if(handle != null && _onMap.Add((nint)obj) && details)
                 {
                     var path = handle->FileName.ToString();
                     if(!string.IsNullOrEmpty(path))
@@ -171,7 +178,7 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
             PushChildren(obj, stack);
         }
 
-        ScanEventObjects();
+        ScanEventObjects(details);
 
         // Anything in your scene the map dropped: stop touching it.
         foreach(var map in _worldObjects.MapObjects)
@@ -184,7 +191,7 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
     /// Event objects (seasonal decorations like a big event tree, and other placed things):
     /// they're listed with players and NPCs, not with the map, and can use either kind of model.
     /// </summary>
-    private void ScanEventObjects()
+    private void ScanEventObjects(bool details)
     {
         int found = 0;
         foreach(var o in _objectTable)
@@ -206,6 +213,12 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
             nint addr = (nint)draw;
             if(_onMap.Contains(addr))
                 continue; // already found as a map piece
+            if(!details)
+            {
+                if(draw->GetObjectType() == GameObjectType.CharacterBase || (draw->GetObjectType() == GameObjectType.BgObject && ((BrioBgObjectEx*)draw)->ModelResourceHandle != null))
+                    _onMap.Add(addr);
+                continue;
+            }
 
             string path;
             if(draw->GetObjectType() == GameObjectType.BgObject && ((BrioBgObjectEx*)draw)->ModelResourceHandle != null)
@@ -249,7 +262,9 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
     /// <summary>For loading a saved scene: the same piece of this map (same model, same spot).</summary>
     public Found? FindOnMap(string path, Vector3 mapPosition)
     {
-        Scan();
+        // A scene asks for all its pieces at once: one look at the map is enough for that.
+        if(Environment.TickCount64 - _lastFullScan > 250)
+            Scan();
         foreach(var p in _pieces)
             if(p.Path == path && Vector3.DistanceSquared(p.Position, mapPosition) < 0.0025f)
                 return new Found(p.Address, p.Game, p.Name);
@@ -265,7 +280,7 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
             bool anyInScene = false;
             foreach(var _m in _worldObjects.MapObjects) { anyInScene = true; break; }
             if((_picking || anyInScene) && (DateTime.Now - _lastScan).TotalSeconds > 2)
-                Scan();
+                Scan(_picking);
         }
         catch(Exception ex)
         {

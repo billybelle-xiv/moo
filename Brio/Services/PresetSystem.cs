@@ -79,6 +79,7 @@ public class PresetSystem
 
     public void SaveLightPreset(string name, string? description, IReadOnlyList<LightEntity> entities)
     {
+        global::Brio.Core.BeforeView.EndAll(); // a "before" that's only being looked at isn't what you want to keep
         var anchor = _objectTable.LocalPlayer?.Position;
         var dtos = entities
             .Select(entity => LightDTO.ToDTO(entity, _lightingService, anchor ?? Vector3.Zero))
@@ -90,12 +91,14 @@ public class PresetSystem
     }
     public void SaveCameraPreset(string name, string? description, IReadOnlyList<CameraEntity> entities)
     {
+        global::Brio.Core.BeforeView.EndAll();
         var anchor = _objectTable.LocalPlayer?.Position;
         var dtos = entities
             .Select(entity => new CameraDTO
             {
                 CameraType = entity.CameraType,
                 Camera = entity.VirtualCamera,
+                Name = entity.RawName,
                 RelativePosition = entity.VirtualCamera.Position - (anchor ?? Vector3.Zero)
             })
             .ToList();

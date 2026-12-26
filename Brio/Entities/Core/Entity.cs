@@ -85,10 +85,9 @@ public abstract class Entity : IDisposable
 
     public void RemoveChild(Entity child)
     {
-        OnChildDetached();
         child.Parent = null;
-        if(_children.Contains(child))
-            _children.Remove(child);
+        _children.Remove(child);
+        OnChildDetached(); // once it's off the list, or its place in the list is kept for whatever gets the same id next
     }
 
     public virtual void OnAttached()

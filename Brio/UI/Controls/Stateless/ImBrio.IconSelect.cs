@@ -19,10 +19,9 @@ public static partial class ImBrio
 
             var beginPos = ImGui.GetCursorScreenPos();
 
-            if(entry.Icon == 0 && entry.FallbackOverride != null)
-                fallbackImage = entry.FallbackOverride;
+            var fallback = entry.Icon == 0 && entry.FallbackOverride != null ? entry.FallbackOverride : fallbackImage;
 
-            if(BorderedGameIcon($"{id}_{i}", entry.Icon, fallbackImage, size: iconSize.Value))
+            if(BorderedGameIcon($"{id}_{i}", entry.Icon, fallback, size: iconSize.Value))
             {
                 wasClicked |= true;
 

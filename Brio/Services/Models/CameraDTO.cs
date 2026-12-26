@@ -9,7 +9,7 @@ namespace Brio.Services.Models;
 
 [Serializable]
 [MessagePackObject(keyAsPropertyName: true)]
-public class CameraDTO // TODO (Ken) names don't work with cameras. I don't have time to fix that atm
+public class CameraDTO
 {
     [Key(0)] public CameraType CameraType { get; set; }
 
@@ -30,4 +30,8 @@ public class CameraDTO // TODO (Ken) names don't work with cameras. I don't have
     [Key(8)] public bool IsPreviewCamera { get; set; }
 
     [Key(9)] public int ColorTag { get; set; } // BillyBrio: the dot in the list
+
+    [Key(10)] public string? Name { get; set; }
+
+    [Key(11)] public bool IsHardLocked { get; set; }
 }

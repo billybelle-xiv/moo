@@ -2,6 +2,7 @@
 using Brio.API.Interface;
 using Brio.Capabilities.Actor;
 using Brio.Entities;
+using Brio.Entities.Core;
 using Brio.Game.Actor;
 using Brio.Game.Actor.Extensions;
 using Brio.Game.Core;
@@ -91,11 +92,12 @@ public unsafe class ActorAPI(ActorSpawnService actorSpawnService, MCDFService mC
 
             if(spawnFrozen)
             {
+                var id = new EntityId(character);
                 _framework.RunUntilSatisfied(
-                    () => character.Native()->IsReadyToDraw(),
+                    () => _entityManager.EntityExists(id) && character.Native()->IsReadyToDraw(),
                     (__) =>
                     {
-                        if(_entityManager.TryGetEntity(character.Native(), out var entity))
+                        if(_entityManager.TryGetEntity(id, out var entity))
                         {
                             if(entity.TryGetCapability<ActionTimelineCapability>(out var actionTimeline))
                             {

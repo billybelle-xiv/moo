@@ -64,7 +64,12 @@ public static unsafe class ExpressionSliders
     private static readonly ConcurrentDictionary<SkeletonPosingCapability, ConcurrentDictionary<string, float>> _mix = new();
     public const string MixPrefix = "Mix:";
 
-    public static string? PartOf(string bone)
+    private static readonly ConcurrentDictionary<string, string?> s_partOf = new(StringComparer.Ordinal);
+
+    /// <summary>Which part of the face a bone is in (looked up once per name).</summary>
+    public static string? PartOf(string bone) => s_partOf.GetOrAdd(bone, static name => FindPart(name));
+
+    private static string? FindPart(string bone)
     {
         if(!bone.StartsWith("j_f_", StringComparison.Ordinal))
             return null;
@@ -129,6 +134,7 @@ public static unsafe class ExpressionSliders
 
     private static void SavedChanged()
     {
+        s_changes++;
         _savedVersion++;
         global::Brio.Config.ConfigurationService.Instance?.Save();
     }
@@ -190,6 +196,17 @@ public static unsafe class ExpressionSliders
         if(list is null || skeleton is null || !TryGetRaceSexAndFace(skeleton, out var raceSexId, out _))
             return 0;
         return list.Count(s => s.FromLibrary && s.RaceSexId == raceSexId);
+    }
+
+    /// <summary>Stopped halfway: that face doesn't count.</summary>
+    public static void DropLibraryFace()
+    {
+        s_candidateName = null;
+        s_candidateBones = null;
+        s_candidateStrength = 0;
+        foreach(var (who, what) in _pendingCapture)
+            if(what == BaselineTag || what.StartsWith(LibraryTag, StringComparison.Ordinal))
+                _pendingCapture.TryRemove(who, out _);
     }
 
     /// <summary>Removes the library faces for this race and gender (your own saved faces stay).</summary>
@@ -589,6 +606,20 @@ public static unsafe class ExpressionSliders
     public static float GetWeight(SkeletonPosingCapability posing, string id)
         => _weights.TryGetValue(posing, out var w) && w.TryGetValue(id, out var v) ? v : 0f;
 
+    // Goes up whenever a slider moves, so what they add up to is only worked out again then.
+    private static int s_changes;
+    internal sealed record SliderSum(int Changes, object? BuiltIn, object Saved, byte Face, Dictionary<string, BoneOffset> Bones);
+
+    /// <summary>This character is gone.</summary>
+    public static void Forget(SkeletonPosingCapability posing)
+    {
+        _weights.TryRemove(posing, out _);
+        _mix.TryRemove(posing, out _);
+        _mixBones.TryRemove(posing, out _);
+        _pendingCapture.TryRemove(posing, out _);
+        posing.SliderSum = null;
+    }
+
     public static void SetWeight(SkeletonPosingCapability posing, string id, float weight)
     {
         var w = _weights.GetOrAdd(posing, _ => new ConcurrentDictionary<string, float>());
@@ -599,16 +630,23 @@ public static unsafe class ExpressionSliders
 
         if(w.IsEmpty)
             _weights.TryRemove(posing, out _);
+        s_changes++; // (last, so nothing older gets remembered under the new number)
     }
 
     public static bool HasAny(SkeletonPosingCapability posing) => _weights.TryGetValue(posing, out var w) && !w.IsEmpty;
 
-    public static void Reset(SkeletonPosingCapability posing) => _weights.TryRemove(posing, out _);
+    public static void Reset(SkeletonPosingCapability posing)
+    {
+        _weights.TryRemove(posing, out _);
+        s_changes++;
+    }
 
     public static void ResetAll()
     {
         _weights.Clear();
         _mix.Clear();
+        _mixBones.Clear();
+        s_changes++;
     }
 
     /// <summary>All non-zero slider values (and mixer values as "Mix:Part"), for saving with a scene.</summary>
@@ -680,10 +718,14 @@ public static unsafe class ExpressionSliders
             var saved = GetSavedFor(skeleton);
             if(builtIn is null && saved.Count == 0)
                 return;
+            var combined = posing.SliderSum is { } sum && sum.Changes == s_changes && ReferenceEquals(sum.BuiltIn, builtIn) && ReferenceEquals(sum.Saved, saved) && sum.Face == faceId
+                ? sum.Bones : null;
+            if(combined is null)
+            {
             IEnumerable<Expression> expressions = builtIn is null ? saved : builtIn.Concat(saved);
 
             // Add up every slider into one offset per bone.
-            var combined = new Dictionary<string, BoneOffset>();
+            combined = [];
             foreach(var expression in expressions)
             {
                 if(!weights.TryGetValue(expression.Id, out var weight) || weight <= 0f)
@@ -705,6 +747,9 @@ public static unsafe class ExpressionSliders
                 }
             }
 
+            posing.SliderSum = new SliderSum(s_changes, builtIn, saved, faceId, combined);
+            }
+
             if(combined.Count == 0)
                 return;
 
@@ -722,9 +767,8 @@ public static unsafe class ExpressionSliders
 
                 var sk = pose->Skeleton;
                 int count = sk->Bones.Length;
-                var oldModel = new Qs[count];
-                var newModel = new Qs[count];
-                var changed = new bool[count];
+                var names = partial.BoneArray;
+                var (oldModel, newModel, changed) = Room(count);
 
                 for(int i = 0; i < count; i++)
                     oldModel[i] = Read(pose->AccessBoneModelSpace(i, PropagateOrNot.DontPropagate));
@@ -732,7 +776,7 @@ public static unsafe class ExpressionSliders
                 for(int i = 0; i < count; i++) // parents come before children
                 {
                     int parent = sk->ParentIndices[i];
-                    var name = sk->Bones[i].Name.String;
+                    var name = i < names.Length ? names[i]?.Name : null;
                     bool hasOffset = name is not null && combined.TryGetValue(name, out _);
                     bool parentChanged = parent >= 0 && changed[parent];
 
@@ -754,7 +798,7 @@ public static unsafe class ExpressionSliders
                     changed[i] = true;
                 }
 
-                Write(pose, newModel, changed);
+                Write(pose, newModel, changed, count);
             }
         }
         catch(Exception ex)
@@ -776,9 +820,25 @@ public static unsafe class ExpressionSliders
                new Quaternion(t.Rotation.X, t.Rotation.Y, t.Rotation.Z, t.Rotation.W),
                new Vector3(t.Scale.X, t.Scale.Y, t.Scale.Z));
 
-    private static void Write(hkaPose* pose, Qs[] newModel, bool[] changed)
+    // The same room every time (it only ever runs in the game's own update), instead of new lists every frame.
+    private static Qs[] s_old = [], s_new = [];
+    private static bool[] s_changed = [];
+
+    private static (Qs[] Old, Qs[] New, bool[] Changed) Room(int count)
     {
-        for(int i = 0; i < newModel.Length; i++)
+        if(s_old.Length < count)
+        {
+            s_old = new Qs[count + 32];
+            s_new = new Qs[count + 32];
+            s_changed = new bool[count + 32];
+        }
+        Array.Clear(s_changed, 0, count);
+        return (s_old, s_new, s_changed);
+    }
+
+    private static void Write(hkaPose* pose, Qs[] newModel, bool[] changed, int count)
+    {
+        for(int i = 0; i < count; i++)
         {
             if(!changed[i])
                 continue;
@@ -825,9 +885,8 @@ public static unsafe class ExpressionSliders
 
                 var sk = pose->Skeleton;
                 int count = sk->Bones.Length;
-                var oldModel = new Qs[count];
-                var newModel = new Qs[count];
-                var changed = new bool[count];
+                var names = partial.BoneArray;
+                var (oldModel, newModel, changed) = Room(count);
                 var onlyBones = _mixBones.TryGetValue(posing, out var picked) ? picked : null;
 
                 for(int i = 0; i < count; i++)
@@ -836,7 +895,7 @@ public static unsafe class ExpressionSliders
                 for(int i = 0; i < count; i++) // parents come before children
                 {
                     int parent = sk->ParentIndices[i];
-                    var name = sk->Bones[i].Name.String;
+                    var name = i < names.Length ? names[i]?.Name : null;
                     float w = 1f;
                     bool mixed = name is not null && (onlyBones is null || onlyBones.Contains(name)) && PartOf(name) is { } part && mix.TryGetValue(part, out w);
                     bool parentChanged = parent >= 0 && changed[parent];
@@ -861,7 +920,7 @@ public static unsafe class ExpressionSliders
                     changed[i] = true;
                 }
 
-                Write(pose, newModel, changed);
+                Write(pose, newModel, changed, count);
             }
         }
         catch(Exception ex)

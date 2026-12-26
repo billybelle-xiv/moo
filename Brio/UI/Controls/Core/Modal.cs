@@ -65,7 +65,9 @@ public abstract class Modal
             ImGui.SetNextWindowPos(new Vector2((ImGui.GetIO().DisplaySize.X / 2) - (MinimumSize.X / 2), (ImGui.GetIO().DisplaySize.Y / 2) - (MinimumSize.Y / 2)));
 
         using var popup = ImRaii.PopupModal(_id, ref _isOpen, Flags);
-        if(popup.Success == false)
+        if(_isOpen == false) // closed with its X: tidy up like the buttons do
+            OnClose();
+        if(popup.Success == false || _isOpen == false)
             return;
 
         ImBrio.BlurWindow(Flags);

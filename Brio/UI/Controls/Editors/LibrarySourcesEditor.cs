@@ -184,12 +184,12 @@ public static class LibrarySourcesEditor
 
                     string path = fileSource.Path ?? string.Empty;
 
-                    if(ImGui.InputText("Path", ref path, 120))
+                    if(ImGui.InputText("Path", ref path, 400))
                     {
                         fileSource.Path = path;
                     }
 
-                    if(ImGui.Button("Browse for Folder", new(120, 0)))
+                    if(ImGui.Button("Browse for Folder", new(120 * ImGuiHelpers.GlobalScale, 0)))
                     {
                         isItemEditorOpen = false;
                         isFolderDialogOpen = true;
@@ -201,12 +201,9 @@ public static class LibrarySourcesEditor
                                 if(success && !string.IsNullOrEmpty(path))
                                 {
                                     fileSource.Path = path;
-                                    isItemEditorOpen = true;
                                 }
-                                else // No Path
-                                {
-                                    ClosePopUp();
-                                }
+
+                                isItemEditorOpen = true; // also after Cancel: what you typed is still there
                             },
                             path,
                             true);
@@ -216,12 +213,12 @@ public static class LibrarySourcesEditor
 
                     if(isNewItem)
                     {
-                        ImGui.SetCursorPosX(ImGui.GetCursorPosX() + ImBrio.GetRemainingWidth() - 210);
+                        ImGui.SetCursorPosX(ImGui.GetCursorPosX() + ImBrio.GetRemainingWidth() - (210 * ImGuiHelpers.GlobalScale));
 
                         if(string.IsNullOrEmpty(fileSource.Path))
                             ImGui.BeginDisabled();
 
-                        if(ImGui.Button("Save", new(100, 0)))
+                        if(ImGui.Button("Save", new(100 * ImGuiHelpers.GlobalScale, 0)))
                         {
                             config.AddSource(selectedItem);
 
@@ -237,16 +234,16 @@ public static class LibrarySourcesEditor
 
                         ImGui.SameLine();
 
-                        if(ImGui.Button("Cancel", new(100, 0)))
+                        if(ImGui.Button("Cancel", new(100 * ImGuiHelpers.GlobalScale, 0)))
                         {
                             ClosePopUp();
                         }
                     }
                     else
                     {
-                        ImGui.SetCursorPosX(ImGui.GetCursorPosX() + ImBrio.GetRemainingWidth() - 110);
+                        ImGui.SetCursorPosX(ImGui.GetCursorPosX() + ImBrio.GetRemainingWidth() - (110 * ImGuiHelpers.GlobalScale));
 
-                        if(ImGui.Button("OK", new(100, 0)))
+                        if(ImGui.Button("OK", new(100 * ImGuiHelpers.GlobalScale, 0)))
                         {
                             HasSourcesChanged = true;
 
@@ -300,26 +297,19 @@ public static class LibrarySourcesEditor
 
     private static void DrawSource(FileSourceConfig config)
     {
-        if(config.Root is not null and not Environment.SpecialFolder.MyComputer)
-        {
-            string currentPath = Environment.GetFolderPath((Environment.SpecialFolder)config.Root) + config.Path;
-            bool valid = Directory.Exists(currentPath);
-            if(!valid)
-            {
-                ImBrio.FontIcon(FontAwesomeIcon.ExclamationTriangle);
-                ImGui.SameLine();
+        if(config.Path is null)
+            return;
 
-                if(ImGui.IsItemHovered())
-                {
-                    ImGui.SetTooltip("This directory does not exist");
-                }
-            }
-
-            ImGui.TextDisabled($"{config.Root}{config.Path}");
-        }
-        else if(config.Path is not null)
+        bool inDocuments = config.Root is not null and not Environment.SpecialFolder.MyComputer;
+        string fullPath = inDocuments ? Environment.GetFolderPath(config.Root!.Value) + config.Path : config.Path;
+        if(!Directory.Exists(fullPath))
         {
-            ImGui.TextDisabled(config.Path);
+            ImBrio.FontIcon(FontAwesomeIcon.ExclamationTriangle);
+            if(ImGui.IsItemHovered())
+                ImGui.SetTooltip("This folder does not exist");
+            ImGui.SameLine();
         }
+
+        ImGui.TextDisabled(inDocuments ? $"{config.Root}{config.Path}" : config.Path);
     }
 }

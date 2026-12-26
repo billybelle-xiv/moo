@@ -28,19 +28,30 @@ public class SkeletonPosingCapability : ActorCharacterCapability
     public bool CharacterIsIVCS { get; private set; }
     public bool CharacterIsDawntrail { get; private set; }
 
+    /// <summary>All of them, body first. (The same list until one changes: it's asked for several times a frame.)</summary>
     public IReadOnlyList<(Skeleton Skeleton, PoseInfoSlot Slot)> Skeletons
     {
         get
         {
+            if(_skeletons is { } known && ReferenceEquals(_listed.Body, CharacterSkeleton) && ReferenceEquals(_listed.Main, MainHandSkeleton)
+                && ReferenceEquals(_listed.Off, OffHandSkeleton) && ReferenceEquals(_listed.Prop, PropSkeleton) && ReferenceEquals(_listed.Ornament, OrnamentSkeleton))
+                return known;
             var list = new List<(Skeleton Skeleton, PoseInfoSlot Slot)>(5);
             if(CharacterSkeleton is { } body) list.Add((body, PoseInfoSlot.Character));
             if(MainHandSkeleton is { } main) list.Add((main, PoseInfoSlot.MainHand));
             if(OffHandSkeleton is { } off) list.Add((off, PoseInfoSlot.OffHand));
             if(PropSkeleton is { } prop) list.Add((prop, PoseInfoSlot.Prop));
             if(OrnamentSkeleton is { } ornament) list.Add((ornament, PoseInfoSlot.Ornament));
-            return list;
+            _listed = (CharacterSkeleton, MainHandSkeleton, OffHandSkeleton, PropSkeleton, OrnamentSkeleton);
+            return _skeletons = list;
         }
     }
+    private List<(Skeleton Skeleton, PoseInfoSlot Slot)>? _skeletons;
+    private (Skeleton? Body, Skeleton? Main, Skeleton? Off, Skeleton? Prop, Skeleton? Ornament) _listed;
+
+    // What the expression sliders add up to, until one moves.
+    internal ExpressionSliders.SliderSum? SliderSum;
+    private Skeleton? _lastBody;
 
     public bool HasTransitiveActions => _transitiveActions.Count > 0;
 
@@ -232,6 +243,13 @@ public class SkeletonPosingCapability : ActorCharacterCapability
         if(newCharacterSkeleton != CharacterSkeleton)
         {
             CharacterSkeleton = newCharacterSkeleton;
+            if(newCharacterSkeleton is not null)
+            {
+                // A redraw (new gear, a new look) gives them a new skeleton: they keep looking at the camera.
+                if(_lastBody is not null)
+                    FaceCameraAim.MoveTo(_lastBody, newCharacterSkeleton);
+                _lastBody = newCharacterSkeleton;
+            }
             CharacterHasTail = CharacterSkeleton?.GetFirstVisibleBone("n_sippo_a") != null;
             CharacterIsIVCS = CharacterSkeleton?.GetFirstVisibleBone("iv_ko_c_l") != null;
             CharacterIsDawntrail = CharacterSkeleton?.GetFirstVisibleBone("j_f_bero_01") != null;
@@ -278,6 +296,9 @@ public class SkeletonPosingCapability : ActorCharacterCapability
         _transitiveActions.Clear();
 
         PoseInfo.Clear();
+        ExpressionSliders.Forget(this);
+        if(_lastBody is not null)
+            FaceCameraAim.Forget(_lastBody);
         base.Dispose();
     }
 }

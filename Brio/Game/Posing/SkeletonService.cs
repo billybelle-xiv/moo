@@ -95,10 +95,8 @@ public unsafe class SkeletonService : IDisposable
         return null;
     }
 
-    /// <summary>True if any bone was changed.</summary>
-    private bool ApplyBrioTransforms(Skeleton skeleton, SkeletonPosingCapability posingCapability)
+    private void ApplyBrioTransforms(Skeleton skeleton, SkeletonPosingCapability posingCapability)
     {
-        bool changed = posingCapability.HasTransitiveActions;
         var slot = posingCapability.GetSlot(skeleton);
         for(int partialIdx = 0; partialIdx < skeleton.Partials.Count; ++partialIdx)
         {
@@ -119,7 +117,6 @@ public unsafe class SkeletonService : IDisposable
 
                     // Apply existing stacks
                     var snapshotCount = bonePoseInfo.Stacks.Count;
-                    changed |= snapshotCount > 0;
                     foreach(var info in bonePoseInfo.Stacks)
                     {
                         ApplySnapshot(pose, bone, info);
@@ -142,7 +139,6 @@ public unsafe class SkeletonService : IDisposable
                 }
             }
         }
-        return changed;
     }
 
     private void ReparentPartials(Skeleton skeleton)
@@ -194,15 +190,14 @@ public unsafe class SkeletonService : IDisposable
 
                 if(attachedSkeleton != null)
                 {
-                    var parentSkeleton = _skeletons.FirstOrDefault(x => x!.GameSkeleton == attachedSkeleton, null);
-                    if(parentSkeleton != null && parentSkeleton.Partials.Any())
+                    var parentSkeleton = GetSkeleton(attachedSkeleton);
+                    if(parentSkeleton != null && parentSkeleton.Partials.Count > 0)
                     {
                         var parentPartial = parentSkeleton.Partials[0];
                         var parentBone = parentPartial.GetBone(attachedBone);
                         if(parentBone != null)
                         {
-                            skeleton.AttachedTo = parentBone;
-                            parentBone.Attachments.Add(skeleton);
+                            parentSkeleton.Attach(skeleton, parentBone);
                         }
                     }
                 }
@@ -256,36 +251,66 @@ public unsafe class SkeletonService : IDisposable
 
         foreach(var skeleton in _skeletonsToUpdate)
         {
-            var posing = _skeletonToPosingCapability[skeleton];
-            // Reading every bone again is only needed when moving one took others along.
-            if(ApplyBrioTransforms(skeleton, posing))
-                skeleton.UpdateCachedTransforms();
-            ReparentPartials(skeleton);
-
-            // Most characters use neither Face camera nor the expression sliders: one read of the pose is all they need.
-            if(!FaceCameraAim.HasWork(skeleton) && !ExpressionSliders.HasWork(posing))
+            // One character that can't be posed this frame shouldn't stop everyone after them.
+            try
             {
-                skeleton.UpdateCachedTransforms();
-                continue;
+                UpdateSkeleton(skeleton, _skeletonToPosingCapability[skeleton]);
             }
-
-            // BillyBrio: "raw" = the pose with only your bone edits. Saving the pose and the
-            // clean-up after every gizmo edit read it back in as edits, so the expression sliders,
-            // the mixer and Face camera must not be in it (they'd get added again on top, more
-            // every time you touch a bone).
-            skeleton.UpdateCachedTransforms(CacheTypes.LastRawTransform);
-            FaceCameraAim.ApplyBody(skeleton);   // "Face this camera": waist, chest, head
-            skeleton.UpdateCachedTransforms(CacheTypes.LastTransform);
-            ReparentPartials(skeleton);          // the face follows the turned head
-            ExpressionSliders.Apply(skeleton, posing); // Ktisis-style expression sliders
-            FaceCameraAim.ApplyEyes(skeleton);   // "Face this camera": eyes (face skeleton)
-            skeleton.UpdateCachedTransforms(CacheTypes.LastTransform);
+            catch(Exception ex)
+            {
+                LogProblem(ex, "posing a character");
+            }
         }
 
         foreach(var skeleton in _skeletonsToUpdate)
         {
-            ReparentAttachments(skeleton);
+            try
+            {
+                ReparentAttachments(skeleton);
+            }
+            catch(Exception ex)
+            {
+                LogProblem(ex, "attaching a weapon or prop");
+            }
         }
+    }
+
+    private long _lastProblem = -10000;
+
+    private void LogProblem(Exception ex, string what)
+    {
+        if(Environment.TickCount64 - _lastProblem < 10000)
+            return; // it would be every frame
+        _lastProblem = Environment.TickCount64;
+        Brio.Log.Error(ex, $"Something went wrong while {what}.");
+    }
+
+    private void UpdateSkeleton(Skeleton skeleton, SkeletonPosingCapability posing)
+    {
+        // Nobody's bones were touched? Then there's nothing to put on them: reading where they are is enough.
+        if(posing.HasTransitiveActions || posing.PoseInfo.HasAnyStacks)
+            ApplyBrioTransforms(skeleton, posing);
+        skeleton.UpdateCachedTransforms(bodyOnly: true); // the face, hair and so on hang on these
+        ReparentPartials(skeleton);
+
+        // Most characters use neither Face camera nor the expression sliders: one read of the pose is all they need.
+        if(!FaceCameraAim.HasWork(skeleton) && !ExpressionSliders.HasWork(posing))
+        {
+            skeleton.UpdateCachedTransforms();
+            return;
+        }
+
+        // BillyBrio: "raw" = the pose with only your bone edits. Saving the pose and the
+        // clean-up after every gizmo edit read it back in as edits, so the expression sliders,
+        // the mixer and Face camera must not be in it (they'd get added again on top, more
+        // every time you touch a bone).
+        skeleton.UpdateCachedTransforms(CacheTypes.LastRawTransform);
+        FaceCameraAim.ApplyBody(skeleton);   // "Face this camera": waist, chest, head
+        skeleton.UpdateCachedTransforms(CacheTypes.LastTransform, bodyOnly: true);
+        ReparentPartials(skeleton);          // the face follows the turned head
+        ExpressionSliders.Apply(skeleton, posing); // Ktisis-style expression sliders
+        FaceCameraAim.ApplyEyes(skeleton);   // "Face this camera": eyes (face skeleton)
+        skeleton.UpdateCachedTransforms(CacheTypes.LastTransform);
     }
 
     private void FinalizeSkeletonUpdate()

@@ -61,7 +61,7 @@ public class AutoSaveWindow : Window, IDisposable
 
     public override void PreDraw()
     {
-        ImGui.SetNextWindowPos(new Vector2((ImGui.GetIO().DisplaySize.X - Size!.Value.X) / 2, (ImGui.GetIO().DisplaySize.Y - Size!.Value.Y) / 2), ImGuiCond.Appearing);
+        ImGui.SetNextWindowPos(new Vector2((ImGui.GetIO().DisplaySize.X - (Size!.Value.X * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale)) / 2, (ImGui.GetIO().DisplaySize.Y - (Size!.Value.Y * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale)) / 2), ImGuiCond.Appearing);
 
         base.PreDraw();
     }
@@ -129,7 +129,7 @@ public class AutoSaveWindow : Window, IDisposable
 
             using(ImRaii.Disabled(_selectedEntry is null || !_selectedEntry.IsValid))
             {
-                if(ImBrio.Button("Load", FontAwesomeIcon.FileImport, new(120, 0), centerTest: true, tooltip: "Load this auto-save"))
+                if(ImBrio.Button("Load", FontAwesomeIcon.FileImport, new(120 * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale, 0), centerTest: true, tooltip: "Load this auto-save"))
                 {
                     _autoSaveService.LoadAutoSave(_selectedEntry!, _destroyAll, _useRelativeLightPositions, _useRelativeWorldObjectPositions, _importOptions);
                 }

@@ -21,7 +21,7 @@ public class BoneFilter
 
     private readonly HashSet<string> _excludedPrefixes = [];
 
-    private readonly Dictionary<(string boneName, PoseInfoSlot slot, bool considerHidden), bool> _cache = [];
+    private int _version; // goes up when you tick or untick something
     private readonly Dictionary<string, List<string>> _bonePrefixToCategories = [];
 
     private readonly Dictionary<string, string> _categoryByBone = []; // which category a bone is in never changes
@@ -88,7 +88,7 @@ public class BoneFilter
 
     private void InvalidateCache()
     {
-        _cache.Clear();
+        _version++;
 
         UpdateCachedProperties();
     }
@@ -98,15 +98,15 @@ public class BoneFilter
         if(bone.IsHidden && !considerHidden)
             return false;
 
-        var cacheKey = (bone.Name, slot, considerHidden);
+        // Remembered on the bone: asked for every bone, every frame, for as long as the dots are on screen.
+        if(ReferenceEquals(bone.FilteredBy, this) && bone.FilterVersion == _version && bone.FilterSlot == slot)
+            return bone.FilterAllows;
 
-        if(_cache.TryGetValue(cacheKey, out bool cachedResult))
-            return cachedResult;
-
-        bool result = IsBoneValidUncached(bone, slot);
-
-        _cache[cacheKey] = result;
-        return result;
+        bone.FilterAllows = IsBoneValidUncached(bone, slot);
+        bone.FilteredBy = this;
+        bone.FilterVersion = _version;
+        bone.FilterSlot = slot;
+        return bone.FilterAllows;
     }
 
     private bool IsBoneValidUncached(Bone bone, PoseInfoSlot slot)
@@ -273,6 +273,13 @@ public class BoneFilter
 
     public void EnableOnly(BoneCategory category)
     {
+        if(_subCategories.ContainsKey(category.Id)) // a whole group: everything in it, not just its name
+        {
+            _allowedCategories.Clear();
+            EnableSubCategory(category.Id);
+            return;
+        }
+
         _allowedCategories.Clear();
         _allowedCategories.Add(category.Id);
 

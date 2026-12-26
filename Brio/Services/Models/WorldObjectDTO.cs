@@ -34,6 +34,7 @@ public class WorldObjectDTO
         {
             if(vfx.IsValid) // one that never loaded has no color, and must not stop the whole scene from saving
                 dto.Color = vfx.VFX->Color;
+            dto.TakeVfx(vfx);
         }
         if(gameObject.IsValid && !gameObject.IsVisible)
             dto.Hidden = gameObject is not StaticVfxObject || dto.Color is { } c && (c.X != 0f || c.Y != 0f || c.Z != 0f);
@@ -50,6 +51,7 @@ public class WorldObjectDTO
             if(fur.IsCustomColor)
                 dto.Color = fur.CustomColor;
             dto.StainID = fur.StainID;
+            dto.SeeThrough = fur.Transparency;
         }
 
         return dto;
@@ -76,6 +78,49 @@ public class WorldObjectDTO
     public bool Hidden { get; set; }
 
     public int ColorTag { get; set; } // BillyBrio: the dot in the list
+
+    public float SeeThrough { get; set; } // furniture
+
+    // An effect's own settings. (Older saves don't have them: those keep the usual ones.)
+    public int VfxEvery { get; set; }
+    public bool VfxLoops { get; set; }
+    public bool VfxStaysPut { get; set; }
+    public bool VfxStartsStill { get; set; }
+    public float? VfxSpeed { get; set; }
+    public Vector3? VfxIntensity { get; set; }
+
+    public void TakeVfx(StaticVfxObject from)
+    {
+        VfxEvery = from.VfxRefreshIntervalSeconds;
+        VfxLoops = from.IsLooping;
+        VfxStaysPut = !from.ShouldResume;
+        VfxStartsStill = from.ShouldStartWithoutSpeed;
+        if(from.HasResource)
+        {
+            VfxSpeed = from.Speed;
+            VfxIntensity = from.Intensity;
+        }
+    }
+
+    public void GiveVfx(StaticVfxObject to)
+    {
+        if(VfxEvery <= 0)
+            return;
+        to.VfxRefreshIntervalSeconds = VfxEvery;
+        to.IsLooping = VfxLoops;
+        to.Expires = DateTime.Now.AddSeconds(VfxEvery);
+        to.ShouldResume = !VfxStaysPut;
+        to.ShouldStartWithoutSpeed = VfxStartsStill;
+    }
+
+    /// <summary>These two only stick once the effect has loaded.</summary>
+    public void GiveVfxLook(StaticVfxObject to)
+    {
+        if(VfxSpeed is { } speed && speed != to.Speed)
+            to.SetSpeed(speed);
+        if(VfxIntensity is { } intensity && intensity != to.Intensity)
+            to.SetIntensity(intensity);
+    }
 }
 
 [Serializable]

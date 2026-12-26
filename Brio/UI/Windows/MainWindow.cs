@@ -404,14 +404,14 @@ public class MainWindow : Window, IDisposable
 
         ImGui.Spacing();
 
-        if(ImBrio.Button("Clear", FontAwesomeIcon.Broom, new Vector2(110, 0), centerTest: true))
+        if(ImBrio.Button("Clear", FontAwesomeIcon.Broom, new Vector2(110 * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale, 0), centerTest: true))
         {
             _sceneService.ClearScene();
             ImGui.CloseCurrentPopup();
         }
 
         ImGui.SameLine();
-        if(ImBrio.Button("Cancel", FontAwesomeIcon.Times, new Vector2(110, 0), centerTest: true))
+        if(ImBrio.Button("Cancel", FontAwesomeIcon.Times, new Vector2(110 * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale, 0), centerTest: true))
             ImGui.CloseCurrentPopup();
     }
 

@@ -39,6 +39,7 @@ public class MetadataModal : Modal
 
     public void Open(PosingCapability capability, string path)
     {
+        _fileEntry = null;
         _capability = capability;
         _path = path;
 
@@ -130,11 +131,19 @@ public class MetadataModal : Modal
 
             FileUIHelpers.ShowImportPreviewImageModal(path =>
             {
-                var (base64, img) = ResourceProvider.Instance.GetNewPreviewImage(path);
-                _previewImage?.Dispose();
-                _previewImage = img;
-                _base64Image = base64;
-                _previewImageFileSize = System.Text.Encoding.UTF8.GetByteCount(base64);
+                try
+                {
+                    var (base64, img) = ResourceProvider.Instance.GetNewPreviewImage(path);
+                    _previewImage?.Dispose();
+                    _previewImage = img;
+                    _base64Image = base64;
+                    _previewImageFileSize = System.Text.Encoding.UTF8.GetByteCount(base64);
+                }
+                catch(System.Exception ex) // or this window would never come back
+                {
+                    Brio.Log.Warning(ex, "Couldn't read a preview picture.");
+                    Brio.NotifyError("That picture couldn't be read. Try another one.");
+                }
             },
             () =>
             {
@@ -216,7 +225,15 @@ public class MetadataModal : Modal
                         poseFile.Tags = tags;
                     }
 
-                    ResourceProvider.Instance.SaveFileDocument(_path, poseFile);
+                    try
+                    {
+                        ResourceProvider.Instance.SaveFileDocument(_path, poseFile);
+                    }
+                    catch(System.Exception ex)
+                    {
+                        Brio.Log.Error(ex, "Couldn't export a pose.");
+                        Brio.NotifyError($"The pose was NOT saved: {ex.Message}");
+                    }
                 }
 
                 Close();

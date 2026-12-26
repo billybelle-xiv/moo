@@ -13,7 +13,7 @@ public class LegacyGlassesSaveConverter : JsonConverter<GlassesSave>
         {
             ushort? str = reader.GetUInt16();
 
-            return new GlassesSave { GlassesId = (byte)str.Value };
+            return new GlassesSave { GlassesId = str.Value };
         }
         catch(Exception)
         {

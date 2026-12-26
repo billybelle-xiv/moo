@@ -40,6 +40,7 @@ public abstract class Selector<T> where T : class
     protected abstract SelectorFlags Flags { get; }
 
     private Task _taskQueue = Task.CompletedTask;
+    private int _version;
 
     private Vector2 _selectableSize = new();
 
@@ -249,8 +250,12 @@ public abstract class Selector<T> where T : class
             Interlocked.Exchange(ref _filteredAndSortedItems, null);
         }
 
+        int version = Interlocked.Increment(ref _version);
         _taskQueue = _taskQueue.ContinueWith(_ =>
         {
+            if(version != Volatile.Read(ref _version))
+                return; // you typed another letter already: only the last search counts
+
             var newList = _items.Where(x =>
             {
                 // Selected is always shown

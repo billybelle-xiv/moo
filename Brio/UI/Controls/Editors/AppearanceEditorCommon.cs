@@ -24,7 +24,7 @@ public static class AppearanceEditorCommon
 
     private static Vector4 Root(Vector4 value) => new(Root(value.X), Root(value.Y), Root(value.Z), Root(value.W));
     private static Vector3 Root(Vector3 value) => new(Root(value.X), Root(value.Y), Root(value.Z));
-    private static float Root(float value) => value < 0 ? MathF.Sqrt(-value) : MathF.Sqrt(value);
+    private static float Root(float value) => value < 0 ? -MathF.Sqrt(-value) : MathF.Sqrt(value);
 
     //
 
@@ -47,6 +47,8 @@ public static class AppearanceEditorCommon
     // ---------- BillyBrio: Glamourer designs by folder ----------
 
     private static Dictionary<Guid, string>? _designFolders;
+    private static DesignFolder? _designTree;
+    private static (object?, object?) _designTreeOf;
 
     private sealed class DesignFolder
     {
@@ -256,7 +258,7 @@ public static class AppearanceEditorCommon
                 foreach(var collection in from col in _collections orderby col.Value ascending select col)
                 {
                     bool isSelected = collection.Value.Equals(currentCollection);
-                    if(ImGui.Selectable(collection.Value, isSelected))
+                    if(ImGui.Selectable($"{collection.Value}###collection_{collection.Key}", isSelected))
                         capability.SetCollection(collection.Key);
                 }
             }
@@ -338,8 +340,13 @@ public static class AppearanceEditorCommon
                     }
                     else
                     {
-                        var root = BuildDesignTree(_collections, _designFolders);
-                        DrawDesignFolder(root, capability);
+                        // Sorted into folders once, not again every frame while the list is open.
+                        if(_designTree is null || !ReferenceEquals(_designTreeOf.Item1, _collections) || !ReferenceEquals(_designTreeOf.Item2, _designFolders))
+                        {
+                            _designTree = BuildDesignTree(_collections, _designFolders);
+                            _designTreeOf = (_collections, _designFolders);
+                        }
+                        DrawDesignFolder(_designTree, capability);
                     }
                 }
             }
@@ -420,7 +427,7 @@ public static class AppearanceEditorCommon
                     foreach(IPCProfileDataTuple collection in from col in _profiles orderby col.Name ascending select col)
                     {
                         bool isSelected = collection.UniqueId.Equals(capability.CurrentProfile.id);
-                        if(ImGui.Selectable(collection.Name, isSelected))
+                        if(ImGui.Selectable($"{collection.Name}###profile_{collection.UniqueId}", isSelected))
                         {
                             capability.ResetProfile();
                             var (_, data) = capability.CustomizePlusService.GetProfile(collection.UniqueId);
@@ -496,9 +503,13 @@ public static class AppearanceEditorCommon
             {
                 if(popup.Success)
                 {
-                    if(ImGui.ColorPicker4("###color", ref tempColor))
+                    bool picked = ImGui.ColorPicker4("###color", ref tempColor);
+                    var rgb = new Vector3(tempColor.X, tempColor.Y, tempColor.Z);
+                    if(picked)
+                        ImBrio.Picking(ImGui.GetID("###color"), rgb);
+                    if(ImBrio.RecentColors(ref rgb) || picked)
                     {
-                        color = Square(tempColor);
+                        color = Square(new Vector4(rgb, tempColor.W));
                         didChange = true;
                     }
                 }
@@ -526,7 +537,10 @@ public static class AppearanceEditorCommon
             {
                 if(popup.Success)
                 {
-                    if(ImGui.ColorPicker3("###color", ref tempColor))
+                    bool picked = ImGui.ColorPicker3("###color", ref tempColor);
+                    if(picked)
+                        ImBrio.Picking(ImGui.GetID("###color"), tempColor);
+                    if(ImBrio.RecentColors(ref tempColor) || picked)
                     {
                         color = Square(tempColor);
                         didChange = true;

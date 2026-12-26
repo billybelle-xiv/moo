@@ -28,8 +28,8 @@ public class FacewearSelector(string id) : Selector<FacewearUnion>(id)
     protected override void DrawItem(FacewearUnion union, bool isHovered)
     {
         var (facewearId, facewearName, facewearIcon) = union.Match(
-          glasses => ((byte)glasses.RowId, glasses.Name, (uint)glasses.Icon),
-          none => ((byte)0, "None", (uint)0x0)
+          glasses => ((ushort)glasses.RowId, glasses.Name, (uint)glasses.Icon),
+          none => ((ushort)0, "None", (uint)0x0)
       );
 
         ImBrio.BorderedGameIcon("icon", facewearIcon, "Images.Facewear.png", description: $"{facewearName}\n{facewearId}", flags: ImGuiButtonFlags.None, size: IconSize);

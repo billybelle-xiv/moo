@@ -336,7 +336,7 @@ public class PosingOverlayToolbarWindow : Window
 
             using(ImRaii.PushFont(UiBuilder.IconFont))
             {
-                using(ImRaii.Disabled(posing?.Selected.Value is None))
+                using(ImRaii.Disabled(posing?.Selected.Value is None && !hasMultipleActorsSelected)) // (with several selected it goes back to one)
                 {
                     if(ImGui.Button($"{FontAwesomeIcon.MinusSquare.ToIconString()}###clear_selected", new Vector2(button4XSize)))
                     {
@@ -427,7 +427,7 @@ public class PosingOverlayToolbarWindow : Window
         {
             using(ImRaii.Disabled(!_entityManager.CanUndoSelected))
             {
-                if(ImGui.Button($"{FontAwesomeIcon.Reply.ToIconString()}###undo_pose", new Vector2(button4XSize)) || (InputManagerService.ActionKeysPressedLastFrame(InputAction.Posing_Undo) && _entityManager.CanUndoSelected))
+                if(ImGui.Button($"{FontAwesomeIcon.Reply.ToIconString()}###undo_pose", new Vector2(button4XSize)) || InputManagerService.ActionKeysPressedOnce(InputAction.Posing_Undo, _entityManager.CanUndoSelected))
                 {
                     _entityManager.UndoSelected();
                 }
@@ -443,7 +443,7 @@ public class PosingOverlayToolbarWindow : Window
         {
             using(ImRaii.Disabled(!_entityManager.CanRedoSelected))
             {
-                if(ImGui.Button($"{FontAwesomeIcon.Share.ToIconString()}###redo_pose", new Vector2(button4XSize)) || (InputManagerService.ActionKeysPressedLastFrame(InputAction.Posing_Redo) && _entityManager.CanRedoSelected))
+                if(ImGui.Button($"{FontAwesomeIcon.Share.ToIconString()}###redo_pose", new Vector2(button4XSize)) || InputManagerService.ActionKeysPressedOnce(InputAction.Posing_Redo, _entityManager.CanRedoSelected))
                 {
                     _entityManager.RedoSelected();
                 }
@@ -469,6 +469,8 @@ public class PosingOverlayToolbarWindow : Window
             }
         }
         ImBrio.AttachToolTip($"Reset Transform for [{_entityManager.SelectedEntity?.FriendlyName}]");
+
+        ImBrio.CompareEye("compare", _entityManager.CanCompareSelected, _entityManager.IsShowingBeforeSelected, _entityManager.CompareSelected, _entityManager.CompareSelectedFromHere, new Vector2((button4XSize * 4) + (ImGui.GetStyle().ItemSpacing.X * 3), 0), "Compare before / now");
 
         //
         // ------------- File
@@ -640,7 +642,7 @@ public class PosingOverlayToolbarWindow : Window
         using(ImRaii.PushColor(ImGuiCol.Text, anyFreezable && allFrozen ? UIConstants.ToggleButtonActive : ThemeManager.CurrentTheme.Text.Text))
         using(ImRaii.PushFont(UiBuilder.IconFont))
         {
-            if(ImGui.Button($"{FontAwesomeIcon.Snowflake.ToIconString()}###freeze_toggle", new Vector2(button4XSize)) || (InputManagerService.ActionKeysPressedLastFrame(InputAction.Posing_Freeze) && anyFreezable))
+            if(ImGui.Button($"{FontAwesomeIcon.Snowflake.ToIconString()}###freeze_toggle", new Vector2(button4XSize)) || InputManagerService.ActionKeysPressedOnce(InputAction.Posing_Freeze, anyFreezable))
             {
                 bool shouldFreeze = !allFrozen;
                 foreach(var entityId in _entityManager.SelectedEntities)

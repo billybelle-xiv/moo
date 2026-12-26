@@ -64,6 +64,7 @@ public class BillyBrioWindow : Window
     private readonly ConfigurationService _configService;
     private readonly UpdateWindow _brioChangelogWindow;
     private BillyBrioFile? _file;
+    private string _since = ""; // the version you had before this update
     private int _tab; // 0 what's new, 1 guide, 2 all updates
 
     public BillyBrioWindow(ConfigurationService configService, UpdateWindow brioChangelogWindow)
@@ -117,6 +118,7 @@ public class BillyBrioWindow : Window
         }
         else if(!string.IsNullOrEmpty(latest) && config.BillyBrioLastSeenVersion != latest)
         {
+            _since = config.BillyBrioLastSeenVersion;
             config.BillyBrioLastSeenVersion = latest;
             _configService.ApplyChange();
             OpenOn(0);
@@ -209,7 +211,18 @@ public class BillyBrioWindow : Window
             return;
         }
 
-        DrawRelease(File.Changelog[0], true);
+        // Skipped a version? Then everything since the one you had.
+        int until = _since.Length == 0 ? 1 : File.Changelog.FindIndex(r => r.Version == _since);
+        for(int i = 0; i < Math.Clamp(until, 1, 5); i++)
+        {
+            if(i > 0)
+            {
+                ImGui.Spacing();
+                ImGui.Separator();
+                ImGui.Spacing();
+            }
+            DrawRelease(File.Changelog[i], i == 0);
+        }
 
         ImGui.Spacing();
         ImGui.TextColored(Soft, "New here, or can't find something? The Guide tab has a button that takes you to every feature.");

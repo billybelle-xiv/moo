@@ -191,7 +191,7 @@ public unsafe class HoverNamesService : IDisposable
 
         // Better: measure them. The highest bone of their body (their head, as posed right now)
         // plus a little room for hair and ears.
-        if(go->DrawObject != null)
+        if(go->DrawObject != null && go->DrawObject->Object.GetObjectType() == FFXIVClientStructs.FFXIV.Client.Graphics.Scene.ObjectType.CharacterBase)
         {
             var chara = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.CharacterBase*)go->DrawObject;
             pos = (Vector3)chara->DrawObject.Object.Position;

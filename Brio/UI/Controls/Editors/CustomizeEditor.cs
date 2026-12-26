@@ -269,6 +269,15 @@ public class CustomizeEditor()
         return madeChange;
     }
 
+    // 0 when it isn't in the list (NPC hair, for example).
+    private static uint IconOf(IReadOnlyList<Lumina.Excel.Sheets.CharaMakeCustomize> choices, int id)
+    {
+        for(int i = 0; i < choices.Count; i++)
+            if(choices[i].FeatureID == id)
+                return choices[i].Icon;
+        return 0;
+    }
+
     private bool DrawHairSelect(ref ActorCustomize customize, BrioCharaMakeType.Menu menu, string title)
     {
         bool madeChange = false;
@@ -280,16 +289,7 @@ public class CustomizeEditor()
 
         int currentHairIdx = customize.HairStyle;
 
-        uint currentIcon = 0;
-        try
-        {
-            var hairStyle = hairStyles.First(f => f.FeatureID == currentHairIdx);
-            currentIcon = hairStyle.Icon;
-        }
-        catch(Exception)
-        {
-
-        }
+        uint currentIcon = IconOf(hairStyles, currentHairIdx);
 
         int currentHairColorIdx = customize.HairColor;
         var currentHairColor = hairColors.Length > currentHairColorIdx ? hairColors[currentHairColorIdx] : 0;
@@ -356,7 +356,7 @@ public class CustomizeEditor()
         ImGui.SetNextItemWidth(MaxItemWidth / 1.97f);
         if(ImGui.InputInt("###eye_shape", ref eyeShape, 1, 1, default, ImGuiInputTextFlags.EnterReturnsTrue))
         {
-            customize.RealEyeShape = (byte)eyeShape;
+            customize.RealEyeShape = (byte)Math.Clamp(eyeShape, 0, 127);
             madeChange |= true;
         }
         if(ImGui.IsItemHovered())
@@ -402,7 +402,7 @@ public class CustomizeEditor()
         if(ImGui.InputInt("###mouth_id", ref currentMouthIdx, 1, 1, default, ImGuiInputTextFlags.EnterReturnsTrue))
         {
             madeChange |= true;
-            customize.RealLipStyle = (byte)Math.Clamp(currentMouthIdx, 0, 255);
+            customize.RealLipStyle = (byte)Math.Clamp(currentMouthIdx, 0, 127); // (the last bit is the lip color)
         }
 
         if(hasColor)
@@ -442,16 +442,7 @@ public class CustomizeEditor()
 
         int currentFacepaintIdx = customize.RealFacepaint;
 
-        uint currentIcon = 0;
-        try
-        {
-            var facePaint = facePaints.First(f => f.FeatureID == currentFacepaintIdx);
-            currentIcon = facePaint.Icon;
-        }
-        catch(Exception)
-        {
-
-        }
+        uint currentIcon = IconOf(facePaints, currentFacepaintIdx);
 
         int currentColorIdx = customize.FacePaintColor;
         var currentHairColor = facePaintColors.Length > currentColorIdx ? facePaintColors[currentColorIdx] : 0;
@@ -470,7 +461,7 @@ public class CustomizeEditor()
                 if(ImGui.InputInt("###facepaint_id", ref currentFacepaintIdx, 1, 1, default, ImGuiInputTextFlags.EnterReturnsTrue))
                 {
                     madeChange |= true;
-                    customize.RealFacepaint = (byte)Math.Clamp(currentFacepaintIdx, 0, 255);
+                    customize.RealFacepaint = (byte)Math.Clamp(currentFacepaintIdx, 0, 127); // (the last bit is the flip)
                 }
 
                 madeChange |= DrawColorSelector(ref customize, CustomizeIndex.FacepaintColor, "Color");
@@ -489,7 +480,7 @@ public class CustomizeEditor()
 
         if(ImBrio.DrawIconSelectorPopup("face_paint_popup", facePaints.Where(x => x.FeatureID > 0).Select(x => new ImBrio.IconSelectorEntry(x.FeatureID, x.Icon)).ToArray(), ref currentFacepaintIdx, columns: 6, iconSize: IconSize, fallbackImage: "Images.Head.png"))
         {
-            customize.RealFacepaint = (byte)Math.Clamp(currentFacepaintIdx, 0, 255);
+            customize.RealFacepaint = (byte)Math.Clamp(currentFacepaintIdx, 0, 127); // (the last bit is the flip)
             madeChange |= true;
         }
 

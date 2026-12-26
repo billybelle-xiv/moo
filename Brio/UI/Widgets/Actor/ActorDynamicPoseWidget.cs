@@ -334,7 +334,7 @@ public class ActorDynamicPoseWidget(ActorDynamicPoseCapability capability) : Wid
                         float pct = w * 100f;
                         float buttons = 2 * (ImGui.GetFrameHeight() + ImGui.GetStyle().ItemSpacing.X);
                         ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - buttons);
-                        if(ImBrio.FillSlider($"###expr_saved_{saved.Id}", ref pct, 0f, 100f, $"{displayName} %.0f%%"))
+                        if(ImBrio.FillSlider($"###expr_saved_{saved.Id}", ref pct, 0f, 100f, $"{displayName.Replace("%", "%%")} %.0f%%"))
                             ExpressionSliders.SetWeight(posing, saved.Id, pct / 100f);
                         if(ImGui.IsItemClicked(ImGuiMouseButton.Right))
                             ExpressionSliders.SetWeight(posing, saved.Id, 0f);
@@ -651,7 +651,7 @@ public class ActorDynamicPoseWidget(ActorDynamicPoseCapability capability) : Wid
                 if(eyesLock)
                     Capability.SetTargetLock(true, LookAtTargetType.Eyes, cameraVector3);
                 else
-                    Capability.SetTargetLock(false, LookAtTargetType.Eyes, Capability.GetData()?.HeadTarget ?? cameraVector3);
+                    Capability.SetTargetLock(false, LookAtTargetType.Eyes, Capability.GetData()?.EyesTarget ?? cameraVector3);
 
             if(bodylock)
                 if(bodyLock)

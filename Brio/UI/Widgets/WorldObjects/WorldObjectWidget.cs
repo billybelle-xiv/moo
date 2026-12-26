@@ -46,17 +46,21 @@ public class WorldObjectWidget(WorldObjectTransformCapability worldcap) : Widget
 
         ImBrio.VerticalSeparator(24);
 
-        if(ImBrio.FontIconButton($"undo_{Capability.Entity.Id}", FontAwesomeIcon.Reply, "Undo", Capability.CanUndo) || (InputManagerService.ActionKeysPressedLastFrame(InputAction.Posing_Undo) && Capability.CanUndo))
+        if(ImBrio.FontIconButton($"undo_{Capability.Entity.Id}", FontAwesomeIcon.Reply, "Undo", Capability.CanUndo) || InputManagerService.ActionKeysPressedOnce(InputAction.Posing_Undo, Capability.CanUndo))
         {
             Capability.Undo();
         }
 
         ImGui.SameLine();
 
-        if(ImBrio.FontIconButton($"redo_{Capability.Entity.Id}", FontAwesomeIcon.Share, "Redo", Capability.CanRedo) || (InputManagerService.ActionKeysPressedLastFrame(InputAction.Posing_Redo) && Capability.CanRedo))
+        if(ImBrio.FontIconButton($"redo_{Capability.Entity.Id}", FontAwesomeIcon.Share, "Redo", Capability.CanRedo) || InputManagerService.ActionKeysPressedOnce(InputAction.Posing_Redo, Capability.CanRedo))
         {
             Capability.Redo();
         }
+
+        ImGui.SameLine();
+
+        ImBrio.CompareEye($"compare_{Capability.Entity.Id}", Capability.Entity.EntityManager.CanCompareSelected, Capability.Entity.EntityManager.IsShowingBeforeSelected, Capability.Entity.EntityManager.CompareSelected, Capability.Entity.EntityManager.CompareSelectedFromHere);
 
         if(Capability.GameBgObject is StaticVfxObject staticVfxObject)
         {
@@ -157,7 +161,8 @@ public class WorldObjectWidget(WorldObjectTransformCapability worldcap) : Widget
 
                 propObject.WeaponInfo = new WeaponCreateInfo
                 {
-                    WeaponModelId = equip
+                    WeaponModelId = equip,
+                    AnimationVariant = propObject.WeaponInfo.AnimationVariant
                 };
 
                 propObject.ModelSetId = equip.Id;
@@ -447,15 +452,7 @@ public class WorldObjectWidget(WorldObjectTransformCapability worldcap) : Widget
 
                             if(ImBrio.FontIconButton("erase_equipment_popup", FontAwesomeIcon.Eraser, "Remove Equipment"))
                             {
-                                if(slot == ActorEquipSlot.MainHand)
-                                {
-                                    equip = SpecialAppearances.EmperorsMainHand;
-                                }
-                                else if(slot == ActorEquipSlot.OffHand)
-                                {
-
-                                    equip = SpecialAppearances.EmperorsOffHand;
-                                }
+                                equip = SpecialAppearances.EmperorsMainHand; // (this list is for both hands, so it never matched just one)
 
                                 didChange |= true;
                                 ImGui.CloseCurrentPopup();
@@ -555,14 +552,21 @@ public class WorldObjectWidget(WorldObjectTransformCapability worldcap) : Widget
         {
             ImBrio.VerticalPadding(2);
 
+            if(!staticVfx.IsValid)
+            {
+                ImGui.TextDisabled("This effect didn't load.");
+            }
+            else
+            {
             var color = (Vector4)staticVfx.VFX->Color;
             if(ImBrio.SeparatorTextButton(name, FontAwesomeIcon.Undo, enabled: color != Vector4.One, tooltip: "Reset Color"))
                 staticVfx.VFX->Color = Vector4.One;
 
             ImBrio.CenterNextElementWithPadding(5);
-            if(ImGui.ColorEdit4("###Color", ref color, ImGuiColorEditFlags.NoAlpha | ImGuiColorEditFlags.Float))
+            if(ImBrio.ColorEdit4("###Color", ref color, ImGuiColorEditFlags.NoAlpha | ImGuiColorEditFlags.Float))
             {
                 staticVfx.VFX->Color = color;
+            }
             }
         }
 
@@ -652,7 +656,7 @@ public class WorldObjectWidget(WorldObjectTransformCapability worldcap) : Widget
         if(furniture.IsCustomColor)
         {
             var customColor = furniture.CustomColor;
-            if(ImGui.ColorEdit4("###furniture_custom_color", ref customColor, ImGuiColorEditFlags.NoInputs | ImGuiColorEditFlags.NoLabel | ImGuiColorEditFlags.NoAlpha))
+            if(ImBrio.ColorEdit4("###furniture_custom_color", ref customColor, ImGuiColorEditFlags.NoInputs | ImGuiColorEditFlags.NoLabel | ImGuiColorEditFlags.NoAlpha))
             {
                 furniture.SetCustomColor(customColor);
             }

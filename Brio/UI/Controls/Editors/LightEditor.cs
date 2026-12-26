@@ -84,7 +84,7 @@ public class LightEditor
         var light = Capability.GameLight.GameLight != null ? Capability.GameLight.GameLight->RenderLight : null;
         if(light == null) return;
 
-        if(Capability.SelectedLightType == -1)
+        // Read every time: a preset, a scene or undo can change it too.
         {
             switch(light->EmissionType)
             {
@@ -176,14 +176,14 @@ public class LightEditor
 
         var color = Vector3.SquareRoot(light->Color / 6);
         ImBrio.CenterNextElementWithPadding(15);
-        if(ImGui.ColorEdit3("###colorEdit3"u8, ref color, ImGuiColorEditFlags.Hdr))
+        if(ImBrio.ColorEdit3("###colorEdit3"u8, ref color, ImGuiColorEditFlags.Hdr))
         {
             light->Color = color * color * 6;
         }
         ImBrio.AttachToolTip("Light Color");
 
         // BillyBrio: negative fill. The brightness slider shows the amount; the checkbox makes it take light away.
-        bool negative = light->Intensity < 0f;
+        bool negative = float.IsNegative(light->Intensity); // stays on at zero too
         var intensity = MathF.Abs(light->Intensity);
         ImBrio.CenterNextElementWithPadding(15);
         if(ImGui.DragFloat("###intensity"u8, ref intensity, 0.01f, 0.0f, 100.0f))
@@ -308,7 +308,7 @@ public class LightEditor
                 if(LightFx.UsesSecondColor(fx.Effect))
                 {
                     var c2 = Vector3.SquareRoot(fx.Color2 / 6);
-                    if(ImGui.ColorEdit3("Second color###light_fx_color2", ref c2, ImGuiColorEditFlags.NoInputs))
+                    if(ImBrio.ColorEdit3("Second color###light_fx_color2", ref c2, ImGuiColorEditFlags.NoInputs))
                         fx.Color2 = c2 * c2 * 6;
                     ImBrio.AttachToolTip("The light swaps between its own color and this one.");
                 }
@@ -489,17 +489,21 @@ public class LightEditor
 
         ImBrio.VerticalSeparator(24);
 
-        if(ImBrio.FontIconButton($"undo_{Capability.Entity.Id}", FontAwesomeIcon.Reply, "Undo", Capability.CanUndo) || (InputManagerService.ActionKeysPressedLastFrame(InputAction.Posing_Undo) && Capability.CanUndo))
+        if(ImBrio.FontIconButton($"undo_{Capability.Entity.Id}", FontAwesomeIcon.Reply, "Undo", Capability.CanUndo) || InputManagerService.ActionKeysPressedOnce(InputAction.Posing_Undo, Capability.CanUndo))
         {
             Capability.Undo();
         }
 
         ImGui.SameLine();
 
-        if(ImBrio.FontIconButton($"redo_{Capability.Entity.Id}", FontAwesomeIcon.Share, "Redo", Capability.CanRedo) || (InputManagerService.ActionKeysPressedLastFrame(InputAction.Posing_Redo) && Capability.CanRedo))
+        if(ImBrio.FontIconButton($"redo_{Capability.Entity.Id}", FontAwesomeIcon.Share, "Redo", Capability.CanRedo) || InputManagerService.ActionKeysPressedOnce(InputAction.Posing_Redo, Capability.CanRedo))
         {
             Capability.Redo();
         }
+
+        ImGui.SameLine();
+
+        ImBrio.CompareEye($"compare_{Capability.Entity.Id}", Capability.Entity.EntityManager.CanCompareSelected, Capability.Entity.EntityManager.IsShowingBeforeSelected, Capability.Entity.EntityManager.CompareSelected, Capability.Entity.EntityManager.CompareSelectedFromHere);
 
         ImBrio.VerticalSeparator(24);
 

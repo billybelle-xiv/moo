@@ -172,7 +172,7 @@ public class NpcSelector(string id) : Selector<NpcSelectorEntry>(id)
                 if(aHas && !bHas)
                     return 1;
                 if(!aHas && bHas)
-                    return 1;
+                    return -1; // the same answer for both orders, or sorting gives up
             }
 
             // Blank string to bottom

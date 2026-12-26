@@ -99,6 +99,8 @@ public class ActorAppearanceService : IDisposable
 
     public async Task<RedrawResult> SetCharacterAppearance(ICharacter character, ActorAppearance appearance, AppearanceImportOptions options, bool forceRedraw = false)
     {
+        nint address = character.Address;
+        bool listed = IsListed(address);
         var existingAppearance = GetActorAppearance(character);
 
         AppearanceSanitizer.SanitizeAppearance(ref appearance, existingAppearance);
@@ -261,6 +263,10 @@ public class ActorAppearanceService : IDisposable
         if(glamourerReset)
             await _glamourerService.RevertCharacter(character);
 
+        // Deleted while they were being drawn again: there's nobody left to dress.
+        if(listed && !IsListed(address))
+            return RedrawResult.Failed;
+
         unsafe
         {
             var native = character.Native();
@@ -293,19 +299,22 @@ public class ActorAppearanceService : IDisposable
                 if(existingAppearance.ExtendedAppearance.Wetness != appearance.ExtendedAppearance.Wetness)
                 {
                     var charaBase = character.GetCharacterBase();
-                    charaBase->Wetness = appearance.ExtendedAppearance.Wetness;
+                    if(charaBase != null)
+                        charaBase->Wetness = appearance.ExtendedAppearance.Wetness;
                 }
                 if(existingAppearance.ExtendedAppearance.WetnessDepth != appearance.ExtendedAppearance.WetnessDepth)
                 {
                     var charaBase = character.GetCharacterBase();
-                    charaBase->WetnessDepth = appearance.ExtendedAppearance.WetnessDepth;
+                    if(charaBase != null)
+                        charaBase->WetnessDepth = appearance.ExtendedAppearance.WetnessDepth;
                 }
 
                 // Tints
                 if(existingAppearance.ExtendedAppearance.CharacterTint != appearance.ExtendedAppearance.CharacterTint)
                 {
                     var charaBase = character.GetCharacterBase();
-                    charaBase->Tint = appearance.ExtendedAppearance.CharacterTint;
+                    if(charaBase != null)
+                        charaBase->Tint = appearance.ExtendedAppearance.CharacterTint;
                 }
 
                 if(existingAppearance.ExtendedAppearance.MainHandTint != appearance.ExtendedAppearance.MainHandTint)
@@ -330,6 +339,14 @@ public class ActorAppearanceService : IDisposable
         }
 
         return redrawResult;
+    }
+
+    private bool IsListed(nint address)
+    {
+        for(int i = 0; i < _objectTable.Length; i++)
+            if(_objectTable.GetObjectAddress(i) == address)
+                return true;
+        return false;
     }
 
     public ActorAppearance GetActorAppearance(ICharacter character)

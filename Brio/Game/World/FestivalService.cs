@@ -23,7 +23,7 @@ public unsafe class FestivalService : MediatorSubscriberBase
 
     public readonly IReadOnlyDictionary<uint, FestivalEntry> FestivalList;
 
-    public bool HasMoreSlots => EngineActiveFestivals.Length != 0;
+    public bool HasMoreSlots => LatestFestivals().Any(f => f.Id == 0);
     public bool HasOverride => _originalState != null;
     public bool CanModify => _gPoseService.IsGPosing;
 
@@ -82,9 +82,12 @@ public unsafe class FestivalService : MediatorSubscriberBase
         }
     }
 
+    // Changes wait for the game to be ready. The next one builds on the last one waiting, or it would undo it.
+    private GameMain.Festival[] LatestFestivals() => _pendingChanges.Count > 0 ? _pendingChanges.Last() : EngineActiveFestivals;
+
     public bool ChangePhase(uint festival, ushort newPhase)
     {
-        var active = EngineActiveFestivals;
+        var active = LatestFestivals();
         var copy = active.ToArray();
 
         for(int i = 0; i < MaxFestivals; ++i)
@@ -109,7 +112,7 @@ public unsafe class FestivalService : MediatorSubscriberBase
         if(!CheckFestivalRestrictions(festival))
             return false;
 
-        var active = EngineActiveFestivals;
+        var active = LatestFestivals();
         var copy = active.ToArray();
 
         for(int i = 0; i < MaxFestivals; ++i)
@@ -131,7 +134,7 @@ public unsafe class FestivalService : MediatorSubscriberBase
         if(!CheckFestivalRestrictions(festival))
             return false;
 
-        var active = EngineActiveFestivals;
+        var active = LatestFestivals();
         var copy = active.ToArray();
 
         for(int i = 0; i < MaxFestivals; ++i)
@@ -187,7 +190,7 @@ public unsafe class FestivalService : MediatorSubscriberBase
 
     private void SnapshotFestivalsIfNeeded()
     {
-        _originalState ??= [.. EngineActiveFestivals];
+        _originalState ??= [.. LatestFestivals()]; // (back in GPose before the last reset went through: that's the real one)
     }
 
     private bool CheckFestivalRestrictions(uint festivalId, bool showError = true)

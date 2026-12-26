@@ -109,6 +109,16 @@ public static unsafe class FaceCameraAim
         _aims[skeleton] = state;
     }
 
+    /// <summary>The same person with a new model: carry on.</summary>
+    public static void MoveTo(Skeleton from, Skeleton to)
+    {
+        if(_aims.TryRemove(from, out var aim))
+            _aims[to] = aim;
+    }
+
+    /// <summary>They're gone.</summary>
+    public static void Forget(Skeleton skeleton) => _aims.TryRemove(skeleton, out _);
+
     /// <summary>Stop looking: eases back to the pose.</summary>
     public static void Clear(Skeleton skeleton)
     {

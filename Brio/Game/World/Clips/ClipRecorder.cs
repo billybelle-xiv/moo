@@ -208,7 +208,7 @@ public sealed class ClipRecorder : IDisposable
         var stamp = $"{DateTime.Now:yyyy-MM-dd_HH-mm-ss}";
         if(!s.OnlyParticles)
         {
-            var file = Path.Combine(folder, $"BillyBrio_Clip_{stamp}.{(s.Format == 1 ? "gif" : "mp4")}");
+            var file = Path.Combine(folder, $"BillyBrio_{FlatBackgroundRenderer.NameForFiles()}Clip_{stamp}.{(s.Format == 1 ? "gif" : "mp4")}");
             Tracks.Add(new Track(Part.Whole, s.Format == 1 ? new GifWriter(file, Fps) : new Mp4Writer(file, Fps, s.Clean == 0 ? 0.12f : 0.22f), file));
             return;
         }
@@ -220,7 +220,7 @@ public sealed class ClipRecorder : IDisposable
             parts.Add((Part.Everything, "particles"));
         foreach(var (part, name) in parts)
         {
-            var path = Path.Combine(folder, $"BillyBrio_{stamp}_{name}{s.ParticleFormat switch { 0 => ".mov", 2 => ".mp4", _ => "" }}");
+            var path = Path.Combine(folder, $"BillyBrio_{FlatBackgroundRenderer.NameForFiles()}{stamp}_{name}{s.ParticleFormat switch { 0 => ".mov", 2 => ".mp4", _ => "" }}");
             IClipWriter writer = s.ParticleFormat switch
             {
                 0 => new MovWriter(path, Fps),

@@ -252,7 +252,7 @@ public unsafe class LightFxService : IDisposable
 
     public LightFxDTO? ToDTO(IGameLight light)
     {
-        if(!TryGet(light, out var fx) || (fx.Effect == 0 && fx.Motion == 0 && !fx.Follow && !fx.Aim && fx.Role == 0 && fx.Gel < 0))
+        if(!TryGet(light, out var fx) || (fx.Effect == 0 && fx.Motion == 0 && !fx.Follow && !fx.Aim && fx.Role == 0 && fx.Gel < 0 && fx.Kelvin == 5600f && fx.Tint == 0f))
             return null;
         return new LightFxDTO
         {
@@ -315,6 +315,8 @@ public unsafe class LightFxService : IDisposable
         fx.LastIntensity = now;
     }
 
+    private readonly HashSet<nint> _alive = [];
+
     private void OnUpdate(IFramework framework)
     {
         LightTools.Update();
@@ -329,8 +331,8 @@ public unsafe class LightFxService : IDisposable
             // In a clip everything follows the clip's own clock, one picture at a time.
             // With time stopped they stay as they are, there too.
             double t = Clips.ClipClock.Active && !WorldStop.IsOn ? Clips.ClipClock.Time : _clock.Elapsed.TotalSeconds;
-            var alive = new HashSet<nint>();
-            foreach(var entity in _lighting.SpawnedLightEntities)
+            var alive = _alive; alive.Clear();
+            foreach(var entity in _lighting.EachLight)
             {
                 var light = entity.GameLight;
                 if(light is null || !light.IsValid || light.GameLight->RenderLight == null)

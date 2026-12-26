@@ -44,6 +44,9 @@ public class ActorLifetimeCapability : ActorCapability
             {
                 modelPosing.Transform = new Transform { Position = _cameraManager.CurrentCamera.BrioCamera->Position, Rotation = modelPosing.Transform.Rotation, Scale = modelPosing.Transform.Scale };
             }
+
+            if(Entity.TryGetCapability<PosingCapability>(out var posing))
+                posing.RememberForUndo();
         }
     }
 

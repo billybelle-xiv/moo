@@ -31,6 +31,7 @@ public class EntityManagerWidget(EntitManagerCapability capability) : Widget<Ent
 
             ImBrio.SeparatorText("Transform");
             Capability.DrawMultiTransform();
+            Capability.DrawPlaces();
 
             ImBrio.VerticalPadding(10);
         }

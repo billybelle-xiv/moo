@@ -569,6 +569,8 @@ public class MCDFService : IDisposable
     {
         CharacterDataEX newCdata = new();
         var fragment = await BuildCharacterData(gameObject, CancellationToken.None).ConfigureAwait(false);
+        if(fragment is null)
+            return null; // couldn't be read: that used to be saved as an empty MCDF
 
         newCdata.SetFragment(API.Data.Enum.ObjectKind.Player, fragment);
 

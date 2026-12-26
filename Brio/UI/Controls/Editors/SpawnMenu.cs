@@ -138,7 +138,7 @@ public class SpawnMenu
                     foreach(var actor in overworldActors)
                     {
                         if(actor == null || !actor.IsValid())
-                            return;
+                            continue;
 
                         var distanceText = $" [{Vector3.Distance(playerPosition, actor.Position):0.0}]";
 
@@ -161,6 +161,13 @@ public class SpawnMenu
                     UIManager.Instance.ToggleCatalogWindow();
                     ImGui.CloseCurrentPopup();
                 }
+
+                if(ImBrio.IconButtonWithText(FontAwesomeIcon.MapMarkedAlt, "From Another Place", buttonSize))
+                {
+                    UIManager.Instance.ShowOtherPlaces();
+                    ImGui.CloseCurrentPopup();
+                }
+                ImBrio.AttachToolTip("Bring something from a place you're not at, like a Starlight tree to the beach.");
 
                 if(ImBrio.IconButtonWithText(FontAwesomeIcon.Cubes, "Prop", buttonSize))
                 {

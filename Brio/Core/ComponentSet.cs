@@ -100,6 +100,15 @@ public class ComponentSet<T> : IEnumerable<T>, IDisposable
         ActiveCount--;
     }
 
+    /// <summary>Only if this one is still in that spot (somebody else may have it by now).</summary>
+    public bool Remove(int address, T expected)
+    {
+        if(address < 0 || address >= NextAvailableIndex || !ReferenceEquals(Components[address], expected))
+            return false;
+        Remove(address);
+        return true;
+    }
+
     public void Clear()
     {
         Array.Clear(Components, 0, Components.Length);

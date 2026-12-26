@@ -122,7 +122,7 @@ public static class KeybindEditor
         // Key
         ImGui.SameLine();
         int currentIndex = virtualKeys.IndexOf(keyBind.Key);
-        ImGui.SetNextItemWidth(100);
+        ImGui.SetNextItemWidth(100 * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale);
         if(ImGui.Combo(label, ref currentIndex, virtualKeyNames, virtualKeyNames.Length))
         {
             keyBind.Key = virtualKeys[currentIndex];

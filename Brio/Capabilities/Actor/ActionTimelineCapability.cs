@@ -114,16 +114,22 @@ public class ActionTimelineCapability : ActorCharacterCapability
 
     // ---------- BillyBrio: real pause ----------
 
-    // Animation control -> (time to hold it at, its speed before the pause).
-    private readonly Dictionary<nint, (float Time, float Speed)> _held = [];
+    // Animation control -> (time to hold it at, its speed before the pause, what it plays).
+    private readonly Dictionary<nint, (float Time, float Speed, nint Animation)> _held = [];
     private bool _holding;
     private bool _holdHooked;
 
     public bool IsHoldingAnimations => _holding;
 
+    private readonly List<nint> _controls = [];
+
+    private static unsafe nint AnimationOf(FFXIVClientStructs.Havok.Animation.Playback.Control.Default.hkaDefaultAnimationControl* control)
+        => control->hkaAnimationControl.Binding.ptr != null ? (nint)control->hkaAnimationControl.Binding.ptr->Animation.ptr : 0;
+
     private unsafe List<nint> GetAnimationControls()
     {
-        var list = new List<nint>();
+        var list = _controls;
+        list.Clear();
         AddAnimationControls(list, Character.Native()->GameObject.DrawObject);
         // Wings, parasols and other fashion accessories aren't in the list on their own.
         var ornament = Character.Native()->OrnamentData.OrnamentObject;
@@ -175,7 +181,7 @@ public class ActionTimelineCapability : ActorCharacterCapability
         foreach(var ptr in GetAnimationControls())
         {
             var control = (FFXIVClientStructs.Havok.Animation.Playback.Control.Default.hkaDefaultAnimationControl*)ptr;
-            _held[ptr] = (SafeTime(control, control->hkaAnimationControl.LocalTime), control->PlaybackSpeed);
+            _held[ptr] = (SafeTime(control, control->hkaAnimationControl.LocalTime), control->PlaybackSpeed, AnimationOf(control));
         }
         _holding = true;
         if(!_holdHooked)
@@ -237,7 +243,7 @@ public class ActionTimelineCapability : ActorCharacterCapability
             float safe = SafeTime(control, time);
             control->hkaAnimationControl.LocalTime = safe;
             float speed = _held.TryGetValue(ptr, out var h) ? h.Speed : control->PlaybackSpeed;
-            _held[ptr] = (safe, speed);
+            _held[ptr] = (safe, speed, AnimationOf(control));
         }
     }
 
@@ -256,10 +262,10 @@ public class ActionTimelineCapability : ActorCharacterCapability
             foreach(var ptr in GetAnimationControls())
             {
                 var control = (FFXIVClientStructs.Havok.Animation.Playback.Control.Default.hkaDefaultAnimationControl*)ptr;
-                if(!_held.TryGetValue(ptr, out var held))
+                if(!_held.TryGetValue(ptr, out var held) || held.Animation != AnimationOf(control))
                 {
                     // A part that started playing while paused: freeze it where it is too.
-                    held = (SafeTime(control, control->hkaAnimationControl.LocalTime), control->PlaybackSpeed);
+                    held = (SafeTime(control, control->hkaAnimationControl.LocalTime), control->PlaybackSpeed, AnimationOf(control));
                     _held[ptr] = held;
                 }
                 control->PlaybackSpeed = 0f;

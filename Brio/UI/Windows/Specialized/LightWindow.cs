@@ -92,7 +92,7 @@ public class LightWindow : Window, IDisposable
 
         ImGui.Separator();
 
-        if(_lightingService.SelectedLightEntity is null || _lightingService.SelectedLightEntity.GameLight.IsValid == false)
+        if(_lightingService.SelectedLightEntity is null || _lightingService.SelectedLightEntity.GameLight.IsValid == false || !_lightingService.SelectedLightEntity.IsAttached)
         {
             _lightingService.SelectedLightEntity = _lightingService.SpawnedLightEntitiesCount > 0
                 ? _lightingService.SpawnedLightEntities.First()

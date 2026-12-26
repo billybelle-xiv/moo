@@ -177,7 +177,8 @@ public class TimelineWindow : Window, IDisposable
         if(ImBrio.HoldButton("##timeline_reset_all", string.Empty, FontAwesomeIcon.TrashAlt, 1f, new Vector2(resetWidth, 0), tooltip: "[HOLD]\nClears all keyframe data on every open Timeline tab", onlyIcon: true))
         {
             foreach(var host in _timelineService.ActiveHosts)
-                host.Tracks.Clear();
+                foreach(var track in host.Tracks.ToArray())
+                    host.RemoveTrack(track); // (a camera's or light's own row stays, it only gets empty)
 
             _timelineService.ApplyCurrentFrame(true);
         }

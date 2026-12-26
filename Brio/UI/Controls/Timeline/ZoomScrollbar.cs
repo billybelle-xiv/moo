@@ -141,7 +141,7 @@ public sealed class ZoomScrollbar
 
         var changed = false;
 
-        if(hovered)
+        if(hovered && !ImGui.IsKeyDown(ImGuiKey.LeftCtrl)) // (with Ctrl it zooms faster, below)
         {
             var wheel = io.MouseWheel;
             if(Math.Abs(wheel) > 0.0001f)

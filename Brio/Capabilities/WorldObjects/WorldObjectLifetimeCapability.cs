@@ -30,5 +30,10 @@ public class WorldObjectLifetimeCapability : WorldObjectCapability
         _bgObjectService.Clone(GameBgObject);
     }
 
-    public void MoveToCamera() => _bgObjectService.MoveToCamera(GameBgObject);
+    public void MoveToCamera()
+    {
+        _bgObjectService.MoveToCamera(GameBgObject);
+        if(Entity.TryGetCapability<WorldObjectTransformCapability>(out var transform))
+            transform.Snapshot(); // so Ctrl+Z brings it back
+    }
 }

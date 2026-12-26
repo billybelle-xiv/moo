@@ -225,6 +225,8 @@ public class UIManager : IDisposable
         _catalogWindow.IsOpen = !_catalogWindow.IsOpen;
     }
 
+    public void ShowOtherPlaces() => _catalogWindow.ShowPlaces();
+
     public void ToggleProjectWindow()
     {
         _projectWindow.IsOpen = !_projectWindow.IsOpen;
@@ -381,6 +383,9 @@ public class UIManager : IDisposable
     {
         foreach(var window in _hiddenWindows)
         {
+            // GPose ended while it played: those windows belong to GPose, so they stay closed.
+            if(!_gPoseService.IsGPosing && (window != _mainWindow || _configurationService.Configuration.Interface.OpenBrioBehavior == OpenBrioBehavior.OnGPoseEnter))
+                continue;
             window.IsOpen = true;
         }
         _hiddenWindows.Clear();

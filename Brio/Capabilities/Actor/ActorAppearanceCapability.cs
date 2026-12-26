@@ -527,21 +527,16 @@ public class ActorAppearanceCapability : ActorCharacterCapability
     {
         var appearance = _actorAppearanceService.GetActorAppearance(Character);
 
-        if(IsHidden)
-        {
-            appearance.ExtendedAppearance.Transparency = 1f;
-        }
-        else
-        {
-            appearance.ExtendedAppearance.Transparency = 0f;
-        }
-
-        return SetAppearance(appearance, AppearanceImportOptions.ExtendedAppearance);
+        return appearance.ExtendedAppearance.Transparency == 0 ? Show() : Hide();
     }
+
+    private float _alphaBeforeHiding = 1f; // someone half see-through comes back half see-through
 
     public Task Hide()
     {
         var appearance = _actorAppearanceService.GetActorAppearance(Character);
+        if(appearance.ExtendedAppearance.Transparency > 0f)
+            _alphaBeforeHiding = appearance.ExtendedAppearance.Transparency;
         appearance.ExtendedAppearance.Transparency = 0f;
         return SetAppearance(appearance, AppearanceImportOptions.ExtendedAppearance);
     }
@@ -549,7 +544,9 @@ public class ActorAppearanceCapability : ActorCharacterCapability
     public Task Show()
     {
         var appearance = _actorAppearanceService.GetActorAppearance(Character);
-        appearance.ExtendedAppearance.Transparency = 1f;
+        if(appearance.ExtendedAppearance.Transparency > 0f)
+            return Task.CompletedTask; // showing already
+        appearance.ExtendedAppearance.Transparency = _alphaBeforeHiding;
         return SetAppearance(appearance, AppearanceImportOptions.ExtendedAppearance);
     }
 

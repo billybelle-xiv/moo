@@ -88,9 +88,9 @@ public static partial class ImBrio
 
     public static float CalculateLuminance(uint color)
     {
-        float r = ((color & 0xFF0000) >> 16) / 255.0f;
+        float b = ((color & 0xFF0000) >> 16) / 255.0f;
         float g = ((color & 0x00FF00) >> 8) / 255.0f;
-        float b = (color & 0x0000FF) / 255.0f;
+        float r = (color & 0x0000FF) / 255.0f;
         float luminance = 0.299f * r + 0.587f * g + 0.114f * b;
         return luminance;
     }

@@ -83,6 +83,11 @@ public static class ExpressionLibraryBuilder
     {
         if(Running)
             return;
+        if(global::Brio.Game.World.WorldStop.IsOn)
+        {
+            Brio.PopToast("Let time go on first: the faces can't move while it's stopped.", "BillyBrio");
+            return;
+        }
         if(actor.GameObject is not ICharacter source || !Brio.TryGetService<ActorSpawnService>(out var spawner))
             return;
 
@@ -245,7 +250,7 @@ public static class ExpressionLibraryBuilder
         Running = false;
         Current = string.Empty;
         ExpressionSliders.ClearBaseline();
-        ExpressionSliders.CommitLibraryFace(); // drop any half-looked face (it's re-checked anyway)
+        ExpressionSliders.DropLibraryFace(); // a face it was still looking at isn't finished
 
         // Remove the temporary copy.
         try

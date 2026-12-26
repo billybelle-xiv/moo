@@ -23,6 +23,28 @@ public class ParticlesWidget(ParticlesCapability capability) : Widget<ParticlesC
     public const string LayersTip = "On: you get up to 3 pictures that line up exactly, ready to stack in Photoshop:\n- your shot without PixieDot\n- particles_front: only the ones in front of you\n- particles_behind: only the ones behind you\n"
         + "With a normal screenshot, both go on top (the ones behind are already cut out around you).\nWith a transparent one, put particles_behind under your character.\nGlowing looks (sparkles, sparks, lightning...) match best with the layer set to Linear Dodge (Add).\n\n"
         + "Off: PixieDot is simply part of a normal screenshot, ReShade included.\nTransparent screenshots leave it out then.";
+    // On / off, pause and the moment they're at stay as they are: it's the look you compare.
+    private static readonly SettingsCompare<ParticleSettings> s_compare = new(
+        () => ConfigurationService.Instance?.Configuration.Interface.Particles,
+        s =>
+        {
+            ConfigurationService.Instance.Configuration.Interface.Particles = s;
+            ConfigurationService.Instance.Save();
+        },
+        s =>
+        {
+            var copy = s.Clone();
+            copy.CoatNot = s.CoatNot?.ToList();
+            copy.CoatAlso = s.CoatAlso?.ToList();
+            return copy;
+        },
+        (from, to) =>
+        {
+            to.Enabled = from.Enabled;
+            to.Frozen = from.Frozen;
+            to.HeldTime = 0f; // stay at this moment
+            to.HeldDrift = default;
+        });
     private static string s_newName = "";
     private static bool s_changed;
     private static ParticleSettings? s_before; // how it was before you picked the current look
@@ -56,6 +78,9 @@ public class ParticlesWidget(ParticlesCapability capability) : Widget<ParticlesC
             s_changed = true;
         }
         Tip("A new random arrangement. Handy when one lands in a bad spot.");
+        ImGui.SameLine();
+        s_compare.Draw("pt_compare");
+        s = renderer.Settings;
 
         if(renderer.Status.Length > 0 && s.Enabled)
             ImGui.TextColored(new Vector4(1f, 0.6f, 0.6f, 1f), renderer.Status);
@@ -314,13 +339,13 @@ public class ParticlesWidget(ParticlesCapability capability) : Widget<ParticlesC
                 DrawCoins(renderer.Coins, s);
 
             var color = s.Color;
-            if(ImGui.ColorEdit3("Color###pt_c1", ref color, ImGuiColorEditFlags.NoInputs))
+            if(ImBrio.ColorEdit3("Color###pt_c1", ref color, ImGuiColorEditFlags.NoInputs))
                 s.Color = color;
             s_changed |= ImGui.IsItemDeactivatedAfterEdit();
             ResetColor(nameof(s.Color));
             ImGui.SameLine();
             color = s.Color2;
-            if(ImGui.ColorEdit3("Second color###pt_c2", ref color, ImGuiColorEditFlags.NoInputs))
+            if(ImBrio.ColorEdit3("Second color###pt_c2", ref color, ImGuiColorEditFlags.NoInputs))
                 s.Color2 = color;
             s_changed |= ImGui.IsItemDeactivatedAfterEdit();
             Tip("Each one gets a random mix of the two colors.");
@@ -553,13 +578,13 @@ public class ParticlesWidget(ParticlesCapability capability) : Widget<ParticlesC
                 if(!water && !s.OnYouFollows())
                 {
                     var color = s.OnYouColor;
-                    if(ImGui.ColorEdit3($"{(slime ? "Slime" : blood ? "Blood" : mud ? "Mud" : "Frost")} color###pt_oy_c1", ref color, ImGuiColorEditFlags.NoInputs))
+                    if(ImBrio.ColorEdit3($"{(slime ? "Slime" : blood ? "Blood" : mud ? "Mud" : "Frost")} color###pt_oy_c1", ref color, ImGuiColorEditFlags.NoInputs))
                         s.OnYouColor = color;
                     s_changed |= ImGui.IsItemDeactivatedAfterEdit();
                     ResetColor(nameof(s.OnYouColor));
                     ImGui.SameLine();
                     color = s.OnYouColor2;
-                    if(ImGui.ColorEdit3("Second color###pt_oy_c2", ref color, ImGuiColorEditFlags.NoInputs))
+                    if(ImBrio.ColorEdit3("Second color###pt_oy_c2", ref color, ImGuiColorEditFlags.NoInputs))
                         s.OnYouColor2 = color;
                     s_changed |= ImGui.IsItemDeactivatedAfterEdit();
                     Tip(mud ? "Where it's thickest." : "In the thin parts.");
@@ -596,7 +621,7 @@ public class ParticlesWidget(ParticlesCapability capability) : Widget<ParticlesC
                 Slider("ci_size", s.CircleSize, 0.2f, 8f, "%.2f m to the edge", "How big the circle is.", x => s.CircleSize = x, log: true);
                 Slider("ci_glow", s.CircleGlow, 0f, 3f, "Brightness %.2f", "How strongly it glows. With ReShade bloom on, it glows more.", x => s.CircleGlow = x);
                 var color = s.CircleColor;
-                if(ImGui.ColorEdit3("Circle color###pt_ci_c", ref color, ImGuiColorEditFlags.NoInputs))
+                if(ImBrio.ColorEdit3("Circle color###pt_ci_c", ref color, ImGuiColorEditFlags.NoInputs))
                     s.CircleColor = color;
                 s_changed |= ImGui.IsItemDeactivatedAfterEdit();
                 ResetColor(nameof(s.CircleColor));

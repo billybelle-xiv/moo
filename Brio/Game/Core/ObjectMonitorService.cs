@@ -59,23 +59,42 @@ public unsafe class ObjectMonitorService : IDisposable
         _characterBaseUpdateMaterialsHook.Enable();
     }
 
+    // An error in here would land in the middle of the game's own code and close it.
+    private static void Tell(CharacterEventDelegate? all, NativeCharacter* chara)
+    {
+        if(all is null)
+            return;
+        foreach(CharacterEventDelegate one in Delegate.EnumerateInvocationList(all))
+            try { one(chara); }
+            catch(Exception ex) { Brio.Log.Error(ex, $"{one.Method.DeclaringType?.Name} tripped over a character."); }
+    }
+
+    private static void Tell(CharacterBaseEventDelegate? all, BrioCharacterBase* model)
+    {
+        if(all is null)
+            return;
+        foreach(CharacterBaseEventDelegate one in Delegate.EnumerateInvocationList(all))
+            try { one(model); }
+            catch(Exception ex) { Brio.Log.Error(ex, $"{one.Method.DeclaringType?.Name} tripped over a character's model."); }
+    }
+
     private nint CharacterIntitializeDetour(NativeCharacter* chara)
     {
         var result = _characterIntitializeHook.Original.Invoke(chara);
-        CharacterInitialized?.Invoke(chara);
+        Tell(CharacterInitialized, chara);
         return result;
     }
 
     private nint CharacterFinalizeDetour(NativeCharacter* chara)
     {
-        CharacterDestroyed?.Invoke(chara);
+        Tell(CharacterDestroyed, chara);
         return _characterFinalizeHook.Original.Invoke(chara);
     }
 
     private nint CharacterBaseUpdateMaterialsDetour(BrioCharacterBase* charaBase)
     {
         var result = _characterBaseUpdateMaterialsHook.Original(charaBase);
-        CharacterBaseMaterialsUpdated?.Invoke(charaBase);
+        Tell(CharacterBaseMaterialsUpdated, charaBase);
         return result;
     }
 
@@ -98,7 +117,7 @@ public unsafe class ObjectMonitorService : IDisposable
     {
         if(charaBase != null)
         {
-            CharacterBaseDestroyed?.Invoke(charaBase);
+            Tell(CharacterBaseDestroyed, charaBase);
         }
 
         return _characterBaseCleanupHook.Original(charaBase);

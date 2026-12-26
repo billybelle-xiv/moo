@@ -46,9 +46,11 @@ public static class CameraFilter
 
     // ---------- Before / after ----------
     private static long s_compareUntil;
+    /// <summary>The eye next to the before / after button: stays until you click it again.</summary>
+    public static bool CompareOn;
 
     /// <summary>True while you hold the before / after button: the filter and BillyBloom step aside.</summary>
-    public static bool Comparing => System.Environment.TickCount64 < s_compareUntil;
+    public static bool Comparing => CompareOn || System.Environment.TickCount64 < s_compareUntil;
 
     /// <summary>Called every frame the button is held.</summary>
     public static void Compare() => s_compareUntil = System.Environment.TickCount64 + 150;

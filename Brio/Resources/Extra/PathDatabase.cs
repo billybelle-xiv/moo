@@ -161,7 +161,7 @@ public sealed partial class PathIndex
         { "wal",  "Wall"      }, { "wall", "Wall"      },
         { "tre",  "Tree"      }, { "tree", "Tree"      },
         { "dor",  "Door"      },
-        { "cel",  "Ceiling "  },
+        { "cel",  "Ceiling"  },
         { "plr",  "Pillar"    }, { "pil",  "Pillar"    }, { "pill", "Pillar"        },
         { "flo",  "Floor"     },
         { "lmp",  "Lamp"      }, { "lamp", "Lamp"      }, { "ligt", "Light"         }, { "lig",  "Light"     },

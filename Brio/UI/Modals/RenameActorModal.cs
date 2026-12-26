@@ -87,9 +87,10 @@ public class RenameActorModal : Modal
                 Close();
             }
 
-            if(ImGui.IsKeyPressed(ImGuiKey.Enter) || ImGui.IsKeyPressed(ImGuiKey.Escape))
+            bool enter = ImGui.IsKeyPressed(ImGuiKey.Enter) || ImGui.IsKeyPressed(ImGuiKey.KeypadEnter);
+            if(enter || ImGui.IsKeyPressed(ImGuiKey.Escape))
             {
-                if(!string.IsNullOrEmpty(_currentActorName) && _currentActorEntity.IsAttached)
+                if(enter && !string.IsNullOrEmpty(_currentActorName) && _currentActorEntity.IsAttached) // Esc keeps the old name
                 {
                     Brio.Log.Verbose($"Renamed an actor (via Enter Key)");
                     _currentActorEntity.FriendlyName = _currentActorName;

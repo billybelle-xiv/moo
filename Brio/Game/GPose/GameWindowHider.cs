@@ -22,10 +22,10 @@ public unsafe class GameWindowHider : IDisposable
     private readonly ConfigurationService _configService;
 
     // Windows we hid -> whether they were already on screen before GPose started.
-    private readonly Dictionary<nint, bool> _hidden = [];
+    private readonly Dictionary<(nint, ushort), bool> _hidden = [];
 
     // Windows on screen in the normal game (outside GPose), refreshed every frame.
-    private readonly HashSet<nint> _shownOutsideGPose = [];
+    private readonly HashSet<(nint, ushort)> _shownOutsideGPose = [];
 
     public int HiddenCount => _hidden.Count;
 
@@ -37,7 +37,7 @@ public unsafe class GameWindowHider : IDisposable
 
     /// <summary>BillyBrio's portrait previewer couldn't keep the game's windows upright: hide them (End Group Pose stays).</summary>
     public static volatile bool PreviewHide;
-    private readonly HashSet<nint> _captureHidden = [];
+    private readonly HashSet<(nint, ushort)> _captureHidden = [];
 
     public GameWindowHider(IFramework framework, GPoseService gPoseService, ConfigurationService configService)
     {
@@ -49,12 +49,15 @@ public unsafe class GameWindowHider : IDisposable
         _gPoseService.OnGPoseStateChange += OnGPoseStateChange;
     }
 
+    // Its number too: a window that opens later can get the place in memory of one that closed.
+    private static (nint, ushort) Key(AtkUnitBase* addon) => ((nint)addon, addon->Id);
+
     private static bool IsChat(string name) => name.StartsWith("ChatLog", StringComparison.Ordinal);
 
     // ---------- The End Group Pose window is never hidden ----------
 
     private HashSet<string>? _endTexts;
-    private readonly Dictionary<nint, bool> _keepCache = [];
+    private readonly Dictionary<(nint, ushort), bool> _keepCache = [];
     private bool _loggedWindows;
 
     /// <summary>The game's own "End Group Pose" button text, in English and your game's language.</summary>
@@ -96,7 +99,7 @@ public unsafe class GameWindowHider : IDisposable
     /// <summary>Is this the End Group Pose window? (Checked by name, then by the button text it shows.)</summary>
     private bool IsEndGroupPoseWindow(AtkUnitBase* addon)
     {
-        var key = (nint)addon;
+        var key = Key(addon);
         if(_keepCache.TryGetValue(key, out var keep))
             return keep;
 
@@ -180,7 +183,7 @@ public unsafe class GameWindowHider : IDisposable
             {
                 var addon = list.Entries[i].Value;
                 if(addon != null && addon->IsVisible)
-                    _shownOutsideGPose.Add((nint)addon);
+                    _shownOutsideGPose.Add(Key(addon));
             }
             return;
         }
@@ -194,7 +197,7 @@ public unsafe class GameWindowHider : IDisposable
                 if(addon == null || !addon->IsVisible)
                     continue;
                 addon->IsVisible = false;
-                _captureHidden.Add((nint)addon);
+                _captureHidden.Add(Key(addon));
             }
             return;
         }
@@ -203,7 +206,7 @@ public unsafe class GameWindowHider : IDisposable
             for(int i = 0; i < count; i++)
             {
                 var addon = list.Entries[i].Value;
-                if(addon != null && _captureHidden.Contains((nint)addon))
+                if(addon != null && _captureHidden.Contains(Key(addon)))
                     addon->IsVisible = true;
             }
             _captureHidden.Clear();
@@ -237,10 +240,10 @@ public unsafe class GameWindowHider : IDisposable
         for(int i = 0; i < count; i++)
         {
             var addon = list.Entries[i].Value;
-            if(addon != null && !addon->IsVisible && _hidden.ContainsKey((nint)addon) && IsEndGroupPoseWindow(addon))
+            if(addon != null && !addon->IsVisible && _hidden.ContainsKey(Key(addon)) && IsEndGroupPoseWindow(addon))
             {
                 addon->IsVisible = true;
-                _hidden.Remove((nint)addon);
+                _hidden.Remove(Key(addon));
             }
         }
 
@@ -265,7 +268,7 @@ public unsafe class GameWindowHider : IDisposable
                 continue;
 
             addon->IsVisible = false;
-            _hidden[(nint)addon] = _shownOutsideGPose.Contains((nint)addon);
+            _hidden[Key(addon)] = _shownOutsideGPose.Contains(Key(addon));
         }
 
         // Turned chat back on: show it again.
@@ -274,10 +277,10 @@ public unsafe class GameWindowHider : IDisposable
             for(int i = 0; i < count; i++)
             {
                 var addon = list.Entries[i].Value;
-                if(addon != null && _hidden.ContainsKey((nint)addon) && IsChat(addon->NameString))
+                if(addon != null && _hidden.ContainsKey(Key(addon)) && IsChat(addon->NameString))
                 {
                     addon->IsVisible = true;
-                    _hidden.Remove((nint)addon);
+                    _hidden.Remove(Key(addon));
                 }
             }
         }
@@ -296,7 +299,7 @@ public unsafe class GameWindowHider : IDisposable
             for(int i = 0; i < count; i++)
             {
                 var addon = list.Entries[i].Value;
-                if(addon != null && _captureHidden.Contains((nint)addon) && (!onlyNormalGameWindows || _shownOutsideGPose.Contains((nint)addon)))
+                if(addon != null && _captureHidden.Contains(Key(addon)) && (!onlyNormalGameWindows || _shownOutsideGPose.Contains(Key(addon))))
                     addon->IsVisible = true;
             }
         }
@@ -318,7 +321,7 @@ public unsafe class GameWindowHider : IDisposable
             for(int i = 0; i < count; i++)
             {
                 var addon = list.Entries[i].Value;
-                if(addon == null || !_hidden.TryGetValue((nint)addon, out var wasNormal))
+                if(addon == null || !_hidden.TryGetValue(Key(addon), out var wasNormal))
                     continue;
                 if(onlyNormalGameWindows && !wasNormal)
                     continue;

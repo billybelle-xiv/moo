@@ -157,6 +157,12 @@ public class AutoSaveService : MediatorSubscriberBase, IDisposable
 
     private void AutoSave()
     {
+        if(global::Brio.Core.BeforeView.EndAll())
+        {
+            _ = _framework.RunOnTick(AutoSave, delayTicks: 4);
+            return;
+        }
+
         Update();
 
         if(ConfigurationService.Instance.Configuration.AutoSave.AutoSaveSystemEnabled)

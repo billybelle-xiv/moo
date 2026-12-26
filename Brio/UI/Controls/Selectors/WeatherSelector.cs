@@ -18,7 +18,7 @@ public class WeatherSelector(string id) : Selector<WeatherUnion>(id)
     protected override SelectorFlags Flags { get; } = SelectorFlags.AllowSearch | SelectorFlags.ShowOptions | SelectorFlags.AdaptiveSizing;
 
 
-    private readonly List<Weather> _validWeathers = [];
+    private List<Weather> _validWeathers = [];
     private bool _showInvalidWeathers = false;
 
     protected override void PopulateList()
@@ -29,8 +29,7 @@ public class WeatherSelector(string id) : Selector<WeatherUnion>(id)
 
     public void SetNaturalWeathers(IEnumerable<Weather> weathers)
     {
-        _validWeathers.Clear();
-        _validWeathers.AddRange(weathers);
+        _validWeathers = [.. weathers]; // a new list: the old one may still be read in the background
         UpdateList();
     }
 

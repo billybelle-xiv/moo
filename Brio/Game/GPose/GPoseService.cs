@@ -131,7 +131,17 @@ public unsafe class GPoseService : MediatorSubscriberBase
     {
         var gposing = IsGPosing;
         Brio.Log.Debug($"GPose state changed to {gposing}");
-        OnGPoseStateChange?.Invoke(gposing);
+        // One at a time: if one part trips here, the others still have to clean up (people shown again, time going on...).
+        if(OnGPoseStateChange is { } handlers)
+            foreach(OnGPoseStateDelegate handler in handlers.GetInvocationList())
+                try
+                {
+                    handler(gposing);
+                }
+                catch(Exception ex)
+                {
+                    Brio.Log.Error(ex, $"Something in {handler.Method.DeclaringType?.Name} went wrong while {(gposing ? "entering" : "leaving")} GPose.");
+                }
     }
 
     public void AddCharacterToGPose(ICharacter chara) => AddCharacterToGPose((NativeCharacter*)chara.Address);

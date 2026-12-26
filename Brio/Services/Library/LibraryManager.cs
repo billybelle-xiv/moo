@@ -223,8 +223,7 @@ public class LibraryManager : IDisposable
         {
             LibrarySourcesEditor.HasSourcesChanged = false;
 
-            LoadSources();
-            Scan();
+            LoadSources(); // (looks through them too)
         }
     }
 
@@ -317,6 +316,7 @@ public class LibraryManager : IDisposable
         await _framework.RunOnFrameworkThread(() =>
         {
             OnScanFinished?.Invoke();
+            OnConfigurationChanged(); // a folder you added while it was still looking
         });
     }
 

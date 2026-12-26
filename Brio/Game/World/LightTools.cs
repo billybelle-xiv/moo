@@ -1,3 +1,5 @@
+using Brio.Capabilities.World;
+using Brio.Core;
 using Brio.Entities.World;
 using Brio.Game.World.Lights;
 using Brio.Services.Models;
@@ -74,6 +76,56 @@ public static unsafe class LightTools
     {
         Forget();
         AllLights = 1f;
+        s_setups[0] = s_setups[1] = null;
+        Setup = 0;
+        CameraFilter.CompareOn = false;
+        BeforeView.LeaveGPose();
+    }
+
+    // ---------- Setup A and B ----------
+    private record Kept(LightStack Look, LightFxDTO? Fx, bool Visible);
+    private record LightSetup(Dictionary<LightEntity, Kept> Lights, float Level);
+    private static readonly LightSetup?[] s_setups = new LightSetup?[2];
+
+    /// <summary>The one that's showing: 0 = A, 1 = B.</summary>
+    public static int Setup { get; private set; }
+    public static bool HasSetup(int setup) => setup == Setup || s_setups[setup] is not null;
+    public static void ClearSetup(int setup) => s_setups[setup] = null;
+
+    /// <summary>Keeps the lights as they are and brings the other setup back. The first time, it starts as a copy.</summary>
+    public static void UseSetup(int setup)
+    {
+        if(setup == Setup || Lighting is not { } lighting)
+            return;
+        BeforeView.EndAll();
+        EndSolo();
+
+        var mine = new Dictionary<LightEntity, Kept>();
+        foreach(var light in lighting.SpawnedLightEntities)
+            if(light.GameLight is { IsValid: true, IsWorldLight: false } game && light.TryGetCapability<LightTransformCapability>(out var cap) && cap.CaptureNow() is { } look)
+                mine[light] = new Kept(look, LightFxService.Instance?.ToDTO(game), game.IsVisible);
+        s_setups[Setup] = new LightSetup(mine, AllLights);
+        Setup = setup;
+        if(s_setups[setup] is not { } other)
+            return;
+
+        AllLights = other.Level;
+        foreach(var (light, now) in mine)
+        {
+            if(!other.Lights.TryGetValue(light, out var then))
+            {
+                light.GameLight.SetVisibility(false); // added in the other one
+                continue;
+            }
+            if(light.TryGetCapability<LightTransformCapability>(out var cap))
+            {
+                cap.ApplyState(then.Look);
+                LightFxService.Instance?.FromDTO(light.GameLight.GameLight, then.Fx);
+                if(then.Look != now.Look)
+                    cap.Snapshot(); // so undo and the compare eye know about it
+            }
+            light.GameLight.SetVisibility(then.Visible);
+        }
     }
 
     // ---------- Copy and paste ----------

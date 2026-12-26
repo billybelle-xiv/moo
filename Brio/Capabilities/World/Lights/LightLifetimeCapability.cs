@@ -68,6 +68,7 @@ public class LightLifetimeCapability : LightCapability
             transform.Rotation = camRot;
 
             transformableEntity.Transform = transform;
+            transformableEntity.Snapshot(); // so Ctrl+Z brings it back
         }
     }
 }

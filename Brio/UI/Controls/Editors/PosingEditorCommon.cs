@@ -232,15 +232,15 @@ public static class PosingEditorCommon
                         switch(poseInfo.MirrorMode)
                         {
                             case PoseMirrorMode.None:
-                                if(ImGui.Button($"{FontAwesomeIcon.Unlink.ToIconString()}###mirror_mode", buttonSize) || InputManagerService.ActionKeysPressedLastFrame(InputAction.Posing_ToggleLink))
+                                if(ImGui.Button($"{FontAwesomeIcon.Unlink.ToIconString()}###mirror_mode", buttonSize) || InputManagerService.ActionKeysPressedOnce(InputAction.Posing_ToggleLink))
                                     poseInfo.MirrorMode = PoseMirrorMode.Copy;
                                 break;
                             case PoseMirrorMode.Copy:
-                                if(ImGui.Button($"{FontAwesomeIcon.Link.ToIconString()}###mirror_mode", buttonSize) || InputManagerService.ActionKeysPressedLastFrame(InputAction.Posing_ToggleLink))
+                                if(ImGui.Button($"{FontAwesomeIcon.Link.ToIconString()}###mirror_mode", buttonSize) || InputManagerService.ActionKeysPressedOnce(InputAction.Posing_ToggleLink))
                                     poseInfo.MirrorMode = PoseMirrorMode.Mirror;
                                 break;
                             case PoseMirrorMode.Mirror:
-                                if(ImGui.Button($"{FontAwesomeIcon.YinYang.ToIconString()}###mirror_mode", buttonSize) || InputManagerService.ActionKeysPressedLastFrame(InputAction.Posing_ToggleLink))
+                                if(ImGui.Button($"{FontAwesomeIcon.YinYang.ToIconString()}###mirror_mode", buttonSize) || InputManagerService.ActionKeysPressedOnce(InputAction.Posing_ToggleLink))
                                     poseInfo.MirrorMode = PoseMirrorMode.None;
                                 break;
                         }
@@ -294,8 +294,9 @@ public static class PosingEditorCommon
 
             using(ImRaii.PushColor(ImGuiCol.Button, ThemeManager.CurrentTheme.Accent.AccentColor, enabled))
             {
-                if(ImGui.Button("IK", buttonSize))
-                    ImGui.OpenPopup("transform_ik_popup");
+                using(ImRaii.Disabled(!isValid)) // only arms and legs can
+                    if(ImGui.Button("IK", buttonSize))
+                        ImGui.OpenPopup("transform_ik_popup");
 
                 ImBrio.AttachToolTip("Inverse Kinematics");
             }

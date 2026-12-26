@@ -47,7 +47,7 @@ public class ITransformableEditor
             }
             else
             {
-                if(_trackingTransform.HasValue || _trackingEuler.HasValue)
+                if(_trackingTransform.HasValue || _trackingEuler.HasValue || didChange)
                     target.Snapshot();
 
                 _trackingTransform = null;

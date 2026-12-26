@@ -56,13 +56,14 @@ public partial class ImBrio
                 return;
             }
 
-            unsafe bool IsReadyToDraw() => character.Native()->IsReadyToDraw();
+            var id = new EntityId(character);
+            unsafe bool IsReadyToDraw() => entityManager.EntityExists(id) && character.Native()->IsReadyToDraw();
 
             Brio.Framework.RunUntilSatisfied(
                 IsReadyToDraw,
                 (_) =>
                 {
-                    var entity = entityManager.GetEntity(new EntityId(character));
+                    var entity = entityManager.GetEntity(id);
                     if(entity is not ActorEntity actorEntity)
                     {
                         Brio.Log.Error($"Unable to get actor entity is: {entity?.GetType()} {entity}");

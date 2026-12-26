@@ -247,7 +247,8 @@ public class CutsceneManager : IDisposable
         double nextFrameStart = nextKey.Frame * FRAME_STEP;
         double blendLength = nextFrameStart - previousFrameStart;
         double pastPreviousKey = totalMillis - previousFrameStart;
-        float frameProgress = (float)(pastPreviousKey / blendLength);
+        // A path that doesn't start at 0: wait at its first view (dividing by nothing lost the camera).
+        float frameProgress = blendLength > 0 ? (float)Math.Clamp(pastPreviousKey / blendLength, 0, 1) : 0f;
 
         // First we calculate the raw position/rotation/fov based on the frame progress
         var rawPosition = Vector3.Lerp(previousKey.Position, nextKey.Position, frameProgress);

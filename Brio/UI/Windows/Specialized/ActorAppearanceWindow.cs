@@ -273,7 +273,7 @@ public class ActorAppearanceWindow : Window, IDisposable
                 bool weapons = _importOptions.HasFlag(AppearanceImportOptions.Weapon);
                 if(ImBrio.Checkbox("Weapons", ref weapons))
                 {
-                    if(gear)
+                    if(weapons)
                         _importOptions |= AppearanceImportOptions.Weapon;
                     else
                         _importOptions &= ~AppearanceImportOptions.Weapon;

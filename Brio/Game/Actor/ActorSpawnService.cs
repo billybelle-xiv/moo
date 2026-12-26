@@ -412,16 +412,20 @@ public class ActorSpawnService : MediatorSubscriberBase
     public unsafe void CreateCompanion(ICharacter character, CompanionContainer container)
     {
         DestroyCompanion(character);
+        if(container.Kind == CompanionKind.None || character.Native()->ChildObject == null)
+            return; // just taking it away: nothing to wait for
         publicSetCompanion(character, container.Kind, (short)container.Id);
+
+        var owner = new EntityId(character);
 
         // We need to wait for the companion to be ready before we can draw it.
         var companionNative = &((FFXIVClientStructs.FFXIV.Client.Game.Character.Companion*)character.Native()->ChildObject)->Character.GameObject;
         _framework.RunUntilSatisfied(
-            () => character.IsValid() && character.CalculateCompanionInfo(out var info) && info.Kind == container.Kind && info.Id == container.Id && companionNative->IsReadyToDraw(),
+            () => character.IsValid() && _entityManager.EntityExists(owner) && character.CalculateCompanionInfo(out var info) && info.Kind == container.Kind && info.Id == container.Id && companionNative->IsReadyToDraw(),
             (ready) =>
             {
                 // Deleted in the meantime, or it never showed up: there's nothing there to draw.
-                if(ready && character.IsValid())
+                if(ready && character.IsValid() && _entityManager.EntityExists(owner))
                     companionNative->EnableDraw();
             },
             1000,

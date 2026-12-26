@@ -27,7 +27,7 @@ public abstract class FileTypeInfoBase
     public virtual bool IsFile(string path)
     {
         string ext = Path.GetExtension(path);
-        return ext == Extension;
+        return string.Equals(ext, Extension, System.StringComparison.OrdinalIgnoreCase); // ".POSE" is one too
     }
 
     public virtual void DrawActions(FileEntry fileEntry, bool isModal)

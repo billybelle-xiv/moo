@@ -66,8 +66,53 @@ public class BrioCameraCapability : CameraCapability
         }
     }
 
+    // ---------- The compare eye ----------
+    private CameraSnapshot? _before;  // how it was before your first change (or since "compare from here")
+    private CameraSnapshot? _now;     // your real one, while "before" shows
+
+    public bool IsShowingBefore => _now is not null && BeforeView.IsOpen(this);
+    public bool CanCompare => IsShowingBefore || (_before is { } before && before != CaptureCurrent());
+
+    public void ToggleBefore()
+    {
+        if(IsShowingBefore && _now is { } now)
+        {
+            EndBefore();
+            ApplyState(now);
+        }
+        else if(CanCompare)
+        {
+            _now = CaptureCurrent();
+            ApplyState(_before!.Value);
+            BeforeView.Begin(this, ToggleBefore);
+        }
+    }
+
+    public void CompareFromHere()
+    {
+        if(IsShowingBefore)
+            ToggleBefore();
+        _before = CaptureCurrent();
+    }
+
+    private void EndBefore()
+    {
+        _now = null;
+        BeforeView.End(this);
+    }
+
+    public override void Dispose()
+    {
+        EndBefore();
+        base.Dispose();
+    }
+
     public void Snapshot()
     {
+        // Changed while "before" was showing: what you had goes into the undo steps first.
+        if(IsShowingBefore && _now is { } had && _undoStack.TryPeek(out var top) && top != had)
+            _undoStack.Push(had);
+        EndBefore();
         var undoStackSize = _configurationService.Configuration.Posing.UndoStackSize;
         if(undoStackSize <= 0)
         {
@@ -80,6 +125,7 @@ public class BrioCameraCapability : CameraCapability
 
         if(_undoStack.Count == 0)
             _undoStack.Push(_beforeEdit ?? CaptureBaseline()); // (the first undo used to jump to a default camera)
+        _before ??= _undoStack.Peek();
 
         _undoStack.Push(CaptureCurrent());
         _undoStack = _undoStack.Trim(undoStackSize + 1);
@@ -87,6 +133,8 @@ public class BrioCameraCapability : CameraCapability
 
     public void Undo()
     {
+        if(IsShowingBefore)
+            ToggleBefore();
         if(_undoStack.TryPop(out var undoStack))
             _redoStack.Push(undoStack);
 
@@ -95,6 +143,8 @@ public class BrioCameraCapability : CameraCapability
     }
     public void Redo()
     {
+        if(IsShowingBefore)
+            ToggleBefore();
         if(_redoStack.TryPop(out var redoStack))
         {
             _undoStack.Push(redoStack);

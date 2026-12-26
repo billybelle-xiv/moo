@@ -28,11 +28,21 @@ public class GearEditor()
     public unsafe bool _mainProp = false;
     public unsafe bool _offHandProp = false;
 
+    private sealed record Props(bool Main, bool Off);
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<ActorAppearanceCapability, Props> _props = [];
+
     private const ActorEquipSlot _weaponSlots = ActorEquipSlot.MainHand | ActorEquipSlot.OffHand;
     private const ActorEquipSlot _propSlots = ActorEquipSlot.Prop;
 
     public bool DrawGear(ref ActorAppearance currentAppearance, ActorAppearance originalAppearance, ActorAppearanceCapability capability)
     {
+        // The two "replace with a prop" boxes are each actor's own.
+        if(!ReferenceEquals(_capability, capability))
+        {
+            if(_capability is not null)
+                _props.AddOrUpdate(_capability, new Props(_mainProp, _offHandProp));
+            (_mainProp, _offHandProp) = _props.TryGetValue(capability, out var had) ? (had.Main, had.Off) : (false, false);
+        }
         _capability = capability;
 
         bool didChange = false;
@@ -623,7 +633,7 @@ public class GearEditor()
                     int value = facewearId;
                     if(ImGui.InputInt("##facewearid", ref value, 0, 0, default, ImGuiInputTextFlags.EnterReturnsTrue))
                     {
-                        appearance.Facewear = (ushort)value;
+                        appearance.Facewear = (ushort)System.Math.Clamp(value, 0, ushort.MaxValue);
                         didChange |= true;
                     }
                 }
@@ -639,7 +649,7 @@ public class GearEditor()
                         appearance.Facewear = _facewearSelector.SoftSelected.Match(glasses => (ushort)glasses.RowId, none => (ushort)0);
                         didChange |= true;
                     }
-                    if(_gearSelector.SelectionChanged)
+                    if(_facewearSelector.SelectionChanged)
                         ImGui.CloseCurrentPopup();
 
                 }

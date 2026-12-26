@@ -183,9 +183,9 @@ public static partial class ImBrio
         if(InputManagerService.ActionKeysPressed(InputAction.Interface_IncrementLargeModifier))
             step *= 10;
 
-        float buttonWidth = 32;
+        float buttonWidth = 32 * ImGuiHelpers.GlobalScale;
         ImGui.SetNextItemWidth(buttonWidth);
-        if(FontIconButton(FontAwesomeIcon.ChevronLeft, new Vector2(25 * ImGuiHelpers.GlobalScale)))
+        if(FontIconButton(FontAwesomeIcon.ChevronLeft, new Vector2(25)))
         {
             value -= step;
             changed |= true;
@@ -222,7 +222,7 @@ public static partial class ImBrio
 
         ImGui.SameLine();
         ImGui.SetNextItemWidth(buttonWidth);
-        if(FontIconButton(FontAwesomeIcon.ChevronRight, new Vector2(25 * ImGuiHelpers.GlobalScale)))
+        if(FontIconButton(FontAwesomeIcon.ChevronRight, new Vector2(25)))
         {
             value += step;
             changed = true;

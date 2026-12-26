@@ -126,6 +126,11 @@ public class ProjectSystem : IDisposable
     {
         if(StillLoading())
             return;
+        if(global::Brio.Core.BeforeView.EndAll())
+        {
+            _ = _framework.RunOnTick(() => NewProject(projectName, Description), delayTicks: 4);
+            return;
+        }
 
         var path = Path.Combine(ProjectSaveFolder, $"{SafeFile.Name(projectName, "Project")}-{DateTime.Now:yyyy-MM-dd-HH-mm-ss}.brioproj");
 
@@ -159,6 +164,11 @@ public class ProjectSystem : IDisposable
     {
         if(StillLoading())
             return;
+        if(global::Brio.Core.BeforeView.EndAll())
+        {
+            _ = _framework.RunOnTick(() => SaveProject(project), delayTicks: 4);
+            return;
+        }
 
         try
         {
@@ -462,6 +472,8 @@ public class ProjectSystem : IDisposable
     private async Task<VirtualCamera?> PickBestPreviewCameraAsync(VirtualCamera? originalCamera)
     {
         var cameras = _cameraManager.GetAllCameras().Select(c => c.VirtualCamera).Distinct().ToList();
+        if(_cameraManager.GetDefaultCamera()?.VirtualCamera is { } standard && !cameras.Contains(standard))
+            cameras.Add(standard);
         if(cameras.Count < 2)
             return null;
 

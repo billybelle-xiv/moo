@@ -34,7 +34,7 @@ public partial class EntityManager : MediatorSubscriberBase
     public EntityManagerContainer EntityManagerContainer => _entityContainerEntity!;
     private EntityManagerContainer? _entityContainerEntity;
 
-    public IReadOnlyList<EntityId> SelectedEntities => _selectedEntities.AsReadOnly();
+    public IReadOnlyList<EntityId> SelectedEntities => _selectedEntities;
     private readonly List<EntityId> _selectedEntities = [];
 
     public int SelectedEntitiesCount => _selectedEntities.Count;
@@ -170,6 +170,7 @@ public partial class EntityManager : MediatorSubscriberBase
 
         _entityMap.Remove(entity.Id);
         entity.Parent?.RemoveChild(entity);
+        ForgetSelectionLater(entity.Id);
         if(dispose)
         {
             foreach(var child in entity.Children.ToArray()) // detaching takes them off this list
@@ -177,6 +178,20 @@ public partial class EntityManager : MediatorSubscriberBase
 
             entity.Dispose();
         }
+    }
+
+    // Something that's gone doesn't stay selected (it counted as one of "several selected").
+    // A moment later, because an actor that's drawn again leaves and comes back under the same id.
+    private void ForgetSelectionLater(EntityId id)
+    {
+        if(!_selectedEntities.Contains(id))
+            return;
+
+        global::Brio.Brio.Framework?.RunOnTick(() =>
+        {
+            if(!_entityMap.ContainsKey(id))
+                _selectedEntities.Remove(id);
+        }, delayTicks: 30);
     }
 
     public bool MoveEntity(Entity entity, Entity newParent)
@@ -343,8 +358,17 @@ public partial class EntityManager : MediatorSubscriberBase
         return result;
     }
 
-    public bool CanUndoSelected => GetAllSelectedTransformables().Any(x => _historyService.CanUndo(x.id));
-    public bool CanRedoSelected => GetAllSelectedTransformables().Any(x => _historyService.CanRedo(x.id));
+    public bool CanUndoSelected => AnySelected(_historyService.CanUndo);
+    public bool CanRedoSelected => AnySelected(_historyService.CanRedo);
+
+    // Asked several times a frame, so without reading where everything stands.
+    private bool AnySelected(Func<EntityId, bool> what)
+    {
+        foreach(var id in _selectedEntities)
+            if(TryGetEntity(id, out var entity) && entity is ITransformable && what(id))
+                return true;
+        return false;
+    }
 
     public void UndoSelected()
     {
@@ -358,6 +382,24 @@ public partial class EntityManager : MediatorSubscriberBase
         foreach(var (id, _, _) in GetAllSelectedTransformables())
             if(_historyService.CanRedo(id))
                 _historyService.Redo(id);
+    }
+
+    // The compare eye, for everything that's selected.
+    public bool CanCompareSelected => AnySelected(_historyService.CanCompare);
+    public bool IsShowingBeforeSelected => AnySelected(_historyService.IsShowingBefore);
+
+    public void CompareSelected()
+    {
+        bool show = !IsShowingBeforeSelected;
+        foreach(var (id, _, _) in GetAllSelectedTransformables())
+            if(_historyService.IsShowingBefore(id) != show)
+                _historyService.ToggleBefore(id);
+    }
+
+    public void CompareSelectedFromHere()
+    {
+        foreach(var (id, _, _) in GetAllSelectedTransformables())
+            _historyService.CompareFromHere(id);
     }
 
     public IEnumerable<TransformableEntity> TryGetAllTransformableActors()

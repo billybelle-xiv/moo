@@ -41,7 +41,21 @@ public struct BrioHairMakeType(ExcelPage page, uint offset, uint row) : IExcelRo
         return brioHairMakeType;
     }
 
-    public static IEnumerable<CharaMakeCustomize> GetHairStyles(ActorCustomize customize)
+    // Asked for every frame while the Customize page is open, and going through the game's whole list each time is slow.
+    private static readonly Dictionary<(Races, Tribes, Genders, bool), CharaMakeCustomize[]> s_known = [];
+
+    public static IReadOnlyList<CharaMakeCustomize> GetHairStyles(ActorCustomize customize) => Known(customize, false);
+    public static IReadOnlyList<CharaMakeCustomize> GetFacePaints(ActorCustomize customize) => Known(customize, true);
+
+    private static CharaMakeCustomize[] Known(ActorCustomize customize, bool paint)
+    {
+        var key = (customize.Race, customize.Tribe, customize.Gender, paint);
+        if(!s_known.TryGetValue(key, out var list))
+            s_known[key] = list = [.. paint ? ReadFacePaints(customize) : ReadHairStyles(customize)];
+        return list;
+    }
+
+    private static IEnumerable<CharaMakeCustomize> ReadHairStyles(ActorCustomize customize)
     {
         var HairMakeType = GameDataProvider.Instance.GetExcelSheet<BrioHairMakeType>().Where(x => x.Gender == customize.Gender && x.Race.RowId == (uint)customize.Race && x.Tribe.RowId == (uint)customize.Tribe);
 
@@ -55,7 +69,7 @@ public struct BrioHairMakeType(ExcelPage page, uint offset, uint row) : IExcelRo
         }
     }
 
-    public static IEnumerable<CharaMakeCustomize> GetFacePaints(ActorCustomize customize)
+    private static IEnumerable<CharaMakeCustomize> ReadFacePaints(ActorCustomize customize)
     {
         var FacePaints = GameDataProvider.Instance.GetExcelSheet<BrioHairMakeType>().Where(x => x.Gender == customize.Gender && x.Race.RowId == (uint)customize.Race && x.Tribe.RowId == (uint)customize.Tribe);
 

@@ -52,7 +52,7 @@ public class SkyEditorWidget(SkyEditorCapability skyEditorCapability) : Widget<S
                 ImBrio.SeparatorText("Moon Color and Moon Brightness");
 
                 ImBrio.CenterNextElementWithPadding(15);
-                didSkyChange2 |= ImGui.ColorEdit4("###moonColor"u8, ref env->EnvState.Stars.MoonColor);
+                didSkyChange2 |= ImBrio.ColorEdit4("###moonColor"u8, ref env->EnvState.Stars.MoonColor);
                 ImBrio.AttachToolTip("Moon Color");
 
                 ImBrio.CenterNextElementWithPadding(15);
@@ -152,18 +152,18 @@ public class SkyEditorWidget(SkyEditorCapability skyEditorCapability) : Widget<S
                 ImBrio.SeparatorText("Ambient Color");
 
                 ImBrio.CenterNextElementWithPadding(15);
-                didSkyChange3 |= ImGui.ColorEdit3("##ambientColor"u8, ref env->EnvState.EnvironmentLighting.AmbientColor);
+                didSkyChange3 |= ImBrio.ColorEdit3("##ambientColor"u8, ref env->EnvState.EnvironmentLighting.AmbientColor);
                 ImBrio.AttachToolTip("Ambient Color");
 
                 ImBrio.VerticalPadding(5);
                 ImBrio.SeparatorText("Sunlight & Moonlight Color");
 
                 ImBrio.CenterNextElementWithPadding(15);
-                didSkyChange3 |= ImGui.ColorEdit3("###sunlightColor"u8, ref env->EnvState.EnvironmentLighting.SunlightColor);
+                didSkyChange3 |= ImBrio.ColorEdit3("###sunlightColor"u8, ref env->EnvState.EnvironmentLighting.SunlightColor);
                 ImBrio.AttachToolTip("Sunlight Color");
 
                 ImBrio.CenterNextElementWithPadding(15);
-                didSkyChange3 |= ImGui.ColorEdit3("###moonlightColor"u8, ref env->EnvState.EnvironmentLighting.MoonlightColor);
+                didSkyChange3 |= ImBrio.ColorEdit3("###moonlightColor"u8, ref env->EnvState.EnvironmentLighting.MoonlightColor);
                 ImBrio.AttachToolTip("Moonlight Color");
 
                 ImBrio.VerticalPadding(3);
@@ -249,11 +249,11 @@ public class SkyEditorWidget(SkyEditorCapability skyEditorCapability) : Widget<S
                 ImBrio.SeparatorText("Cloud Color");
 
                 ImBrio.CenterNextElementWithPadding(15);
-                didSkyChange4 |= ImGui.ColorEdit3("###leftCloudColor", ref env->EnvState.Clouds.CloudColor1);
+                didSkyChange4 |= ImBrio.ColorEdit3("###leftCloudColor", ref env->EnvState.Clouds.CloudColor1);
                 ImBrio.AttachToolTip("Cloud Color");
 
                 ImBrio.CenterNextElementWithPadding(15);
-                didSkyChange4 |= ImGui.ColorEdit3("###rightcloudColor", ref env->EnvState.Clouds.CloudColor2);
+                didSkyChange4 |= ImBrio.ColorEdit3("###rightcloudColor", ref env->EnvState.Clouds.CloudColor2);
                 ImBrio.AttachToolTip("Cloud Side Color");
 
                 ImBrio.VerticalPadding(5);
@@ -277,7 +277,7 @@ public class SkyEditorWidget(SkyEditorCapability skyEditorCapability) : Widget<S
 
                 ImBrio.VerticalPadding(3);
 
-                if(ImBrio.SeparatorTextButton("Interior Brightness", FontAwesomeIcon.Redo, "Reset All Sky Properties", Capability.IsInside))
+                if(ImBrio.SeparatorTextButton("Interior Brightness", FontAwesomeIcon.Redo, "Reset Interior Brightness", Capability.IsInside))
                 {
                     Capability.ResetIndoorLighting();
                 }
@@ -285,6 +285,8 @@ public class SkyEditorWidget(SkyEditorCapability skyEditorCapability) : Widget<S
                 ImBrio.CenterNextElementWithPadding(10);
 
                 float currentLight = Capability.IndoorLight;
+                if(float.IsNaN(currentLight))
+                    currentLight = 0f; // outside: there is no room light to show
                 using(ImRaii.Disabled(Capability.IsInside == false))
                     if(ImBrio.FillSlider("###brightness", ref currentLight, 0.0f, 1.0f))
                     {

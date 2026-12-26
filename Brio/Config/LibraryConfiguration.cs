@@ -7,6 +7,8 @@ public class LibraryConfiguration
 {
     public float IconSize { get; set; } = 120;
 
+    public bool NewestFirst { get; set; } = false;
+
     public List<FileSourceConfig> Files { get; set; } = [];
     public HashSet<string> Favorites { get; set; } = [];
 

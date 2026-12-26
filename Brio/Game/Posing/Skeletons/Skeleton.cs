@@ -154,12 +154,15 @@ public class Skeleton : IDisposable
         return new Skeleton(charaBase->CharacterBase.Skeleton);
     }
 
-    public unsafe void UpdateCachedTransforms(CacheTypes cacheTypes = CacheTypes.All)
+    /// <param name="bodyOnly">Just the first part: all that the other parts (face, hair...) hang on.</param>
+    public unsafe void UpdateCachedTransforms(CacheTypes cacheTypes = CacheTypes.All, bool bodyOnly = false)
     {
-        if(cacheTypes == CacheTypes.None)
+        if(cacheTypes == CacheTypes.None || !IsValid) // (taken away by the game: that memory isn't ours to read)
             return;
 
-        for(int i = 0; i < Partials.Count; i++)
+        bool raw = (cacheTypes & CacheTypes.LastRawTransform) != 0, last = (cacheTypes & CacheTypes.LastTransform) != 0;
+        int parts = bodyOnly ? Math.Min(1, Partials.Count) : Partials.Count;
+        for(int i = 0; i < parts; i++)
         {
             var partial = Partials[i];
 
@@ -171,29 +174,41 @@ public class Skeleton : IDisposable
             if(pose == null || pose->Skeleton == null || pose->Skeleton->Bones.Data == null)
                 continue;
 
+            // When the game says everything is worked out already, it can be read straight from its list.
+            var ready = pose->ModelInSync != 0 && pose->ModelPose.Data != null && pose->ModelPose.Length >= boneArray.Length ? pose->ModelPose.Data : null;
+
             for(int boneIdx = 0; boneIdx < boneArray.Length; boneIdx++)
             {
                 var bone = boneArray[boneIdx];
                 if(bone == null) continue;
 
-                Transform pos = pose->AccessBoneModelSpace(boneIdx, PropagateOrNot.DontPropagate);
+                Transform pos = ready != null ? ready + boneIdx : pose->AccessBoneModelSpace(boneIdx, PropagateOrNot.DontPropagate);
 
-                if(cacheTypes.HasFlag(CacheTypes.LastRawTransform))
+                if(raw)
                     bone.LastRawTransform = pos;
 
-                if(cacheTypes.HasFlag(CacheTypes.LastTransform))
+                if(last)
                     bone.LastTransform = pos;
             }
         }
     }
 
+    // Only these have something on them: no need to go past every bone every frame.
+    private readonly List<Bone> _withAttachments = [];
+
+    public void Attach(Skeleton other, Bone to)
+    {
+        other.AttachedTo = to;
+        to.Attachments.Add(other);
+        _withAttachments.Add(to);
+    }
+
     public void ClearAttachments()
     {
         AttachedTo = null;
-        foreach(var bone in Bones)
-        {
+        foreach(var bone in _withAttachments)
             bone.Attachments.Clear();
-        }
+        _withAttachments.Clear();
     }
 
     public Bone? GetFirstVisibleBone(string name)

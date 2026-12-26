@@ -25,11 +25,11 @@ public class GameDataProvider
     private readonly IReadOnlyDictionary<string, string> npcNames;
     private readonly FrozenDictionary<uint, HashSet<uint>> bNpcLinks;
 
-    private readonly Dictionary<uint, string> eNpcNameCache = [];
-    private readonly Dictionary<uint, string> bNpcNameCache = [];
-    private readonly Dictionary<uint, string> companionNameCache = [];
-    private readonly Dictionary<uint, string> mountNameCache = [];
-    private readonly Dictionary<uint, string> ornamentNameCache = [];
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<uint, string> eNpcNameCache = new(); // (lists are filled in the background)
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<uint, string> bNpcNameCache = new(); // (lists are filled in the background)
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<uint, string> companionNameCache = new(); // (lists are filled in the background)
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<uint, string> mountNameCache = new(); // (lists are filled in the background)
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<uint, string> ornamentNameCache = new(); // (lists are filled in the background)
 
     public ModelDatabase ModelDatabase { get; }
     public FurnitureDatabase FurnitureDatabase { get; }
@@ -89,7 +89,7 @@ public class GameDataProvider
         if(eNpcNameCache.TryGetValue(eNpcId, out var cachedName))
         {
             name = cachedName;
-            return true;
+            return cachedName != $"ENpc {eNpcId}"; // (that one only means: no name)
         }
 
         if(seStringEvaluator.EvaluateObjStr(ObjectKind.EventNpc, eNpcId) is { Length: not 0 } evaluatedName)
@@ -138,7 +138,7 @@ public class GameDataProvider
 
             if(ResolveName($"B:{bNpcBaseId:D7}") is { Length: not 0 } resolvedName)
             {
-                bNpcNameCache.TryAdd(bNpcNameId, name = resolvedName);
+                name = resolvedName; // (this one's name, not everyone's who shares the number)
                 return true;
             }
         }
@@ -158,7 +158,7 @@ public class GameDataProvider
         if(companionNameCache.TryGetValue(companionId, out var cachedName))
         {
             name = cachedName;
-            return true;
+            return cachedName != $"Companion {companionId}"; // (that one only means: no name)
         }
 
         if(seStringEvaluator.EvaluateObjStr(ObjectKind.Companion, companionId) is { Length: not 0 } evaluatedName)
@@ -182,7 +182,7 @@ public class GameDataProvider
         if(mountNameCache.TryGetValue(mountId, out var cachedName))
         {
             name = cachedName;
-            return true;
+            return cachedName != $"Mount {mountId}"; // (that one only means: no name)
         }
 
         if(seStringEvaluator.EvaluateActStr(ActionKind.Mount, mountId) is { Length: not 0 } evaluatedName)
@@ -206,7 +206,7 @@ public class GameDataProvider
         if(ornamentNameCache.TryGetValue(ornamentId, out var cachedName))
         {
             name = cachedName;
-            return true;
+            return cachedName != $"Ornament {ornamentId}"; // (that one only means: no name)
         }
 
         if(seStringEvaluator.EvaluateActStr(ActionKind.Ornament, ornamentId) is { Length: not 0 } evaluatedName)
@@ -231,7 +231,7 @@ public class GameDataProvider
             return null;
 
         if(bNpcNameCache.TryGetValue(bNpcNameId, out var cachedName))
-            return !string.IsNullOrEmpty(cachedName) ? null : cachedName;
+            return string.IsNullOrEmpty(cachedName) ? null : cachedName;
 
         if(seStringEvaluator.EvaluateObjStr(ObjectKind.BattleNpc, bNpcNameId) is { Length: not 0 } evaluatedName)
         {

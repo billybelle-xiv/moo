@@ -50,8 +50,11 @@ public unsafe class StaticVfxObject : WorldObject
 
     public VfxResourceInstance* VfxResource => (VfxResourceInstance*)VFX->VfxResourceInstance;
 
-    public Vector3 Intensity => IsValid ? VfxResource->Intensity : Vector3.Zero;
-    public float Speed => IsValid ? VfxResource->Speed : 0f;
+    // (an effect that's still loading has none yet)
+    public bool HasResource => IsValid && VfxResource != null;
+
+    public Vector3 Intensity => HasResource ? VfxResource->Intensity : Vector3.Zero;
+    public float Speed => HasResource ? VfxResource->Speed : 0f;
 
     public override bool IsVisible
     {
@@ -158,7 +161,7 @@ public unsafe class StaticVfxObject : WorldObject
 
     public void Pause()
     {
-        if(!IsValid) return;
+        if(!HasResource) return;
 
         _vFXService.PauseVFX(VfxResource);
     }
@@ -172,14 +175,14 @@ public unsafe class StaticVfxObject : WorldObject
 
     public void SetSpeed(float speed)
     {
-        if(!IsValid) return;
+        if(!HasResource) return;
 
         _vFXService.SetVFXSpeed(VfxResource, speed);
     }
 
     public void SetIntensity(Vector3 intensity)
     {
-        if(!IsValid) return;
+        if(!HasResource) return;
 
         VfxResource->Intensity = intensity;
 

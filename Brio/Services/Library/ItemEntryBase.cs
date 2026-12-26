@@ -176,14 +176,18 @@ public abstract class ItemEntryBase : EntryBase
             ImGui.OpenPopup("tag_name_popup");
         if(ImGui.BeginPopup("tag_name_popup"))
         {
-            ImGui.SetKeyboardFocusHere();
-
             ImGui.Text(_tagAction == TagAction.Rename ? "New tag name:" : "Tag name:");
+            if(ImGui.IsWindowAppearing())
+                ImGui.SetKeyboardFocusHere();
             if(ImGui.InputText("###tag_name_input", ref _tagName, 64, ImGuiInputTextFlags.EnterReturnsTrue))
             {
-                if(_tagAction == TagAction.Rename && _contextSource != null)
-                    RemoveTag(_contextSource.Name);
-                AddTag(_tagName);
+                _tagName = _tagName.Trim();
+                if(_tagName.Length > 0 && _tagName != Author) // an empty name would only delete the old tag
+                {
+                    if(_tagAction == TagAction.Rename && _contextSource != null)
+                        RemoveTag(_contextSource.Name);
+                    AddTag(_tagName);
+                }
                 ImGui.CloseCurrentPopup();
             }
 

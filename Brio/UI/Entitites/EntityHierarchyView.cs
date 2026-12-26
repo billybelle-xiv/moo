@@ -131,7 +131,7 @@ public class EntityHierarchyView(EntityManager entityManager, GPoseService gPose
                 if(draw && entity.FriendlyName.Contains(search, StringComparison.OrdinalIgnoreCase))
                     _visibleItems.Add((entity, 0, disabled));
                 if(recurseChildren && !entity.Flags.HasFlag(EntityFlags.DisableChildren))
-                    foreach(var child in entity.Children.ToList())
+                    foreach(var child in entity.Children)
                         AppendRow(child, 0, disabled);
                 return;
             }
@@ -149,7 +149,7 @@ public class EntityHierarchyView(EntityManager entityManager, GPoseService gPose
 
             var childOffset = draw == false ? offset : offset == 0 ? 8 : offset + OffsetWidth;
 
-            foreach(var child in entity.Children.ToList())
+            foreach(var child in entity.Children)
                 AppendRow(child, childOffset, disabled);
         }
     }
@@ -190,8 +190,13 @@ public class EntityHierarchyView(EntityManager entityManager, GPoseService gPose
 
             if(ImGui.Button($"###{entity.Id}_invs_button", new(width, 24 * ImGuiHelpers.GlobalScale)))
             {
-                if(InputManagerService.ActionKeysPressed(InputAction.Brio_Ctrl) && entityAllowsMultiSelect)
+                if(ImGui.GetIO().KeyShift && SelectRange(entity))
                 {
+                    // done: everything from the last one you clicked to this one
+                }
+                else if(InputManagerService.ActionKeysPressed(InputAction.Brio_Ctrl) && entityAllowsMultiSelect)
+                {
+                    _rangeStart = entity.Id;
                     var diableSelection = entity.Flags.HasFlag(EntityFlags.DisableSelection);
 
                     if(!currentSupportsMultiSelect && currentSelected != null)
@@ -540,8 +545,32 @@ public class EntityHierarchyView(EntityManager entityManager, GPoseService gPose
         ImGui.SetCursorPos(nodeStartPos);
     }
 
+    private EntityId? _rangeStart; // the last one you clicked without Shift
+
+    private bool SelectRange(Entity entity)
+    {
+        static bool CanSelect(Entity e) => e.Flags.HasFlag(EntityFlags.AllowMultiSelect) && !e.Flags.HasFlag(EntityFlags.DisableSelection) && !e.Flags.HasFlag(EntityFlags.IsFolder);
+
+        var start = _rangeStart ?? entityManager.SelectedEntityById;
+        if(start is null || !CanSelect(entity))
+            return false;
+        int from = _visibleItems.FindIndex(x => x.entity.Id.Equals(start.Value));
+        int to = _visibleItems.FindIndex(x => ReferenceEquals(x.entity, entity));
+        if(from < 0 || to < 0 || !CanSelect(_visibleItems[from].entity))
+            return false;
+
+        entityManager.ClearSelectedEntities();
+        int step = to < from ? -1 : 1;
+        for(int i = from; i != to + step; i += step)
+            if(!_visibleItems[i].disabled && CanSelect(_visibleItems[i].entity))
+                entityManager.AddSelectedEntity(_visibleItems[i].entity.Id);
+        _rangeStart = start;
+        return true;
+    }
+
     private void Select(Entity entity)
     {
+        _rangeStart = entity.Id;
         if(entity.Flags.HasFlag(EntityFlags.DisableSelection))
         {
             entity.OnSelected();

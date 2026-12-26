@@ -56,7 +56,7 @@ public unsafe class SkyEditorCapability : Capability
         float lightBrightness = 1.0f - (IndoorTerritory->SavedInvertedBrightness * 0.2f);
 
         IndoorTerritory->BrightnessTarget = lightBrightness;
-        IndoorTerritory->BrightnessTransitionSpeed = MathF.Sign(IndoorTerritory->BrightnessCurrent - lightBrightness);
+        IndoorTerritory->BrightnessTransitionSpeed = MathF.Sign(lightBrightness - IndoorTerritory->BrightnessCurrent);
         IndoorTerritory->IsBrightnessTransitioning = true;
     }
 

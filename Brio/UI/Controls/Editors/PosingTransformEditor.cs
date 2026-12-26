@@ -210,7 +210,7 @@ public class PosingTransformEditor
             }
             else
             {
-                if(_trackingEuler.HasValue || _trackingTransform.HasValue)
+                if(_trackingEuler.HasValue || _trackingTransform.HasValue || pdidChange) // the arrows and the mouse wheel can be undone too
                 {
                     posingCapability.Snapshot(false, false);
                 }
@@ -294,7 +294,7 @@ public class PosingTransformEditor
             }
             else
             {
-                if(_trackingEuler.HasValue || _trackingTransform.HasValue)
+                if(_trackingEuler.HasValue || _trackingTransform.HasValue || didChange)
                 {
                     TransformHelper.SnapshotAll(selected.Select(t => t.target));
                 }

@@ -39,7 +39,7 @@ public class EnvironmentEditorWidget(EnvironmentEditorCapability capability) : W
                     Capability.Environment.EnvironmentOverrideState &= ~EnvironmentOverrideState.Particles;
                 }
 
-                var path = $"bgcommon/nature/dust/texture/dust_{Math.Max(0, env->EnvState.Particles.TextureId - 2):D3}.tex";
+                var path = $"bgcommon/nature/dust/texture/dust_{Math.Max(0, (int)env->EnvState.Particles.TextureId - 2):D3}.tex";
                 if(ImBrio.BorderedGameTex("##particleTexturePreview", path))
                 {
                     _textureSelector.Select(new TextureId(env->EnvState.Particles.TextureId));
@@ -85,7 +85,7 @@ public class EnvironmentEditorWidget(EnvironmentEditorCapability capability) : W
                 ImBrio.AttachToolTip("Particle Size");
 
                 ImBrio.CenterNextElementWithPadding(15);
-                didParticlesChange |= ImGui.ColorEdit4("###particleColor"u8, ref env->EnvState.Particles.Color);
+                didParticlesChange |= ImBrio.ColorEdit4("###particleColor"u8, ref env->EnvState.Particles.Color);
                 ImBrio.AttachToolTip("Particle Color");
 
                 ImBrio.CenterNextElementWithPadding(15);
@@ -142,7 +142,7 @@ public class EnvironmentEditorWidget(EnvironmentEditorCapability capability) : W
                 ImBrio.SeparatorText("Color");
 
                 ImBrio.CenterNextElementWithPadding(15);
-                didRainChange |= ImGui.ColorEdit4("###rainColor"u8, ref env->EnvState.Rain.Color);
+                didRainChange |= ImBrio.ColorEdit4("###rainColor"u8, ref env->EnvState.Rain.Color);
                 ImBrio.AttachToolTip("Rain Color");
 
                 ImBrio.VerticalPadding(5);
@@ -172,7 +172,7 @@ public class EnvironmentEditorWidget(EnvironmentEditorCapability capability) : W
                 }
 
                 ImBrio.CenterNextElementWithPadding(15);
-                var didWindChange = ImBrio.SliderAngle("###windDirectionu", ref env->EnvState.Wind.Direction, 0.0f, MathF.PI);
+                var didWindChange = ImBrio.SliderAngle("###windDirectionu", ref env->EnvState.Wind.Direction, 0.0f, 360.0f);
                 ImBrio.AttachToolTip("Wind Direction");
 
                 ImBrio.CenterNextElementWithPadding(15);
@@ -199,7 +199,7 @@ public class EnvironmentEditorWidget(EnvironmentEditorCapability capability) : W
                 }
 
                 ImBrio.CenterNextElementWithPadding(15);
-                var didFogChange = ImGui.ColorEdit4("###fogColor"u8, ref env->EnvState.Fog.Color);
+                var didFogChange = ImBrio.ColorEdit4("###fogColor"u8, ref env->EnvState.Fog.Color);
                 ImBrio.AttachToolTip("Fog Color");
 
                 ImBrio.CenterNextElementWithPadding(15);

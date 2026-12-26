@@ -619,28 +619,20 @@ public class FlatBackgroundService : IDisposable
                             Scale = (Vector3)charaBase->CharacterBase.DrawObject.Object.Scale * charaBase->ScaleFactor,
                         });
 
-                        var gs = skeleton.GameSkeleton;
-                        for(int pi = 0; pi < gs->PartialSkeletonCount; pi++)
+                        // Where every bone is was read from the game this frame already.
+                        foreach(var bone in skeleton.Bones)
                         {
-                            var pose = gs->PartialSkeletons[pi].GetHavokPose(0);
-                            if(pose == null || pose->Skeleton == null)
+                            var w = Vector3.Transform(bone.LastTransform.Position, model);
+                            if(!float.IsFinite(w.X) || !float.IsFinite(w.Y) || !float.IsFinite(w.Z))
                                 continue;
-                            int count = pose->Skeleton->Bones.Length;
-                            for(int bi = 0; bi < count; bi++)
-                            {
-                                global::Brio.Core.Transform t = pose->AccessBoneModelSpace(bi, FFXIVClientStructs.Havok.Animation.Rig.hkaPose.PropagateOrNot.DontPropagate);
-                                var w = Vector3.Transform(t.Position, model);
-                                if(float.IsNaN(w.X) || float.IsInfinity(w.X))
-                                    continue;
-                                min = Vector3.Min(min, w);
-                                max = Vector3.Max(max, w);
-                                bones++;
-                            }
+                            min = Vector3.Min(min, w);
+                            max = Vector3.Max(max, w);
+                            bones++;
                         }
                     }
                 }
 
-                if(bones < 2)
+                if(bones < 2 || Vector3.DistanceSquared(min, max) < 0.01f) // (brand new: not read yet)
                 {
                     var native = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)go.Address;
                     Vector3 feet = native != null && native->DrawObject != null ? (Vector3)native->DrawObject->Object.Position : go.Position;

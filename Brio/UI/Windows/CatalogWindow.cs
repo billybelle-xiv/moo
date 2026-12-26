@@ -22,7 +22,7 @@ using System.Threading.Tasks;
 
 namespace Brio.UI.Windows;
 
-public class CatalogWindow : Window, IDisposable
+public partial class CatalogWindow : Window, IDisposable
 {
     private const string AccessStore = "catalog";
 
@@ -90,7 +90,7 @@ public class CatalogWindow : Window, IDisposable
     private string _metaLastExport = string.Empty;
     private IWorldObject? _metaPreview;
 
-    public CatalogWindow(GPoseService gPoseService, WorldObjectService worldObjectService, ConfigurationService configurationService, QuickAccessService quickAccess, PathMetadataService pathMetadata, IClientState clientState) : base($"{Brio.Name} - Catalog###brio_furniture_catalog_window")
+    public CatalogWindow(GPoseService gPoseService, WorldObjectService worldObjectService, ConfigurationService configurationService, QuickAccessService quickAccess, PathMetadataService pathMetadata, IClientState clientState, PlaceCatalog places, WorldCatalog worldCatalog) : base($"{Brio.Name} - Catalog###brio_furniture_catalog_window")
     {
         Namespace = "brio_furniture_catalog_namespace";
 
@@ -100,6 +100,8 @@ public class CatalogWindow : Window, IDisposable
         _quickAccess = quickAccess;
         _pathMetadata = pathMetadata;
         _clientState = clientState;
+        _places = places;
+        _worldCatalog = worldCatalog;
 
         this.AllowBackgroundBlur = false;
 
@@ -126,7 +128,7 @@ public class CatalogWindow : Window, IDisposable
         if(recentClicked is not null)
             SpawnEntry(recentClicked);
 
-        List<string> items = ["Furniture", "World Objects", "VFX", "Spawn by Path"];
+        List<string> items = ["Furniture", "World Objects", "VFX", "Spawn by Path", "Other Places"];
         if(ConfigurationService.Instance.IsDebug)
             items.Add("Metadata");
 
@@ -190,6 +192,11 @@ public class CatalogWindow : Window, IDisposable
                 break;
             case 4:
                 {
+                    DrawPlacesTab();
+                }
+                break;
+            case 5:
+                {
                     loadPaths();
 
                     if(_pathsLoaded)
@@ -235,9 +242,9 @@ public class CatalogWindow : Window, IDisposable
         using(ImRaii.Disabled(string.IsNullOrWhiteSpace(_spawnPath)))
             if(ImGui.Button("Spawn Object", new Vector2(buttonWidth, 0)))
             {
-                var objectPath = new ObjectPath(_spawnPath);
-                if(objectPath.IsValid)
-                    Spawn(objectPath.GetPathKind(), _spawnPath.Trim(), _spawnPath.Trim(), 0, objectPath);
+                var path = _spawnPath.Trim(); // copied paths often end in a space
+                var objectPath = new ObjectPath(path);
+                Spawn(objectPath.IsValid ? objectPath.GetPathKind() : ObjectPathKind.Model, path, path, 0, objectPath); // (says so when it isn't a real path)
             }
     }
 
@@ -856,6 +863,8 @@ public class CatalogWindow : Window, IDisposable
         clipper.End();
         clipper.Destroy();
     }
+    private float _furnitureRowHeight;
+
     private void DrawFurnitureGrid()
     {
         var availH = ImBrio.GetRemainingHeight();
@@ -887,12 +896,21 @@ public class CatalogWindow : Window, IDisposable
                 continue;
             }
 
+            // Not on screen: only its space. (It used to draw every single piece of furniture in the game.)
+            if(_furnitureRowHeight > 0f && !ImGui.IsRectVisible(new Vector2(1f, _furnitureRowHeight)))
+            {
+                ImGui.Dummy(new Vector2(1f, _furnitureRowHeight));
+                continue;
+            }
+
+            float rowTop = ImGui.GetCursorPosY();
             for(int c = 0; c < gridRow.Count; c++)
             {
                 if(c > 0) ImGui.SameLine();
                 var item = _filteredFurnishings[gridRow.Start + c];
                 DrawGameIcon($"furn_{item.ModelKey}_{(item.Indoors ? 1 : 0)}", item.IconId, item.Name, item.GetPath(), ObjectPathKind.SharedGroup, iconSize);
             }
+            _furnitureRowHeight = ImGui.GetCursorPosY() - rowTop - ImGui.GetStyle().ItemSpacing.Y;
         }
     }
 
@@ -1159,6 +1177,7 @@ public class CatalogWindow : Window, IDisposable
     public void Dispose()
     {
         _gPoseService.OnGPoseStateChange -= OnGPoseStateChange;
+        _placesStop.Cancel();
     }
 }
 

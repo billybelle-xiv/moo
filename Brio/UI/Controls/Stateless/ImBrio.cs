@@ -693,9 +693,16 @@ public static partial class ImBrio
         }
 
         const string ellipsis = "..";
-        var n = text.Length - 1;
-        while(n > 0 && ImGui.CalcTextSize(text[..n] + ellipsis).X > maxWidth)
-            n--;
+        // Halving instead of taking off one letter at a time: this runs for every tile in the catalog.
+        int n = 0, high = text.Length - 1;
+        while(n < high)
+        {
+            int middle = (n + high + 1) / 2;
+            if(ImGui.CalcTextSize(text[..middle] + ellipsis).X <= maxWidth)
+                n = middle;
+            else
+                high = middle - 1;
+        }
 
         ImGui.TextUnformatted(text[..n] + ellipsis);
 
@@ -740,7 +747,8 @@ public static partial class ImBrio
 
         if(onlyIcon)
         {
-            FontIconButton(icon);
+            using(ImRaii.PushId((int)uid)) // two with the same icon aren't the same button
+                FontIconButton(icon);
             AttachToolTip(tooltip);
 
             isActive = ImGui.IsItemActive();

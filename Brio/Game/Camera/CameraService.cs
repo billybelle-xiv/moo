@@ -101,6 +101,24 @@ public unsafe class CameraService : IDisposable
         if(_gPoseService.IsGPosing == false)
             return exec;
 
+        try
+        {
+            UpdateScene(gsc);
+        }
+        catch(Exception ex)
+        {
+            // (Out of here it would close the game.)
+            if(Environment.TickCount64 - _lastCameraError > 10000)
+                Brio.Log.Error(ex, "The camera ran into a problem.");
+            _lastCameraError = Environment.TickCount64;
+        }
+        return exec;
+    }
+
+    private long _lastCameraError = -10000;
+
+    private void UpdateScene(BrioSceneCamera* gsc)
+    {
         // ha ha ha, this is bad
 
         if(InputManagerService.ActionKeysPressedLastFrame(InputAction.Interface_StopCutscene))
@@ -121,7 +139,7 @@ public unsafe class CameraService : IDisposable
             var camMatrix = _cutsceneManager.UpdateCamera();
 
             if(camMatrix is null)
-                return exec;
+                return;
 
             gsc->ViewMatrix = camMatrix.Value;
 
@@ -131,8 +149,6 @@ public unsafe class CameraService : IDisposable
         // BillyBrio: a clip's camera move goes on top of whatever the camera shows.
         if(DollyService.Instance is { } dolly && dolly.Apply(gsc))
             _cameraMatrixLoad(GetCurrentCamera()->Camera.CameraBase.SceneCamera.RenderCamera, (nint)(&gsc->ViewMatrix));
-
-        return exec;
     }
 
     private nint CameraCollisionDetour(BrioCamera* camera, Vector3* a2, Vector3* a3, float a4, nint a5, float a6)

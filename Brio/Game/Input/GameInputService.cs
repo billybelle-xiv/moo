@@ -32,6 +32,8 @@ public class GameInputService : IDisposable
     int _freeS = 0;
     int _freeD = 0;
 
+    int _freeUp = 0;
+    int _freeDown = 0;
     int _undo = 0;
     int _redo = 0;
 
@@ -71,6 +73,8 @@ public class GameInputService : IDisposable
         _freeS = (int)keyBindings[InputAction.FreeCamera_Left].Key;
         _freeD = (int)keyBindings[InputAction.FreeCamera_Right].Key;
 
+        _freeUp = (int)keyBindings[InputAction.FreeCamera_Up].Key;
+        _freeDown = (int)keyBindings[InputAction.FreeCamera_Down].Key;
         _undo = (int)keyBindings[InputAction.Posing_Undo].Key;
         _redo = (int)keyBindings[InputAction.Posing_Redo].Key;
     }
@@ -116,7 +120,9 @@ public class GameInputService : IDisposable
                         if(binding.Key == Dalamud.Game.ClientState.Keys.VirtualKey.NO_KEY)
                             continue;
 
-                        if(binding.RequireCtrl || binding.RequireShift || binding.RequireAlt)
+                        // Only the combination that's really held, or Shift+Z would be taken from the game for Ctrl+Z.
+                        if((binding.RequireCtrl || binding.RequireShift || binding.RequireAlt)
+                            && (!binding.RequireCtrl || ctrlPressed) && (!binding.RequireShift || shiftPressed) && (!binding.RequireAlt || altPressed))
                         {
                             keyboardFrame->KeyState[(int)binding.Key] = 0;
                         }
@@ -154,6 +160,8 @@ public class GameInputService : IDisposable
                 if(_virtualCameraService.CurrentCamera.FreeCamValues.IsMovementEnabled &&
                     _configurationService.Configuration.InputManager.EnableKeyHandlingOnKeyMod)
                 {
+                    keyboardFrame->KeyState[_freeUp] = 0; // your own keys for up and down
+                    keyboardFrame->KeyState[_freeDown] = 0;
                     keyboardFrame->KeyState[81] = 0; // VirtualKey.Q
                     keyboardFrame->KeyState[69] = 0; // VirtualKey.E
 

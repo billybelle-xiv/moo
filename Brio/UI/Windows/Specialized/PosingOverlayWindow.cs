@@ -220,8 +220,13 @@ public unsafe class PosingOverlayWindow : MediatorWindow
                             Scale = (Vector3)charaBase->CharacterBase.DrawObject.Object.Scale * charaBase->ScaleFactor
                         }.ToMatrix();
 
+                        bool anySelected = selectedBoneId != null || posing.SelectedBones.Count > 0;
                         foreach(var bone in skeleton.Bones)
                         {
+                            // Most bones are filtered out: skip those before any of the math.
+                            if(!anySelected && !actorEntity.OverlayFilter.IsBoneValid(bone, poseSlot))
+                                continue;
+
                             var boneWorldPosition = Vector3.Transform(bone.LastTransform.Position, modelMatrix);
 
                             if(Vector3.Transform(boneWorldPosition, cameraViewMatrix).Z >= 0)

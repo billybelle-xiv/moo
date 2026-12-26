@@ -18,6 +18,7 @@ public class InterfaceConfiguration
     public float FrameDim { get; set; } = 0.55f;
     public bool FrameDimOn { get; set; } = true;
     public bool FrameGrid { get; set; } = true;
+    public int FrameGuide { get; set; } = 0; // 0 = thirds, 1 = golden ratio, 2 = diagonals
     public bool FrameZoom { get; set; } = false;
     public bool FrameCropShots { get; set; } = true;
     public bool FramePreviewerOnAtShot { get; set; } = false;
@@ -78,6 +79,8 @@ public class InterfaceConfiguration
     public global::Brio.Game.World.ParticleSettings Particles { get; set; } = new(); // BillyBrio: snow, petals, sparkles...
     public ClipSettings Clips { get; set; } = new(); // BillyBrio: videos and GIFs
     public System.Collections.Generic.List<string> PinnedTools { get; set; } = []; // BillyBrio: buttons on the main window
+    public int ScreenshotNames { get; set; } = 0; // in the file name: 0 = nothing extra, 1 = the character, 2 = the scene
+    public System.Collections.Generic.List<string> RecentColors { get; set; } = []; // the last ones you picked, in any color picker
     public int ScreenshotTimer { get; set; } = 0; // seconds to wait before a screenshot
     public bool ShutterSound { get; set; } = true; // a soft click when a screenshot or clip is saved
     public bool ParticleLayers { get; set; } = true; // screenshots save the particles as separate transparent PNGs

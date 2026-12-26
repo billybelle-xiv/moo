@@ -142,7 +142,7 @@ public unsafe class PosingAPI(GPoseService gPoseService, EntityManager entityMan
                     if(position.HasValue)
                         transform.Position += position.Value;
                     if(rotation.HasValue)
-                        transform.Rotation += rotation.Value;
+                        transform.Rotation = Quaternion.Normalize(transform.Rotation * rotation.Value);
                     if(scale.HasValue)
                         transform.Scale += scale.Value;
                 }

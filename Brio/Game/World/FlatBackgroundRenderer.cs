@@ -1,3 +1,4 @@
+using System.Linq;
 using Brio.UI.Controls.Stateless;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Plugin;
@@ -1560,6 +1561,34 @@ float4 PSMain(VSOut i) : SV_Target
             ImGui.SetTooltip("Optional, free plugin by 0x0ade (official plugin list, no custom repo needed).\nBillyBrio uses it to render transparent PNGs at double size for super smooth edges.\nClick to open the plugin installer.");
     }
 
+    /// <summary>What you want in the names of your pictures, ending in "_", or nothing.</summary>
+    internal static string NameForFiles()
+    {
+        try
+        {
+            string name = "";
+            switch(global::Brio.Config.ConfigurationService.Instance?.Configuration.Interface.ScreenshotNames)
+            {
+                case 1 when global::Brio.Brio.TryGetService<global::Brio.Entities.EntityManager>(out var entities):
+                    var actors = entities.TryGetAllActors().Where(a => a.TryGetCapability<global::Brio.Capabilities.Posing.PosingCapability>(out _)).ToList();
+                    var selected = entities.SelectedEntity as global::Brio.Entities.Actor.ActorEntity;
+                    name = (selected is not null && actors.Contains(selected) ? selected : actors.FirstOrDefault())?.FriendlyName ?? "";
+                    if(actors.Count > 1 && name.Length > 0)
+                        name += $" and {actors.Count - 1} more";
+                    break;
+                case 2 when global::Brio.Brio.TryGetService<global::Brio.Game.Core.ProjectSystem>(out var projects):
+                    name = projects.CurrentProject?.Name ?? "";
+                    break;
+            }
+            return string.IsNullOrWhiteSpace(name) ? "" : global::Brio.Core.SafeFile.Name(name) + "_";
+        }
+        catch(System.Exception ex)
+        {
+            global::Brio.Brio.Log.Warning(ex, "Couldn't put a name in the file name.");
+            return ""; // never lose a picture over its name
+        }
+    }
+
     /// <summary>The "where PNGs go" controls, shared by the BillyDrop panel and the PNG button's right-click.</summary>
     public static void DrawPngFolderControls()
     {
@@ -1608,6 +1637,21 @@ float4 PSMain(VSOut i) : SV_Target
                     modeCfg.Configuration.Interface.ScreenshotTimer = seconds;
                     modeCfg.ApplyChange();
                 }
+            }
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextUnformatted("Name in the file");
+            foreach(var (kind, name, tip) in new[] { (0, "None", "BillyBrio_Screenshot_ and the date."),
+                (1, "Character", "The one you've selected, or the first in the list, with \"and 2 more\" for groups.\nUses the names BillyBrio shows: rename someone in the list to pick your own, or see Censor names in Settings.\nThink of it before sharing the file, the name goes along."),
+                (2, "Scene", "The name of the project you saved or loaded last.") })
+            {
+                ImGui.SameLine();
+                if(ImGui.RadioButton($"{name}###billydrop_names_{kind}", modeCfg.Configuration.Interface.ScreenshotNames == kind))
+                {
+                    modeCfg.Configuration.Interface.ScreenshotNames = kind;
+                    modeCfg.ApplyChange();
+                }
+                if(ImGui.IsItemHovered())
+                    ImGui.SetTooltip(tip);
             }
             bool sound = modeCfg.Configuration.Interface.ShutterSound;
             if(ImBrio.Checkbox("Soft shutter sound when it's done###billydrop_sound", ref sound))
@@ -3409,7 +3453,7 @@ float4 PSMain(VSOut i) : SV_Target
             int fullW = w, fullH = h;
 
             var folder = TransparentPngFolder;
-            var path = System.IO.Path.Combine(folder, $"BillyBrio_{(s_normalShot ? "Screenshot" : "Transparent")}_{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.png");
+            var path = System.IO.Path.Combine(folder, $"BillyBrio_{NameForFiles()}{(s_normalShot ? "Screenshot" : "Transparent")}_{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.png");
             // The camera filter is drawn after the shot is taken: put it on normal screenshots here.
             CameraFilter.Values? filter = s_normalShot && CameraFilter.IsActive ? CameraFilter.Snapshot(w, h) : null;
             // Post frame: cut the shot to the frame you posed in.

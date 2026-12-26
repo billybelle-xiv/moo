@@ -75,11 +75,11 @@ public class AnamnesisCharaFile : JsonDocumentBase
 
     public GlassesSave? Glasses { get; set; }
 
-    public float Transparency { get; set; }
+    public float Transparency { get; set; } = 1f; // older files don't say: visible
 
     // Extended Appearance 
 
-    public float HeightMultiplier { get; set; }
+    public float HeightMultiplier { get; set; } = 1f;
     public float MuscleTone { get; set; } = 1f;
 
     public Vector3? SkinColor { get; set; } = null;

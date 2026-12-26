@@ -68,7 +68,7 @@ public unsafe class TargetService : MediatorSubscriberBase
         }
 
         var currentGPoseAddr = GPoseTarget?.Address ?? 0;
-        if(currentGPoseAddr != 0 && _lastGPoseTarget != currentGPoseAddr)
+        if(currentGPoseAddr != 0 && _lastGPoseTarget != currentGPoseAddr && currentGPoseAddr != currentBrioAddr) // (picking them again would drop the others you have selected)
         {
             if(_configService.Configuration.Posing.BrioTargetChangesWithGPose)
                 BrioTarget = GPoseTarget;

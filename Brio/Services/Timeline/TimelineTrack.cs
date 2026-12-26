@@ -63,7 +63,8 @@ public struct CameraKeyframe
         Position = Vector3.Lerp(a.Position, b.Position, t),
         Rotation = Vector3.Lerp(a.Rotation, b.Rotation, t),
 
-        Angle = Vector2.Lerp(a.Angle, b.Angle, t),
+        // Around your character the short way (the game counts from -180 to 180 degrees).
+        Angle = new Vector2(a.Angle.X + (MathF.IEEERemainder(b.Angle.X - a.Angle.X, MathF.Tau) * t), a.Angle.Y + ((b.Angle.Y - a.Angle.Y) * t)),
         Pan = Vector2.Lerp(a.Pan, b.Pan, t),
 
         Zoom = a.Zoom + (b.Zoom - a.Zoom) * t,

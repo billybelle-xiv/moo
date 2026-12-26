@@ -12,7 +12,11 @@ namespace Brio.Entities.Core;
 
 public class FolderEntity : Entity
 {
-    public override string FriendlyName { get; set; }
+    public override string FriendlyName
+    {
+        get;
+        set => field = string.IsNullOrWhiteSpace(value) ? "Folder" : value; // Reset Name left it without one
+    } = "Folder";
 
     public override FontAwesomeIcon Icon => FontAwesomeIcon.Folder;
     public override EntityFlags Flags => EntityFlags.IsFolder | EntityFlags.AllowDoubleClick | EntityFlags.HasContextButton;

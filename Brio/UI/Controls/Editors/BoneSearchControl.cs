@@ -34,11 +34,11 @@ public class BoneSearchControl
 
                     using(var node = ImRaii.TreeNode("Model", flags))
                     {
+                        if(ImGui.IsItemClicked() && !ImGui.IsItemToggledOpen())
+                            posing.Selected = PosingSelectionType.ModelTransform;
+
                         if(node.Success)
                         {
-                            if(ImGui.IsItemClicked())
-                                posing.Selected = PosingSelectionType.ModelTransform;
-
                             if(posing.SkeletonPosing.CharacterSkeleton != null)
                             {
                                 using(var skeleton = ImRaii.TreeNode("Character", ImGuiTreeNodeFlags.DefaultOpen | ImGuiTreeNodeFlags.OpenOnDoubleClick))
@@ -78,7 +78,7 @@ public class BoneSearchControl
                                 {
                                     if(skeleton.Success)
                                     {
-                                        DrawBone(posing.SkeletonPosing.PropSkeleton.RootBone, posing, PoseInfoSlot.OffHand);
+                                        DrawBone(posing.SkeletonPosing.PropSkeleton.RootBone, posing, PoseInfoSlot.Prop);
                                     }
                                 }
                             }
@@ -89,7 +89,7 @@ public class BoneSearchControl
                                 {
                                     if(skeleton.Success)
                                     {
-                                        DrawBone(posing.SkeletonPosing.OrnamentSkeleton.RootBone, posing, PoseInfoSlot.OffHand);
+                                        DrawBone(posing.SkeletonPosing.OrnamentSkeleton.RootBone, posing, PoseInfoSlot.Ornament);
                                     }
                                 }
                             }
@@ -128,14 +128,15 @@ public class BoneSearchControl
         {
             using(var node = ImRaii.TreeNode($"{bone.FriendlyName}###{bonePoseInfoId}", flags))
             {
+                // Also when it's folded in.
+                if(ImGui.IsItemClicked() && !ImGui.IsItemToggledOpen())
+                {
+                    bool isMulti = ImGui.GetIO().KeyCtrl || ImGui.GetIO().KeyShift;
+                    posing.SetBoneSelection(bonePoseInfoId, isMulti);
+                }
+
                 if(node.Success)
                 {
-                    if(ImGui.IsItemClicked())
-                    {
-                        bool isMulti = ImGui.GetIO().KeyCtrl || ImGui.GetIO().KeyShift;
-                        posing.SetBoneSelection(bonePoseInfoId, isMulti);
-                    }
-
                     foreach(var child in bone.Children)
                     {
                         DrawBone(child, posing, slot);

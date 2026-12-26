@@ -62,7 +62,7 @@ public static partial class ImBrio
 
         ImGui.PushID(label);
 
-        if(FontIconButton(FontAwesomeIcon.ChevronLeft, new Vector2(25 * ImGuiHelpers.GlobalScale)))
+        if(FontIconButton(FontAwesomeIcon.ChevronLeft, new Vector2(25)))
         {
             value -= isAngle ? step * MathHelpers.DegreesToRadians : step;
             changed |= true;
@@ -104,7 +104,7 @@ public static partial class ImBrio
         }
 
         ImGui.SameLine();
-        if(FontIconButton(FontAwesomeIcon.ChevronRight, new Vector2(25 * ImGuiHelpers.GlobalScale)))
+        if(FontIconButton(FontAwesomeIcon.ChevronRight, new Vector2(25)))
         {
             value += isAngle ? step * MathHelpers.DegreesToRadians : step;
             changed |= true;

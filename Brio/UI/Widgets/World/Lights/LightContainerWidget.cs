@@ -29,15 +29,26 @@ public class LightContainerWidget(LightContainerCapability capability) : Widget<
         if(ImGui.IsItemClicked(ImGuiMouseButton.Right))
             global::Brio.Game.World.LightTools.SetAllLights(1f);
 
-        ImGui.Button("Before / after (hold)###cf_compare", new System.Numerics.Vector2(-1, 0));
+        ImGui.Button("Before / after (hold)###cf_compare", new System.Numerics.Vector2(-(25f * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale) - ImGui.GetStyle().ItemSpacing.X, 0));
         if(ImGui.IsItemActive())
             global::Brio.Game.World.CameraFilter.Compare();
         if(ImGui.IsItemHovered())
             ImGui.SetTooltip("Hold it to see the picture without your camera filter and BillyBloom.");
+        ImGui.SameLine();
+        using(ImRaii.PushColor(ImGuiCol.Button, UI.Theming.ThemeManager.CurrentTheme.Accent.AccentColor, global::Brio.Game.World.CameraFilter.CompareOn))
+            if(ImBrio.FontIconButton("cf_compare_eye", Dalamud.Interface.FontAwesomeIcon.Eye))
+                global::Brio.Game.World.CameraFilter.CompareOn = !global::Brio.Game.World.CameraFilter.CompareOn;
+        ImBrio.AttachToolTip(global::Brio.Game.World.CameraFilter.CompareOn ? "Without your camera filter and BillyBloom. Click to bring them back."
+            : "The same, but it stays: click for the picture without your camera filter and BillyBloom, click again to come back.");
+        DrawLightSetups();
         DrawColorSchemes();
         ImGui.Spacing();
+        ImGui.BeginGroup();
         DrawCameraFilter();
         DrawBackgroundBloom();
+        ImGui.EndGroup();
+        if(ImGui.IsItemActive())
+            global::Brio.Game.World.CameraFilter.CompareOn = false; // you want to see what you're changing
         ImGui.Spacing();
         ImGui.TextUnformatted("Film looks");
 
@@ -61,7 +72,7 @@ public class LightContainerWidget(LightContainerCapability capability) : Widget<
             ImBrio.FillSlider("###film_haze_start", ref global::Brio.Game.World.FilmLook.HazeStart, 0f, 30f, "Starts at %.1f m");
             ImGui.SetNextItemWidth(-1);
             ImBrio.FillSlider("###film_haze_depth", ref global::Brio.Game.World.FilmLook.HazeDepth, 1f, 200f, "Builds over %.0f m", ImGuiSliderFlags.Logarithmic);
-            ImGui.ColorEdit3("Haze color###film_haze_color", ref global::Brio.Game.World.FilmLook.HazeColor, ImGuiColorEditFlags.NoInputs);
+            ImBrio.ColorEdit3("Haze color###film_haze_color", ref global::Brio.Game.World.FilmLook.HazeColor, ImGuiColorEditFlags.NoInputs);
             ImGui.Unindent();
         }
 
@@ -92,6 +103,26 @@ public class LightContainerWidget(LightContainerCapability capability) : Widget<
         return open;
     }
 
+    // Two versions of the lighting to flip between.
+    private static void DrawLightSetups()
+    {
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextUnformatted("Light setup");
+        for(int i = 0; i < 2; i++)
+        {
+            ImGui.SameLine();
+            bool current = global::Brio.Game.World.LightTools.Setup == i;
+            using(ImRaii.PushColor(ImGuiCol.Button, UI.Theming.ThemeManager.CurrentTheme.Accent.AccentColor, current))
+                if(ImGui.Button($"{(i == 0 ? "A" : "B")}###light_setup_{i}", new System.Numerics.Vector2(ImGui.GetFrameHeight() * 1.6f, 0)))
+                    global::Brio.Game.World.LightTools.UseSetup(i);
+            if(ImGui.IsItemClicked(ImGuiMouseButton.Right) && !current)
+                global::Brio.Game.World.LightTools.ClearSetup(i);
+            ImBrio.AttachToolTip(current ? "The lights you're looking at now. Everything you change belongs to this one."
+                : global::Brio.Game.World.LightTools.HasSetup(i) ? "Switch to your other lighting.\nRight-click: throw it away and start it over from what you see now.\nScenes save the one you're looking at."
+                : "Try a second lighting without losing this one. It starts as a copy: change it however you like, then flip between A and B.\nScenes save the one you're looking at.");
+        }
+    }
+
     private void DrawColorSchemes()
     {
         if(!ImGui.CollapsingHeader("Color scheme (all lights)###light_schemes"))
@@ -120,7 +151,7 @@ public class LightContainerWidget(LightContainerCapability capability) : Widget<
 
         ImGui.TextUnformatted("From a color:");
         ImGui.SameLine();
-        ImGui.ColorEdit3("###light_harmony_color", ref _harmonyColor, ImGuiColorEditFlags.NoInputs);
+        ImBrio.ColorEdit3("###light_harmony_color", ref _harmonyColor, ImGuiColorEditFlags.NoInputs);
         var names = global::Brio.Game.World.LightColors.HarmonyNames;
         for(int i = 0; i < names.Length; i++)
         {
@@ -305,9 +336,9 @@ public class LightContainerWidget(LightContainerCapability capability) : Widget<
         if(ImGui.IsItemHovered())
             ImGui.SetTooltip("Tints the dark parts one color and the bright parts another (Duotone uses these colors too).");
         ImGui.SameLine();
-        ImGui.ColorEdit3("Shadows###cf_shadow", ref global::Brio.Game.World.CameraFilter.ShadowColor, ImGuiColorEditFlags.NoInputs);
+        ImBrio.ColorEdit3("Shadows###cf_shadow", ref global::Brio.Game.World.CameraFilter.ShadowColor, ImGuiColorEditFlags.NoInputs);
         ImGui.SameLine();
-        ImGui.ColorEdit3("Highlights###cf_high", ref global::Brio.Game.World.CameraFilter.HighlightColor, ImGuiColorEditFlags.NoInputs);
+        ImBrio.ColorEdit3("Highlights###cf_high", ref global::Brio.Game.World.CameraFilter.HighlightColor, ImGuiColorEditFlags.NoInputs);
         ImGui.SetNextItemWidth(-1);
         ImBrio.FillSlider("###cf_split", ref global::Brio.Game.World.CameraFilter.SplitAmount, 0f, 1f, "Split toning %.2f");
         ImGui.SetNextItemWidth(-1);

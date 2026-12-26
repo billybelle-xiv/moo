@@ -50,7 +50,7 @@ public class TimeWeatherWidget(TimeWeatherCapability weatherCapability) : Widget
         var dragday = false;
         using(ImRaii.ItemWidth((ImBrio.GetRemainingWidth() / 2) - ImGui.GetStyle().ItemInnerSpacing.X))
         {
-            time = ImBrio.FillSlider("##time_set"u8, ref minuteOfDay, 0, DayTime - 1, "%.0f"u8);
+            time = ImBrio.FillSlider("##time_set"u8, ref minuteOfDay, 0, DayTime - 1, "%d"u8);
             ImBrio.AttachToolTip("Time of Day (In Minutes)");
 
             ImGui.SameLine();

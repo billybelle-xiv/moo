@@ -28,7 +28,7 @@ public unsafe partial class VirtualCamera
 
     [IgnoreMember]
     public unsafe bool IsOverridden => DisableCollision || DelimitCamera || PositionOffset != Vector3.Zero
-            | PivotRotation != 0 | FoV != 0 | Pan != Vector2.Zero | BrioCamera->Camera.Distance != 2.5f;
+            | PivotRotation != 0 | FoV != 0 | Pan != Vector2.Zero | Zoom != 2.5f; // (its own, not that of the one you're looking through)
 
     // (settable, so scenes and presets bring it back)
     public bool HasDelimitOverride { get => delimitCameraHasOverride; set => delimitCameraHasOverride = value; }
@@ -221,6 +221,9 @@ public unsafe partial class VirtualCamera
         CameraID = id;
     }
 
+    /// <summary>Level: on its side in portrait mode, so resetting the tilt there doesn't leave it crooked afterwards.</summary>
+    [IgnoreMember] public float LevelPivot => IsPortraitMode ? MathF.PI / 2f : 0f;
+
     public void TogglePortraitMode()
     {
         IsPortraitMode = !IsPortraitMode;
@@ -270,6 +273,7 @@ public class CameraFrameSettings
     public float OffsetX { get; set; }
     public float OffsetY { get; set; }
     public bool Grid { get; set; } = true;
+    public int Guide { get; set; } // which lines: 0 = thirds, 1 = golden ratio, 2 = diagonals
     public bool Zoom { get; set; }
 
     public static CameraFrameSettings From(InterfaceConfiguration c) => new()
@@ -280,6 +284,7 @@ public class CameraFrameSettings
         OffsetX = c.FrameOffsetX,
         OffsetY = c.FrameOffsetY,
         Grid = c.FrameGrid,
+        Guide = c.FrameGuide,
         Zoom = c.FrameZoom,
     };
 
@@ -292,6 +297,7 @@ public class CameraFrameSettings
         c.FrameOffsetX = OffsetX;
         c.FrameOffsetY = OffsetY;
         c.FrameGrid = Grid;
+        c.FrameGuide = Guide;
         c.FrameZoom = Zoom;
     }
 }

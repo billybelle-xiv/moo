@@ -354,10 +354,16 @@ public class AethergramFrame : IDisposable
 
             if(F.Grid)
             {
-                for(int i = 1; i <= 2; i++)
+                if(F.Guide == 2)
                 {
-                    float x = fmin.X + fsize.X * i / 3f;
-                    float y = fmin.Y + fsize.Y * i / 3f;
+                    draw.AddLine(map(fmin), map(fmax), soft, 1f);
+                    draw.AddLine(map(new Vector2(fmax.X, fmin.Y)), map(new Vector2(fmin.X, fmax.Y)), soft, 1f);
+                }
+                for(int i = 1; i <= 2 && F.Guide != 2; i++)
+                {
+                    float at = F.Guide == 1 ? (i == 1 ? 0.381966f : 0.618034f) : i / 3f;
+                    float x = fmin.X + (fsize.X * at);
+                    float y = fmin.Y + (fsize.Y * at);
                     draw.AddLine(map(new Vector2(x, fmin.Y)), map(new Vector2(x, fmax.Y)), soft, 1f);
                     draw.AddLine(map(new Vector2(fmin.X, y)), map(new Vector2(fmax.X, y)), soft, 1f);
                 }
@@ -506,10 +512,26 @@ public class AethergramFrame : IDisposable
                 : "Needs BillyBrio's own previewer (below), since BillyBrio can't resize ReShade's.\nWithout Portrait Mode, set Size to 100% for the biggest frame.");
 
         bool grid = F.Grid;
-        if(ImBrio.Checkbox("Thirds grid###frame_grid", ref grid))
+        if(ImBrio.Checkbox("Guide lines###frame_grid", ref grid))
         {
             F.Grid = grid;
             Changed();
+        }
+        if(grid)
+        {
+            foreach(var (kind, name, tip) in new[] { (0, "Thirds", "Two lines each way. Put eyes or your subject where they cross."),
+                (1, "Golden ratio", "Like thirds, but closer to the middle: softer and more classic."),
+                (2, "Diagonals", "From corner to corner. Lovely for arms, legs, swords and leaning poses.") })
+            {
+                ImGui.SameLine();
+                if(ImGui.RadioButton($"{name}###frame_guide_{kind}", F.Guide == kind))
+                {
+                    F.Guide = kind;
+                    Changed();
+                }
+                if(ImGui.IsItemHovered())
+                    ImGui.SetTooltip(tip);
+            }
         }
         bool crop = Cfg.FrameCropShots;
         if(ImBrio.Checkbox("Crop BillyBrio screenshots to the frame###frame_crop", ref crop))

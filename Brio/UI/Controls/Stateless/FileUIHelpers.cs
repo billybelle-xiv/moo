@@ -328,6 +328,8 @@ public class FileUIHelpers
                             if(dtos[0].CameraType == selectedCamera.CameraType)
                             {
                                 virtualCameraManager?.LoadCameraFromDTO(dtos[0], selectedCamera);
+                                if(!string.IsNullOrEmpty(dtos[0].Name))
+                                    selectedCamera.RawName = dtos[0].Name!;
                                 dtos.RemoveAt(0);
 
                                 if(folder is not null)
@@ -341,12 +343,13 @@ public class FileUIHelpers
                         {
                             var (_, cameraId) = virtualCameraManager!.CreateCamera(dto.CameraType, false, false, dto.Camera);
 
+                            var cameraEntity = entityManager.GetEntity<CameraEntity>(new CameraId(cameraId));
+                            if(cameraEntity is null)
+                                continue;
+                            if(!string.IsNullOrEmpty(dto.Name))
+                                cameraEntity.RawName = dto.Name;
                             if(folder is not null)
-                            {
-                                var cameraEntity = entityManager.GetEntity<CameraEntity>(new CameraId(cameraId));
-                                if(cameraEntity is not null)
-                                    entityManager.MoveEntity(cameraEntity, folder);
-                            }
+                                entityManager.MoveEntity(cameraEntity, folder);
                         }
                     }
                 }
@@ -371,6 +374,8 @@ public class FileUIHelpers
         PoseFile pose = poseFile.Match<PoseFile>(p => p,
                                                  p => { isCMP = true; return p.Upgrade(); },
                                                  p => (p as PoseFile)!);
+        if(pose is null)
+            return;
 
         // Auto model transform
         if(pose.ModelId != 0 && capability.Entity.TryGetCapability<ActorAppearanceCapability>(out var appearanceCapability))
@@ -705,6 +710,21 @@ public class FileUIHelpers
     private static async Task ImportPose(PosingCapability capability, OneOf<PoseFile, CMToolPoseFile, PoseData> rawPoseFile, PoseImporterOptions? options = null,
         TransformComponents? transformComponents = null, bool? applyModelTransformOverride = false)
     {
+        try
+        {
+            await ImportPoseNow(capability, rawPoseFile, options, transformComponents, applyModelTransformOverride);
+        }
+        catch(Exception ex) // nobody waits for this, so nobody else would tell you
+        {
+            Brio.Log.Error(ex, "Couldn't import a pose.");
+            Brio.NotifyError("That pose couldn't be loaded.");
+        }
+    }
+
+    private static async Task ImportPoseNow(PosingCapability capability, OneOf<PoseFile, CMToolPoseFile, PoseData> rawPoseFile, PoseImporterOptions? options = null,
+        TransformComponents? transformComponents = null, bool? applyModelTransformOverride = false)
+    {
+        bool isCMP = rawPoseFile.IsT1; // what this one is, not what the last one was
 
         if(smartDefaults)
             await ResolveSmartImport(capability, rawPoseFile).WaitAsync(new TimeSpan(0, 0, 30));
@@ -1024,6 +1044,13 @@ public class FileUIHelpers
                         ConfigurationService.Instance.Save();
                     }
 
+                    if(global::Brio.Core.BeforeView.EndAll())
+                        _ = global::Brio.Brio.Framework.RunOnTick(Export, delayTicks: 4);
+                    else
+                        Export();
+
+                    void Export()
+                    {
                     try
                     {
                         BrioScene snapshot = sceneService.CaptureScene();
@@ -1040,6 +1067,7 @@ public class FileUIHelpers
                     {
                         Brio.Log.Error(ex, "Couldn't export the scene.");
                         Brio.NotifyError($"The scene was NOT exported: {ex.Message}");
+                    }
                     }
                 }
             }, ConfigurationService.Instance.Configuration.LastScenePath, true);

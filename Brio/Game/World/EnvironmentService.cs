@@ -157,6 +157,7 @@ public class EnvironmentService : MediatorSubscriberBase
             if(_configurationService.Configuration.Environment.ResetAdvancedOnGPoseExit)
             {
                 EnvironmentOverrideState = EnvironmentOverrideState.None;
+                IsEnvironmentOverride = false;
             }
         });
 
@@ -248,6 +249,25 @@ public class EnvironmentService : MediatorSubscriberBase
 
     public bool isParticleSystemEnabled = false;
     public bool customParticlesEnabled = false;
+    private bool _extrasFailed;
+
+    // Hidden rain and snow, the one-click flat background, haze and day-for-night. An error in here would close the game.
+    private unsafe void ApplyExtras(EnvState* state)
+    {
+        try
+        {
+            ApplyHideFalling(state);
+            FlatBackgroundService.Instance?.Apply(state);
+            FilmLook.Apply(state);
+        }
+        catch(System.Exception ex)
+        {
+            if(!_extrasFailed)
+                Brio.Log.Error(ex, "Couldn't change the environment.");
+            _extrasFailed = true;
+        }
+    }
+
     private unsafe nint UpdateEnvironmentDetour(EnvState* a1, EnvState* a2)
     {
         EnvState? state = *a1;
@@ -268,9 +288,7 @@ public class EnvironmentService : MediatorSubscriberBase
                 a1->Particles = state.Value.Particles;
                 a1->Wind = state.Value.Wind;
 
-                ApplyHideFalling(a1);
-                FlatBackgroundService.Instance?.Apply(a1); // one-click flat background
-                FilmLook.Apply(a1); // haze, day-for-night
+                ApplyExtras(a1);
                 return original;
             }
 
@@ -296,9 +314,7 @@ public class EnvironmentService : MediatorSubscriberBase
             }
         }
 
-        ApplyHideFalling(a1);
-        FlatBackgroundService.Instance?.Apply(a1); // one-click flat background
-        FilmLook.Apply(a1); // haze, day-for-night
+        ApplyExtras(a1);
         return original;
     }
 

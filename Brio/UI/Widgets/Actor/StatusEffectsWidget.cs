@@ -121,7 +121,7 @@ public class StatusEffectsWidget(StatusEffectCapability capability) : Widget<Sta
 
     private void ApplyStatusEffect()
     {
-        if(_selectedStatus == 0)
+        if(_selectedStatus is <= 0 or > ushort.MaxValue) // a typed number can be anything
             return;
 
         Capability.AddStatus((ushort)_selectedStatus);

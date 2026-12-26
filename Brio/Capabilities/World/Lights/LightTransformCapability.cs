@@ -170,6 +170,10 @@ public class LightTransformCapability : LightCapability, ITransformable, IHistor
         _historyService.Snapshot(Entity.Id, this, new LightStack(StructsTransform.Position, StructsTransform.Rotation, StructsTransform.Scale, props));
     }
 
+    /// <summary>Everything about it as it is this moment, wherever a moving light happens to be.</summary>
+    public unsafe LightStack? CaptureNow()
+        => GameLight.IsValid ? new LightStack(GameLight.GameLight->Transform.Position, GameLight.GameLight->Transform.Rotation, GameLight.GameLight->Transform.Scale, ReadProps()) : null;
+
     private LightProps? _lastSnapProps;
 
     private unsafe LightProps? ReadProps()
@@ -180,7 +184,7 @@ public class LightTransformCapability : LightCapability, ITransformable, IHistor
         float intensity = r->Intensity;
         Vector3 color = r->Color;
         // A light with a running effect (flicker...) changes every frame: remember what you set.
-        if(global::Brio.Game.World.LightFxService.Instance is { } fxs && fxs.TryGet(GameLight, out var fx) && fx.Effect != 0 && fx.HasBase)
+        if(global::Brio.Game.World.LightFxService.Instance is { } fxs && fxs.TryGet(GameLight, out var fx) && (fx.Effect != 0 || fx.Motion == 4) && fx.HasBase)
         {
             intensity = fx.BaseIntensity;
             color = fx.BaseColor;

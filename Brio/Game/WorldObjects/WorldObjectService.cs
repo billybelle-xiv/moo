@@ -178,6 +178,67 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
         _framework.RunOnFrameworkThread(() => SpawnStaticVfxInternal(path));
 
     /// <summary>
+    /// BillyBrio: something from the Other Places list, as big as it is there. With "instead" it takes that one's place.
+    /// Null when the game couldn't make it (then "instead" stays).
+    /// </summary>
+    public Task<IWorldObject?> SpawnPieceAsync(ObjectPathKind kind, string path, string name, Vector3 scale, IWorldObject? instead) =>
+        _framework.RunOnFrameworkThread(() =>
+        {
+            IWorldObject? made = kind switch
+            {
+                ObjectPathKind.Model => SpawnBgObjectInternal(path),
+                ObjectPathKind.SharedGroup => SpawnFurnitureInternal(path),
+                ObjectPathKind.VFX => SpawnStaticVfxInternal(path),
+                _ => null
+            };
+            if(made is null)
+                return null;
+            if(!made.IsValid)
+            {
+                Destroy(made);
+                return null;
+            }
+
+            made.SetName(name);
+            var spot = made.Transform;
+            spot.Scale = scale;
+            if(instead is WorldObject { IsValid: true } last)
+            {
+                var had = last.GetTransform();
+                spot.Position = had.Position;
+                spot.Rotation = had.Rotation;
+            }
+            made.OriginalTransform = spot;
+            made.SetTransform(spot);
+
+            if(instead is { IsValid: true })
+            {
+                if(_entityManager.SelectedEntity is WorldObjectEntity selected && ReferenceEquals(selected.GameBgObject, instead) && _worldObjectEntities.Components[made.EntityIndex] is { } entity)
+                    _entityManager.SetSelectedEntity(entity.Id);
+                DestroyWhenLoaded(instead);
+            }
+            return made;
+        });
+
+    // Taking a group away while the game is still loading its pieces is asking for trouble.
+    private void DestroyWhenLoaded(IWorldObject obj)
+    {
+        if(obj is not FurnitureObject furniture || furniture.IsReady())
+        {
+            Destroy(obj);
+            return;
+        }
+        _ = _framework.RunUntilSatisfied(
+            () => !furniture.IsValid || furniture.IsReady(),
+            (_) =>
+            {
+                if(furniture.IsValid)
+                    Destroy(furniture);
+            },
+            600);
+    }
+
+    /// <summary>
     /// BillyBrio: where a new object, VFX or furniture appears: at the actor you have selected. Otherwise where
     /// your real character stands, unless the camera is somewhere else (a scene built further away): then right
     /// in front of the camera, so it's never spawned out of sight.
@@ -388,6 +449,7 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                     // All zeros: saved while it was wrongly blacked out (before 1.0.70). Keep its normal color.
                     if(dto.Color.HasValue && dto.Color.Value != Vector4.Zero && worldObj is { IsValid: true })
                         worldObj.VFX->Color = dto.Color.Value;
+                    GiveVfx(worldObj, dto);
 
                     MoveToFolder(worldObj, folder, dto.IsTransformFrozen, dto.ColorTag);
                     HideAgain(worldObj, dto);
@@ -407,6 +469,8 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                                 worldObj?.SetCustomColor(dto.Color.Value);
                             else if(dto.StainID != 0)
                                 worldObj?.SetStain((byte)dto.StainID);
+                            if(dto.SeeThrough > 0f)
+                                worldObj?.SetTransparency(dto.SeeThrough);
                             HideAgain(worldObj, dto);
                         },
                         1000,
@@ -427,6 +491,18 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                 });
                 break;
         }
+    }
+
+    private void GiveVfx(StaticVfxObject? vfx, WorldObjectDTO dto)
+    {
+        if(vfx is not { IsValid: true })
+            return;
+        dto.GiveVfx(vfx);
+        _ = _framework.RunOnTick(() =>
+        {
+            if(vfx.IsValid)
+                dto.GiveVfxLook(vfx);
+        }, delayTicks: 5);
     }
 
     // BillyBrio: it was hidden when the scene was saved. A moment later, because props are built once more right after they appear.
@@ -480,6 +556,12 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                     worldObj?.SetTransform(currentTransform);
                     if(obj is StaticVfxObject { IsValid: true } from && worldObj is { IsValid: true } && (Vector4)from.VFX->Color != Vector4.Zero)
                         worldObj.VFX->Color = from.VFX->Color; // the color you gave it
+                    if(obj is StaticVfxObject { IsValid: true } same)
+                    {
+                        var settings = new WorldObjectDTO();
+                        settings.TakeVfx(same);
+                        GiveVfx(worldObj, settings);
+                    }
                 });
                 break;
             case WorldObjectType.Furniture:
@@ -498,6 +580,8 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                                     worldObj?.SetCustomColor(furniture.CustomColor);
                                 else if(furniture.StainID != 0)
                                     worldObj?.SetStain((byte)furniture.StainID);
+                                if(furniture.Transparency > 0f)
+                                    worldObj?.SetTransparency(furniture.Transparency);
                             },
                             1000,
                             dontStartFor: 1);
@@ -551,12 +635,12 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
     }
     public void Destroy(IWorldObject obj)
     {
-        _spawnedObjects.Remove(obj.Index);
+        _spawnedObjects.Remove(obj.Index, obj);
 
         _framework.RunOnFrameworkThread(() =>
         {
             var entity = _worldObjectEntities.Components[obj.EntityIndex];
-            if(entity is not null)
+            if(entity is not null && ReferenceEquals(entity.GameBgObject, obj)) // (that spot can be another one's by now)
             {
                 _entityManager.DetachEntity(entity, true);
                 _worldObjectEntities.Remove(obj.EntityIndex);

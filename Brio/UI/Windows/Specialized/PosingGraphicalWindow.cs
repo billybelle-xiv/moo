@@ -200,7 +200,7 @@ public class PosingGraphicalWindow : Window, IDisposable
 
         if(_entityManager.TryGetCapabilityFromSelectedEntity<ActionTimelineCapability>(out var capability, considerParents: true))
         {
-            if(ImBrio.ToggelButton("Freeze Character", new Vector2(130, 0), capability.SpeedMultiplier == 0, hoverText: capability.SpeedMultiplierOverride == 0 ? "Un-Freeze Character" : "Freeze Character") || InputManagerService.ActionKeysPressedLastFrame(InputAction.Posing_Freeze))
+            if(ImBrio.ToggelButton("Freeze Character", new Vector2(130, 0), capability.SpeedMultiplier == 0, hoverText: capability.SpeedMultiplierOverride == 0 ? "Un-Freeze Character" : "Freeze Character") || InputManagerService.ActionKeysPressedOnce(InputAction.Posing_Freeze))
             {
                 if(capability.SpeedMultiplierOverride == 0)
                     capability.ResetOverallSpeedOverride();
@@ -211,9 +211,9 @@ public class PosingGraphicalWindow : Window, IDisposable
 
         ImGui.SameLine();
 
-        float iconButtonsWidth = ((5 * buttonWidth) + (2 * wideButtonWidth)) * ImGuiHelpers.GlobalScale;
+        float iconButtonsWidth = ((6 * buttonWidth) + (2 * wideButtonWidth)) * ImGuiHelpers.GlobalScale;
         float separatorsWidth = 3 * separatorWidth * ImGuiHelpers.GlobalScale;
-        float spacingWidth = ImGui.GetStyle().ItemSpacing.X * 9;
+        float spacingWidth = ImGui.GetStyle().ItemSpacing.X * 10;
         ImBrio.RightAlign(iconButtonsWidth + separatorsWidth + spacingWidth);
 
         if(ImBrio.FontIconButton((posing.OverlayOpen ? FontAwesomeIcon.EyeSlash : FontAwesomeIcon.Eye), new(buttonWidth, 0)))
@@ -253,7 +253,7 @@ public class PosingGraphicalWindow : Window, IDisposable
 
         using(ImRaii.Disabled(!posing.CanUndo))
         {
-            if(ImBrio.FontIconButton(FontAwesomeIcon.Reply, new(wideButtonWidth, 0)) || (InputManagerService.ActionKeysPressedLastFrame(InputAction.Posing_Undo) && posing.CanUndo))
+            if(ImBrio.FontIconButton(FontAwesomeIcon.Reply, new(wideButtonWidth, 0)) || InputManagerService.ActionKeysPressedOnce(InputAction.Posing_Undo, posing.CanUndo))
                 posing.Undo();
         }
 
@@ -264,12 +264,16 @@ public class PosingGraphicalWindow : Window, IDisposable
 
         using(ImRaii.Disabled(!posing.CanRedo))
         {
-            if(ImBrio.FontIconButton(FontAwesomeIcon.Share, new(wideButtonWidth, 0)) || (InputManagerService.ActionKeysPressedLastFrame(InputAction.Posing_Redo) && posing.CanRedo))
+            if(ImBrio.FontIconButton(FontAwesomeIcon.Share, new(wideButtonWidth, 0)) || InputManagerService.ActionKeysPressedOnce(InputAction.Posing_Redo, posing.CanRedo))
                 posing.Redo();
         }
 
         if(ImGui.IsItemHovered())
             ImGui.SetTooltip("Redo");
+
+        ImGui.SameLine();
+
+        ImBrio.CompareEye("compare", _entityManager.CanCompareSelected, _entityManager.IsShowingBeforeSelected, _entityManager.CompareSelected, _entityManager.CompareSelectedFromHere, new Vector2(buttonWidth, 25));
 
         ImBrio.VerticalSeparator(24);
 

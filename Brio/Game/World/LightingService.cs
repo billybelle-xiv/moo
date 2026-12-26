@@ -66,6 +66,9 @@ public unsafe class LightingService : MediatorSubscriberBase
     public int SpawnedLightEntitiesCount => _lightEntities.ActiveCount;
     public List<LightEntity> SpawnedLightEntities => [.. _lightEntities];
 
+    /// <summary>The same ones, without making a list first (for what looks at them every frame).</summary>
+    public IEnumerable<LightEntity> EachLight => _lightEntities;
+
     public LightEntity? SelectedLightEntity = null;
 
     private readonly HashSet<nint> _worldGameLights = [];
@@ -182,26 +185,49 @@ public unsafe class LightingService : MediatorSubscriberBase
 
     private nint LightDtor(BrioLight* light, bool free)
     {
-        if(_worldGameLights.Contains((nint)light))
+        try
         {
             _worldGameLights.Remove((nint)light);
-            RemoveWroldLight(light);
+            if(_lightEntities.ActiveCount > 0)
+                ForgetGoneLight(light);
         }
-
-        if(_gPoseService.IsGPosing)
+        catch(Exception ex) // nothing may go wrong in here: it's the game's own cleaning up
         {
-            for(uint i = 0; i < 3; i++)
-            {
-                var gposeLight = gposeLights[i];
-                if(gposeLight != null && gposeLight.GameLight.Address == (nint)light)
-                {
-                    RemoveGposeLight(gposeLight.GameLight);
-                    gposeLights[i] = null!;
-                }
-            }
+            Brio.Log.Error(ex, "Couldn't let go of a light the game deleted.");
         }
 
         return _lightDtorHook.Original(light, free);
+    }
+
+    // The game is deleting one of its own lights (the map's or GPose's). Off the list right now, and its settings
+    // aren't put back: it won't be there anymore.
+    private void ForgetGoneLight(BrioLight* light)
+    {
+        foreach(var entity in _lightEntities)
+        {
+            var game = entity.GameLight;
+            if(game.Address != (nint)light || !(game.IsWorldLight || game.IsGPoseLight))
+                continue; // (the ones you spawned are deleted by us, and leave the list there)
+
+            for(int i = 0; i < gposeLights.Length; i++)
+                if(ReferenceEquals(gposeLights[i], entity))
+                    gposeLights[i] = null!;
+            if(game.IsWorldLight)
+                _handledLights.Remove(game.Index, game);
+            _handledLightStates.Remove(game);
+
+            RemoveEntityNow(game);
+            game.Gone();
+        }
+    }
+
+    private void RemoveEntityNow(IGameLight light)
+    {
+        var entity = _lightEntities.Components[light.EntityIndex];
+        if(entity is null || !ReferenceEquals(entity.GameLight, light))
+            return; // that spot is another light's by now
+        _entityManager.DetachEntity(entity, true);
+        _lightEntities.Remove(light.EntityIndex, entity);
     }
 
     public Entity? AddWorldLight(BrioLight* light)
@@ -225,7 +251,7 @@ public unsafe class LightingService : MediatorSubscriberBase
         if(hlight is not null)
         {
             RemoveLightFromEntityManager(hlight);
-            _handledLights.Remove(hlight.Index);
+            _handledLights.Remove(hlight.Index, hlight);
 
             if(_handledLightStates.TryGetValue(hlight, out LightDTO? ogstate))
             {
@@ -486,31 +512,12 @@ public unsafe class LightingService : MediatorSubscriberBase
 
     public void RemoveLightFromEntityManager(IGameLight light)
     {
-        _framework.RunOnTick(() =>
-        {
-            var camEnt = _lightEntities.Components[light.EntityIndex];
-            if(camEnt is not null)
-            {
-                _entityManager.DetachEntity(camEnt, true);
-                _lightEntities.Remove(light.EntityIndex);
-            }
-        }, delayTicks: 5);
+        _framework.RunOnTick(() => RemoveEntityNow(light), delayTicks: 5);
     }
 
     public void RemoveGposeLight(IGameLight light)
     {
-        _framework.RunOnFrameworkThread(() =>
-        {
-            if(light.IsValid)
-            {
-                var camEnt = _lightEntities.Components[light.EntityIndex];
-                if(camEnt is not null)
-                {
-                    _entityManager.DetachEntity(camEnt, true);
-                    _lightEntities.Remove(light.EntityIndex);
-                }
-            }
-        });
+        _framework.RunOnFrameworkThread(() => RemoveEntityNow(light));
     }
 
     public void Destroy(IGameLight light)
@@ -530,15 +537,9 @@ public unsafe class LightingService : MediatorSubscriberBase
                 return;
             }
 
-            _spawnedLights.Remove(light.Index);
+            _spawnedLights.Remove(light.Index, light);
             light.Destroy();
-
-            var camEnt = _lightEntities.Components[light.EntityIndex];
-            if(camEnt is not null)
-            {
-                _entityManager.DetachEntity(camEnt, true);
-                _lightEntities.Remove(light.EntityIndex);
-            }
+            RemoveEntityNow(light);
         });
     }
 

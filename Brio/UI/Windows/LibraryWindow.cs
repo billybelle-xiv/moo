@@ -155,6 +155,11 @@ public class LibraryWindow : Window, IDisposable
 
             Close();
         }
+        else if(!_isModal) // closed with its X: remember where you were too
+        {
+            _lastPath = _path;
+            _lastFilter = _selectedFilter;
+        }
 
         _isModal = true;
         _modalCallback = callback;
@@ -279,7 +284,8 @@ public class LibraryWindow : Window, IDisposable
 
     private void OnConfigurationChanged()
     {
-        if(_gPoseService.IsGPosing)
+        // Closed: opening it looks again anyway. (It went through every file each time you changed any setting.)
+        if(_gPoseService.IsGPosing && IsOpen)
         {
             TryRefresh(true);
         }
@@ -330,7 +336,7 @@ public class LibraryWindow : Window, IDisposable
 
             float pathWidth = WindowContentWidth - SearchWidth;
             if(_isModal)
-                pathWidth -= 155;
+                pathWidth -= 155 * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale;
 
             ImGui.Spacing();
 
@@ -342,7 +348,7 @@ public class LibraryWindow : Window, IDisposable
             {
                 ImGui.SameLine();
 
-                if(ImBrio.Button("Browse for File", FontAwesomeIcon.FolderOpen, new Vector2(155, 0)))
+                if(ImBrio.Button("Browse for File", FontAwesomeIcon.FolderOpen, new Vector2(155 * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale, 0)))
                     DoBrowse();
 
                 if(ImGui.IsItemHovered())
@@ -486,7 +492,7 @@ public class LibraryWindow : Window, IDisposable
                     if(doDisable)
                         ImGui.BeginDisabled();
 
-                    if(ImBrio.Button("Import", FontAwesomeIcon.Check, new Vector2(100, 0)))
+                    if(ImBrio.Button("Import", FontAwesomeIcon.Check, new Vector2(100 * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale, 0)))
                     {
                         if(_selected != null)
                         {
@@ -499,7 +505,7 @@ public class LibraryWindow : Window, IDisposable
 
                     ImGui.SameLine();
 
-                    if(ImBrio.Button("Cancel", FontAwesomeIcon.Times, new Vector2(100, 0)))
+                    if(ImBrio.Button("Cancel", FontAwesomeIcon.Times, new Vector2(100 * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale, 0)))
                     {
                         Close();
                     }
@@ -872,18 +878,16 @@ public class LibraryWindow : Window, IDisposable
             }
 
             int lineCount = 2;
-            int itemsinLine = 0;
+            float used = 0f;
             foreach(var tag in availableTags)
             {
-                itemsinLine++;
+                float itemWidth = ImGui.CalcTextSize(tag.DisplayName).X + 10 + ImGui.GetStyle().ItemSpacing.X;
+                used += itemWidth;
 
-                float itemWidth = ImGui.CalcTextSize(tag.DisplayName).X + 10;
-                float nextX = itemsinLine * itemWidth;
-
-                if(nextX > _searchSuggestPos.Value.X)
+                if(used > _searchSuggestSize.Value.X - 14) // (its width, not where it is on your screen)
                 {
                     lineCount++;
-                    itemsinLine = 0;
+                    used = itemWidth;
                 }
             }
 
@@ -969,7 +973,7 @@ public class LibraryWindow : Window, IDisposable
     {
         float fileWidth = _configurationService.Configuration.Library.IconSize;
 
-        int columnCount = (int)Math.Floor(WindowContentWidth / fileWidth);
+        int columnCount = (int)Math.Floor((WindowContentWidth + ImGui.GetStyle().ItemSpacing.X) / (fileWidth + ImGui.GetStyle().ItemSpacing.X)); // with the gaps, or the last column is cut off
         int column = 0;
         int index = 0;
 
@@ -1075,10 +1079,23 @@ public class LibraryWindow : Window, IDisposable
         if(ImBrio.FillSlider("###library_scale_slider", ref size, MinEntrySize, MaxEntrySize, ""))
         {
             _configurationService.Configuration.Library.IconSize = size;
+            _configurationService.Save();
         }
 
         if(ImGui.IsItemHovered())
             ImGui.SetTooltip($"Icon Size: {size}px");
+
+        ImGui.SameLine();
+
+        bool newest = _configurationService.Configuration.Library.NewestFirst;
+        using(ImRaii.PushColor(ImGuiCol.Button, ThemeManager.CurrentTheme.Accent.AccentColor, newest))
+            if(ImBrio.FontIconButton("library_newest", FontAwesomeIcon.Clock))
+            {
+                _configurationService.Configuration.Library.NewestFirst = !newest;
+                _configurationService.Save();
+                TryRefresh(true);
+            }
+        ImBrio.AttachToolTip(newest ? "Newest first. Click for the usual order." : "Click to put the newest poses and characters first. Folders stay on top.");
 
         ImGui.SameLine();
 
@@ -1153,9 +1170,7 @@ public class LibraryWindow : Window, IDisposable
 
         try
         {
-            await _libraryManager.ScanAsync();
-            ResolvePath();
-            TryRefresh(true);
+            await _libraryManager.ScanAsync(); // (shows what it found by itself when it's done)
         }
         catch(Exception ex)
         {
@@ -1171,15 +1186,24 @@ public class LibraryWindow : Window, IDisposable
 
     private void ResolvePath()
     {
-        if(_path.Count <= 1)
+        // Also the places it goes back to later: those would still show what was there before the scan.
+        Resolve(_path);
+        foreach(var other in new[] { _lastPath, _lastPathModalPose, _lastPathModalChar })
+            if(!ReferenceEquals(other, _path))
+                Resolve(other);
+    }
+
+    private void Resolve(List<GroupEntryBase> path)
+    {
+        if(path.Count <= 1)
             return;
 
         List<GroupEntryBase> resolved = [_libraryManager.Root];
         GroupEntryBase current = _libraryManager.Root;
 
-        for(int i = 1; i < _path.Count; i++)
+        for(int i = 1; i < path.Count; i++)
         {
-            string identifier = _path[i].Identifier;
+            string identifier = path[i].Identifier;
             GroupEntryBase? match = null;
 
             if(current.AllEntries != null)
@@ -1201,8 +1225,8 @@ public class LibraryWindow : Window, IDisposable
             current = match;
         }
 
-        _path.Clear();
-        _path.AddRange(resolved);
+        path.Clear();
+        path.AddRange(resolved);
     }
 
     public void TryRefresh(bool filter)
@@ -1277,7 +1301,10 @@ public class LibraryWindow : Window, IDisposable
         if(_selectedFilter is LibraryFavoritesFilter)
             flatten = true;
 
-        _currentEntries = currentEntry.GetFilteredEntries(flatten)?.ToList(); // worked out once, not again every frame
+        var found = currentEntry.GetFilteredEntries(flatten);
+        if(_configurationService.Configuration.Library.NewestFirst)
+            found = found?.OrderByDescending(entry => entry is GroupEntryBase).ThenByDescending(entry => entry.Changed); // folders stay on top
+        _currentEntries = found?.ToList(); // worked out once, not again every frame
         if(_currentEntries != null)
         {
             foreach(EntryBase entry in _currentEntries)

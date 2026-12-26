@@ -58,34 +58,55 @@ public class FolderCapability : Capability
 
     public void DeleteFolderDestroyChildren()
     {
-        var childCopy = new List<Entity>(FolderEntity.Children);
-        DestroyChildren(childCopy);
+        DestroyChildren(FolderEntity, FolderEntity.Parent);
 
         FolderEntity.EntityManager.DetachEntity(FolderEntity, true);
     }
 
-    private void DestroyChildren(IEnumerable<Entity> children)
+    /// <summary>What can't be deleted (your own character, the default camera) moves out of the folder instead.</summary>
+    private static void DestroyChildren(FolderEntity folder, Entity? outside)
     {
-        foreach(var child in children)
+        var entities = folder.EntityManager;
+        foreach(var child in new List<Entity>(folder.Children))
         {
             // this is hacky
             try
             {
-                if(child.TryGetCapability<ActorLifetimeCapability>(out var actor))
+                if(child is FolderEntity inner)
+                {
+                    DestroyChildren(inner, outside);
+                }
+                else if(child is CameraEntity camera)
+                {
+                    if(camera.IsDefaultCamera)
+                    {
+                        if(outside is not null)
+                            entities.MoveEntity(child, outside);
+                        continue;
+                    }
+                    if(camera.VirtualCameraManager.DestroyCamera(camera.CameraID))
+                        continue;
+                }
+                else if(child.TryGetCapability<ActorLifetimeCapability>(out var actor))
+                {
+                    if(!actor.CanDestroy)
+                    {
+                        if(outside is not null)
+                            entities.MoveEntity(child, outside);
+                        continue;
+                    }
                     actor.Destroy();
+                }
                 else if(child.TryGetCapability<LightLifetimeCapability>(out var light))
                     light.Destroy();
                 else if(child.TryGetCapability<WorldObjectLifetimeCapability>(out var worldObj))
                     worldObj.Destroy();
 
-                if(child is CameraEntity cameraEntity && cameraEntity.IsDefaultCamera)
-                    continue;
-
-                FolderEntity.EntityManager.DetachEntity(child, true);
+                entities.DetachEntity(child, true);
             }
-            catch(System.Exception)
+            catch(System.Exception ex)
             {
-                continue;
+                Brio.Log.Warning(ex, "Couldn't delete something in a folder.");
             }
         }
     }

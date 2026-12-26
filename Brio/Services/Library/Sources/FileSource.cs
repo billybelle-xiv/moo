@@ -74,21 +74,33 @@ public class FileSource : SourceBase
         Scan(DirectoryPath, this);
     }
 
-    public void Scan(string directory, GroupEntryBase parent)
+    public void Scan(string directory, GroupEntryBase parent, int depth = 0)
     {
+        if(depth > 40) // a folder link that leads back to itself would never end
+            return;
         if(!Directory.Exists(directory))
             return;
 
-        string[] dirPaths = Directory.GetDirectories(directory);
+        string[] dirPaths, filePaths;
+        try
+        {
+            dirPaths = Directory.GetDirectories(directory);
+            filePaths = Directory.GetFiles(directory, "*.*");
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Warning(ex, "[Library] Skipped a folder that can't be read.");
+            return; // only this one: the rest of the library still loads
+        }
+
         foreach(string dirPath in dirPaths)
         {
             DirectoryEntry dir = new(this, dirPath);
             parent.Add(dir);
 
-            Scan(dirPath, dir);
+            Scan(dirPath, dir, depth + 1);
         }
 
-        string[] filePaths = Directory.GetFiles(directory, "*.*");
         foreach(string filePath in filePaths)
         {
             FileTypeInfoBase? fileTypeInfo = _fileService.GetFileTypeInfo(filePath);
@@ -120,7 +132,7 @@ public class DirectoryEntry : GroupEntryBase
         : base(source)
     {
         _path = path;
-        _name = Path.GetFileNameWithoutExtension(path);
+        _name = Path.GetFileName(path); // a folder called "Poses v1.5" has no extension to take off
         if(_name.Length >= 60)
         {
             _name = string.Concat(_name.AsSpan(0, 55), "...");
@@ -131,6 +143,9 @@ public class DirectoryEntry : GroupEntryBase
 
     public override string Name => _name;
     public override IDalamudTextureWrap? Icon => _icon;
+
+    private DateTime? _changed;
+    public override DateTime Changed => _changed ??= Directory.GetLastWriteTimeUtc(_path);
 
     protected override string GetPublicId()
     {
@@ -145,7 +160,7 @@ public class DirectoryEntry : GroupEntryBase
         {
             if(ImBrio.FontIconButton(FontAwesomeIcon.FolderOpen))
             {
-                Process.Start("explorer.exe", this._path);
+                Process.Start("explorer.exe", $"\"{this._path}\""); // quoted: a comma in the name would open Documents
             }
 
             if(ImGui.IsItemHovered())
@@ -205,6 +220,10 @@ public class FileEntry : ItemEntryBase
     }
 
     public override string Name => _name;
+
+    private DateTime? _changed;
+    public override DateTime Changed => _changed ??= File.GetLastWriteTimeUtc(FilePath);
+
     public override string? Description => _description;
     public override string? Author => _author;
     public override string? Version => _version;
@@ -225,6 +244,7 @@ public class FileEntry : ItemEntryBase
             {
                 _previewImage?.Dispose();
                 _previewImage = null;
+                _noPreview = false;
             }
         }
     }
@@ -241,11 +261,14 @@ public class FileEntry : ItemEntryBase
         return _fileInfo.Icon;
     }
 
+    private bool _noPreview;
+
     private IDalamudTextureWrap? GetPreviewImage()
     {
-        if(_previewImage != null)
+        if(_previewImage != null || _noPreview)
             return _previewImage;
 
+        _noPreview = true; // look once, or a file without a picture is read from the disk again every frame
         try
         {
             string? base64Image = GetBase64ImageData();
@@ -253,6 +276,7 @@ public class FileEntry : ItemEntryBase
             {
                 byte[] imgData = Convert.FromBase64String(base64Image);
                 _previewImage = UIManager.Instance.LoadImage(imgData);
+                _noPreview = false;
             }
         }
         catch(Exception)
@@ -354,6 +378,7 @@ public class FileEntry : ItemEntryBase
 
         _previewImage?.Dispose();
         _previewImage = null;
+        _noPreview = false;
     }
 
     public override void DrawActions(bool isModal)
@@ -367,7 +392,7 @@ public class FileEntry : ItemEntryBase
             {
                 if(ImBrio.FontIconButton(FontAwesomeIcon.FolderOpen))
                 {
-                    Process.Start("explorer.exe", dirPath);
+                    Process.Start("explorer.exe", $"\"{dirPath}\"");
                 }
 
                 if(ImGui.IsItemHovered())
@@ -399,6 +424,7 @@ public class FileEntry : ItemEntryBase
         catch(Exception ex)
         {
             Brio.Log.Error(ex, "Exception while trying to modify a pose file!");
+            Brio.NotifyError($"\"{_name}\" was NOT changed: {ex.Message}");
         }
     }
 
@@ -408,7 +434,8 @@ public class FileEntry : ItemEntryBase
         {
             if(tag != file.Author && !tag.IsWhiteSpace())
             {
-                file.Tags?.Add(tag);
+                file.Tags ??= [];
+                file.Tags.Add(tag);
                 this.Tags.Add(tag);
             }
         });

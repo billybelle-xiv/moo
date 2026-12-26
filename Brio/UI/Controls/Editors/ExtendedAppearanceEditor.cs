@@ -127,9 +127,13 @@ public class ExtendedAppearanceEditor
             {
                 if(popup.Success)
                 {
-                    if(ImGui.ColorPicker4("###tint", ref tempTint))
+                    bool picked = ImGui.ColorPicker4("###tint", ref tempTint);
+                    var rgb = new Vector3(tempTint.X, tempTint.Y, tempTint.Z);
+                    if(picked)
+                        ImBrio.Picking(ImGui.GetID("###tint"), rgb);
+                    if(ImBrio.RecentColors(ref rgb) || picked)
                     {
-                        tint = tempTint;
+                        tint = new Vector4(rgb, tempTint.W);
                         didChange = true;
                     }
                 }

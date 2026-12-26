@@ -149,9 +149,9 @@ public class PoseFile : PoseData
 
     public (Tribes tribe, Genders gender, bool isNpc) GetRaceSexId()
     {
-        if(RaceSexId == null)
+        if(!short.TryParse(RaceSexId, out var id)) // none, or something odd typed into the file
             return (0, 0, false);
 
-        return DataPathResolver.FromDataPath(short.Parse(RaceSexId));
+        return DataPathResolver.FromDataPath(id);
     }
 }

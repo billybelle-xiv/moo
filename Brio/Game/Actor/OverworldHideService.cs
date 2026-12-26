@@ -185,8 +185,9 @@ public class OverworldHideService : IDisposable
     {
         var vfx = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.VfxObject*)obj;
         // Its caster first; with no caster (teleports, crafting finishes...), whoever it plays on.
-        foreach(var who in new[] { vfx->ActorCaster, vfx->ActorTarget })
+        for(int n = 0; n < 2; n++)
         {
+            var who = n == 0 ? vfx->ActorCaster : vfx->ActorTarget;
             if(who == 0 || who == -1 || who == unchecked((int)0xE0000000))
                 continue;
             if(_yourCasters.Contains(who))
@@ -313,7 +314,7 @@ public class OverworldHideService : IDisposable
             var obj = first;
             for(int n = 0; obj != null && n < 100000; n++)
             {
-                if(!seen.Add((nint)obj))
+                if(obj->ChildObject != null && !seen.Add((nint)obj)) // (one without anything under it can't be walked twice)
                     break;
                 var type = obj->GetObjectType();
                 bool theirs = parentCleared;
@@ -932,6 +933,10 @@ public class OverworldHideService : IDisposable
         // world's own effects (torches, fountains...) stay, so only people's effects go.
         bool backdrop = global::Brio.Game.World.FlatBackgroundService.Instance?.WantsCreaturesHidden == true;
         bool allEffects = _configService.Configuration.Interface.HideAllOtherEffects;
+        // One of them just went off: the world's own torches and fountains come back (whatever still has to go is hidden again below).
+        if((_hadBackdrop && !backdrop) || (_hadAllEffects && !allEffects))
+            RestoreEffects();
+        (_hadBackdrop, _hadAllEffects) = (backdrop, allEffects);
         var propSpots = _propSpots; propSpots.Clear();
         _propAddresses.Clear();
         FillSpawned(propSpots);
@@ -953,7 +958,7 @@ public class OverworldHideService : IDisposable
             var obj = first;
             for(int n = 0; obj != null && n < 100000; n++)
             {
-                if(!seen.Add((nint)obj))
+                if(obj->ChildObject != null && !seen.Add((nint)obj)) // (one without anything under it can't be walked twice)
                     break;
 
                 var objType = obj->GetObjectType();
@@ -1071,6 +1076,7 @@ public class OverworldHideService : IDisposable
     private readonly List<Vector3> _hiddenPositions = [];
     private readonly HashSet<nint> _underStray = [];
     private readonly HashSet<nint> _vfxHidden = [];
+    private bool _hadBackdrop, _hadAllEffects;
     private readonly Dictionary<nint, FFXIVClientStructs.FFXIV.Common.Math.Vector4> _vfxColors = [];
 
     /// <summary>Sets an effect's tint to fully transparent black (its own color is kept to put back).</summary>
@@ -1172,7 +1178,7 @@ public class OverworldHideService : IDisposable
                 var obj = first;
                 for(int n = 0; obj != null && n < 100000; n++)
                 {
-                    if(!seen.Add((nint)obj))
+                    if(obj->ChildObject != null && !seen.Add((nint)obj))
                         break;
                     if(_vfxHidden.Contains((nint)obj))
                     {
@@ -1273,7 +1279,7 @@ public class OverworldHideService : IDisposable
                 var obj = first;
                 for(int n = 0; obj != null && n < 100000; n++)
                 {
-                    if(!seen.Add((nint)obj))
+                    if(obj->ChildObject != null && !seen.Add((nint)obj))
                         break;
                     bool isOwned = parentOwned || owned.Contains((nint)obj);
                     if(isOwned && _strayHidden.Contains((nint)obj))

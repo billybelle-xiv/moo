@@ -326,7 +326,9 @@ public class CMToolPoseFile
     public string? ClothBackARightSize { get; set; }
     public string? ClothFrontALeftSize { get; set; }
     public string? ClothFrontARightSize { get; set; }
-    public string? ClothSideALefSizet { get; set; }
+    public string? ClothSideALeftSize { get; set; }
+    [System.Text.Json.Serialization.JsonPropertyName("ClothSideALefSizet")] // some files have it spelled like this
+    public string? OldClothSideALeftSize { get => null; set => ClothSideALeftSize ??= value; }
     public string? ClothSideARightSize { get; set; }
     public string? KneeLeftSize { get; set; }
     public string? KneeRightSize { get; set; }

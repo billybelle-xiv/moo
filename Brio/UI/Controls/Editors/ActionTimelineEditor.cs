@@ -163,7 +163,7 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
         {
             ImBrio.VerticalPadding(1);
 
-            if(ImBrio.Button("Freeze All Actors", FontAwesomeIcon.Snowflake, new Vector2(180, 0)))
+            if(ImBrio.Button("Freeze All Actors", FontAwesomeIcon.Snowflake, new Vector2(180 * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale, 0)))
             {
                 foreach(var actor in _entityManager.TryGetAllActors())
                 {
@@ -182,7 +182,7 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
 
             ImBrio.VerticalPadding(1);
 
-            if(ImBrio.Button("  Un-Freeze All Actors", FontAwesomeIcon.Fire, new Vector2(180, 0)))
+            if(ImBrio.Button("  Un-Freeze All Actors", FontAwesomeIcon.Fire, new Vector2(180 * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale, 0)))
             {
                 foreach(var actor in _entityManager.TryGetAllActors())
                 {
@@ -201,7 +201,7 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
 
             ImBrio.VerticalPadding(1);
 
-            if(ImBrio.Button("  Play all Animations", FontAwesomeIcon.PlayCircle, new Vector2(180, 0)))
+            if(ImBrio.Button("  Play all Animations", FontAwesomeIcon.PlayCircle, new Vector2(180 * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale, 0)))
             {
                 foreach(var actor in _entityManager.TryGetAllActors())
                 {
@@ -217,7 +217,7 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
 
             ImBrio.VerticalPadding(1);
 
-            if(ImBrio.Button("  Stop all Animations", FontAwesomeIcon.StopCircle, new Vector2(180, 0)))
+            if(ImBrio.Button("  Stop all Animations", FontAwesomeIcon.StopCircle, new Vector2(180 * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale, 0)))
             {
                 foreach(var actor in _entityManager.TryGetAllActors())
                 {
@@ -1010,7 +1010,7 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
 
     public static void ApplyBaseOverride(ActionTimelineCapability cap, bool resetSpeed = false)
     {
-        if(cap.SlotedBaseAnimation == 0 || cap.IsPaused)
+        if(cap.SlotedBaseAnimation is <= 0 or > ushort.MaxValue || cap.IsPaused)
             return;
 
         if(resetSpeed || cap.SpeedMultiplier == 0)
@@ -1020,7 +1020,7 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
     }
     public static void ApplyBlend(ActionTimelineCapability cap)
     {
-        if(cap.SlotedBlendAnimation == 0 || cap.IsPaused)
+        if(cap.SlotedBlendAnimation is <= 0 or > ushort.MaxValue || cap.IsPaused)
             return;
 
         cap.BlendTimeline((ushort)cap.SlotedBlendAnimation);
