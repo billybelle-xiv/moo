@@ -128,6 +128,9 @@ public class InputManagerService : MediatorSubscriberBase
                 return false;
 
             // Exactly the ones it asks for: Ctrl+Shift+Z is not Ctrl+Z.
+            if(action is InputAction.Posing_Undo or InputAction.Posing_Redo && global::Brio.Game.World.TexturePaintService.HasUndoKeys)
+                return false;
+
             if(ModifiersHeld(value, action, exactly: true) && Instance.WasKeyReleased(value.Key))
                 return true;
         }

@@ -140,7 +140,6 @@ public unsafe class TexturePaintService : IDisposable
         public Rect Dirty = Rect.Empty;
         public Rect Marker = Rect.Empty;
         public Vector2 MarkerAt = new(-1, -1);
-        public float MarkerSize;
 
         public bool Stroking;
         public Rect StrokeRect = Rect.Empty;
@@ -540,8 +539,11 @@ public unsafe class TexturePaintService : IDisposable
                 continue;
             Detach(s);
             if(Attach(s, (TextureResourceHandle*)match.Handle))
+            {
+                s.Error = null; // (it was the wrong size for a moment: all good again)
                 Brio.Log.Debug($"[Paint] Put the paint back on {s.FileName} after a redraw.");
-            else
+            }
+            else if(s.Error is null) // once, not twice a second
             {
                 var k = ((TextureResourceHandle*)match.Handle)->Texture;
                 s.Error = k != null && (k->ActualWidth != s.W || k->ActualHeight != s.H)
@@ -627,9 +629,9 @@ public unsafe class TexturePaintService : IDisposable
         var area = Rect.Around(c, r, s.W, s.H);
         if(area.IsEmpty)
             return;
-        byte cb = (byte)Math.Clamp(_color.Z * 255f, 0, 255);
-        byte cg = (byte)Math.Clamp(_color.Y * 255f, 0, 255);
-        byte cr = (byte)Math.Clamp(_color.X * 255f, 0, 255);
+        byte cb = (byte)Math.Clamp((_color.Z * 255f) + 0.5f, 0, 255);
+        byte cg = (byte)Math.Clamp((_color.Y * 255f) + 0.5f, 0, 255);
+        byte cr = (byte)Math.Clamp((_color.X * 255f) + 0.5f, 0, 255);
 
         for(int y = area.Y0; y < area.Y1; y++)
         {
@@ -649,20 +651,20 @@ public unsafe class TexturePaintService : IDisposable
                     float baseA = s.StrokeBase[i + 3] / 255f;
                     float outA = a + (baseA * (1f - a));
                     float k = outA <= 0f ? 1f : a / outA;
-                    s.Painted[i + 0] = (byte)(s.StrokeBase[i + 0] + ((cb - s.StrokeBase[i + 0]) * k));
-                    s.Painted[i + 1] = (byte)(s.StrokeBase[i + 1] + ((cg - s.StrokeBase[i + 1]) * k));
-                    s.Painted[i + 2] = (byte)(s.StrokeBase[i + 2] + ((cr - s.StrokeBase[i + 2]) * k));
-                    s.Painted[i + 3] = (byte)Math.Clamp(outA * 255f, 0f, 255f);
+                    s.Painted[i + 0] = (byte)(s.StrokeBase[i + 0] + ((cb - s.StrokeBase[i + 0]) * k) + 0.5f);
+                    s.Painted[i + 1] = (byte)(s.StrokeBase[i + 1] + ((cg - s.StrokeBase[i + 1]) * k) + 0.5f);
+                    s.Painted[i + 2] = (byte)(s.StrokeBase[i + 2] + ((cr - s.StrokeBase[i + 2]) * k) + 0.5f);
+                    s.Painted[i + 3] = (byte)Math.Clamp((outA * 255f) + 0.5f, 0f, 255f);
                     continue;
                 }
                 byte tb = _erase ? s.Original[i + 0] : cb;
                 byte tg = _erase ? s.Original[i + 1] : cg;
                 byte tr = _erase ? s.Original[i + 2] : cr;
-                s.Painted[i + 0] = (byte)(s.StrokeBase[i + 0] + ((tb - s.StrokeBase[i + 0]) * a));
-                s.Painted[i + 1] = (byte)(s.StrokeBase[i + 1] + ((tg - s.StrokeBase[i + 1]) * a));
-                s.Painted[i + 2] = (byte)(s.StrokeBase[i + 2] + ((tr - s.StrokeBase[i + 2]) * a));
+                s.Painted[i + 0] = (byte)(s.StrokeBase[i + 0] + ((tb - s.StrokeBase[i + 0]) * a) + 0.5f);
+                s.Painted[i + 1] = (byte)(s.StrokeBase[i + 1] + ((tg - s.StrokeBase[i + 1]) * a) + 0.5f);
+                s.Painted[i + 2] = (byte)(s.StrokeBase[i + 2] + ((tr - s.StrokeBase[i + 2]) * a) + 0.5f);
                 if(s.IsDecal) // erasing the face paint layer brings its see-through back too
-                    s.Painted[i + 3] = (byte)(s.StrokeBase[i + 3] + ((s.Original[i + 3] - s.StrokeBase[i + 3]) * a));
+                    s.Painted[i + 3] = (byte)(s.StrokeBase[i + 3] + ((s.Original[i + 3] - s.StrokeBase[i + 3]) * a) + 0.5f);
                 // (the skin and other textures keep their alpha)
             }
         }
@@ -914,7 +916,7 @@ public unsafe class TexturePaintService : IDisposable
 
     private void DrawWindow()
     {
-        ImGui.SetNextWindowSize(new Vector2(720, 760), ImGuiCond.FirstUseEver);
+        ImGui.SetNextWindowSize(new Vector2(720, 760) * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale, ImGuiCond.FirstUseEver);
         if(!ImGui.Begin("BillyBrio Paint###billybrio_paint", ref _open, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse))
         {
             ImGui.End();
@@ -931,8 +933,15 @@ public unsafe class TexturePaintService : IDisposable
         }
     }
 
+    /// <summary>Ctrl+Z in Paint's window takes back paint, and leaves your pose alone.</summary>
+    public static bool HasUndoKeys => Environment.TickCount64 - s_focusedAt < 150;
+    private static long s_focusedAt = -1000;
+
     private void DrawWindowContents()
     {
+        if(_sessions.Count > 0 && ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows))
+            s_focusedAt = Environment.TickCount64;
+
         ImGui.TextUnformatted(_actor is null ? "No actor picked." : $"Painting on: {_actorName}");
         ImGui.SameLine();
         if(ImGui.SmallButton("Use selected actor"))

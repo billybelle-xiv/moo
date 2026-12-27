@@ -186,13 +186,13 @@ public class DynamisService : BrioIPC
 
         if(major is not 1)
         {
-            Brio.Log.Debug($"Could not attach to Dynamis {VersionMajor}.{VersionMinor}, only 1.X is supported.");
+            Brio.Log.Debug($"Could not attach to Dynamis {major}.{minor}, only 1.X is supported.");
             return;
         }
 
         if(minor < 6)
         {
-            Brio.Log.Debug($"Could not attach to Dynamis {VersionMajor}.{VersionMinor}, only 1.6 or higher is supported.");
+            Brio.Log.Debug($"Could not attach to Dynamis {major}.{minor}, only 1.6 or higher is supported.");
             return;
         }
 

@@ -23,7 +23,7 @@ public class ProjectWindow : Window, IDisposable
     private readonly ITextureProvider _textureProvider;
 
     static Project? selectedItem;
-    private const float InfoPaneWidth = 210;
+    private static float InfoPaneWidth => 210 * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale;
 
     public ProjectWindow(ProjectSystem projectSystem, MCDFService mCDFService, GPoseService gPoseService, ITextureProvider textureProvider) : base($"{Brio.Name} Load project###brio_project_window", ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse)
     {

@@ -147,12 +147,14 @@ public class GearEditor()
         bool didChange = false;
 
         var resetTo = ImGui.GetCursorPos();
-        bool equipChanged = !currentAppearance.Equipment.Equals(originalAppearance.Equipment) || !currentAppearance.Weapons.Equals(originalAppearance.Weapons) || !currentAppearance.Runtime.Equals(originalAppearance.Runtime);
+        bool equipChanged = !currentAppearance.Equipment.Equals(originalAppearance.Equipment) || !currentAppearance.Weapons.Equals(originalAppearance.Weapons) || !currentAppearance.Runtime.Equals(originalAppearance.Runtime) || currentAppearance.Facewear != originalAppearance.Facewear;
         if(ImBrio.FontIconButtonRight("reset_equipment", FontAwesomeIcon.Undo, 1, "Reset Equipment", equipChanged))
         {
             currentAppearance.Equipment = originalAppearance.Equipment;
             currentAppearance.Weapons = originalAppearance.Weapons;
             currentAppearance.Runtime = originalAppearance.Runtime;
+            currentAppearance.Facewear = originalAppearance.Facewear;
+            _mainProp = _offHandProp = false; // their own weapons are back in their hands
             didChange |= true;
         }
         ImGui.SetCursorPos(resetTo);

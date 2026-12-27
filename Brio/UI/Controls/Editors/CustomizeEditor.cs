@@ -175,7 +175,10 @@ public class CustomizeEditor()
 
         ImGui.SetNextItemWidth(MaxItemWidth - 25);
         if(ImGui.InputInt("###model_id", ref modelId, 1, 1, default, ImGuiInputTextFlags.EnterReturnsTrue))
+        {
+            modelId = Math.Max(0, modelId);
             madeChange |= true;
+        }
 
         return madeChange;
     }
@@ -522,7 +525,7 @@ public class CustomizeEditor()
                     if(ImGui.InputInt("###feature_ids", ref currentFeatures, 1, 1, default, ImGuiInputTextFlags.EnterReturnsTrue))
                     {
                         madeChange |= true;
-                        customize.FaceFeatures = (FacialFeature)currentFeatures;
+                        customize.FaceFeatures = (FacialFeature)Math.Clamp(currentFeatures, 0, 255);
                     }
                     madeChange |= DrawColorSelector(ref customize, CustomizeIndex.FaceFeaturesColor, colorMenu.Title);
                 }
@@ -530,7 +533,7 @@ public class CustomizeEditor()
 
             if(ImBrio.DrawIconSelectorPopup("face_feature_popup", [.. entries], ref currentFeatures, columns: 4, iconSize: IconSize, fallbackImage: "Images.Head.png", bitField: true))
             {
-                customize.FaceFeatures = (FacialFeature)currentFeatures;
+                customize.FaceFeatures = (FacialFeature)Math.Clamp(currentFeatures, 0, 255);
                 madeChange |= true;
             }
         }
@@ -546,7 +549,7 @@ public class CustomizeEditor()
         ImGui.SetNextItemWidth(MaxItemWidth);
         if(ImGui.InputInt($"###{title}", ref value, 1, 1, default, ImGuiInputTextFlags.EnterReturnsTrue))
         {
-            customize.Data[(int)customizeIndex] = (byte)value;
+            customize.Data[(int)customizeIndex] = (byte)Math.Clamp(value, 0, 255);
             didChange |= true;
         }
 
@@ -573,7 +576,7 @@ public class CustomizeEditor()
                 ImGui.SetNextItemWidth(MaxItemWidth);
                 if(ImGui.InputInt($"###{customizeIndex}", ref value, 1, 1, default, ImGuiInputTextFlags.EnterReturnsTrue))
                 {
-                    customize.Data[(int)customizeIndex] = (byte)value;
+                    customize.Data[(int)customizeIndex] = (byte)Math.Clamp(value, 0, 255);
                     didChange |= true;
                 }
             }
@@ -581,7 +584,7 @@ public class CustomizeEditor()
 
         if(ImBrio.DrawIconSelectorPopup($"{customizeIndex}_popup", entries, ref value, columns: 6, iconSize: IconSize, fallbackImage: "Images.Head.png", bitField: multiItem))
         {
-            customize.Data[(int)customizeIndex] = (byte)value;
+            customize.Data[(int)customizeIndex] = (byte)Math.Clamp(value, 0, 255);
             didChange |= true;
         }
 
@@ -596,7 +599,7 @@ public class CustomizeEditor()
         ImGui.SetNextItemWidth(MaxItemWidth);
         if(ImBrio.FillSlider($"###{title}", ref value, 0, 100))
         {
-            customize.Data[(int)customizeIndex] = (byte)value;
+            customize.Data[(int)customizeIndex] = (byte)Math.Clamp(value, 0, 255);
             didChange |= true;
         }
 

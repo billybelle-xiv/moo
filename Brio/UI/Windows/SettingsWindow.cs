@@ -235,6 +235,9 @@ public class SettingsWindow : Window
         new("Window opacity", "###look_opacity", 0, null, "Windows"),
         new("Blur what's behind the windows", "Blur what's behind the windows", 0, null, "Windows"),
         new("Library", "Library", 1, "Library", ""),
+        new("Use the Library when importing a file", "Use the Library when importing a file", 1, "Library", ""),
+        new("Open Library to the last Location I was previously", "Open Library to the last Location I was previously", 1, "Library", ""),
+        new("Use the Character Filename as the Actor Name", "Use the Character Filename as the Actor Name", 1, "Library", ""),
         new("Transform Slider Speed", "Transform Slider Speed", 1, "Transform Slider Speed", ""),
         new("Open Brio", "Open Brio", 6, "Scene Manager", ""),
         new("Show in GPose", "Show in GPose", 6, "Scene Manager", ""),
@@ -523,6 +526,7 @@ public class SettingsWindow : Window
             bool useLibraryWhenImporting = _configurationService.Configuration.UseLibraryWhenImporting;
             const string label1 = "Use the Library when importing a file";
             ImGui.SetNextItemWidth(-ImGui.CalcTextSize(label1).X - 15);
+            FindHere(label1);
             if(ImBrio.Checkbox(label1, ref useLibraryWhenImporting))
             {
                 _configurationService.Configuration.UseLibraryWhenImporting = useLibraryWhenImporting;
@@ -532,6 +536,7 @@ public class SettingsWindow : Window
             bool returnToLastLocation = _configurationService.Configuration.Library.ReturnLibraryToLastLocation;
             const string label2 = "Open Library to the last Location I was previously";
             ImGui.SetNextItemWidth(-ImGui.CalcTextSize(label2).X - 15);
+            FindHere(label2);
             if(ImBrio.Checkbox(label2, ref returnToLastLocation))
             {
                 _configurationService.Configuration.Library.ReturnLibraryToLastLocation = returnToLastLocation;
@@ -541,6 +546,7 @@ public class SettingsWindow : Window
             bool useFilenameAsActorName = _configurationService.Configuration.Library.UseFilenameAsActorName;
             const string label3 = "Use the Character Filename as the Actor Name";
             ImGui.SetNextItemWidth(-ImGui.CalcTextSize(label3).X - 15);
+            FindHere(label3);
             if(ImBrio.Checkbox(label3, ref useFilenameAsActorName))
             {
                 _configurationService.Configuration.Library.UseFilenameAsActorName = useFilenameAsActorName;
@@ -1444,12 +1450,12 @@ public class SettingsWindow : Window
             DrawHideToggle("Minions, mounts and fashion accessories", iface.HideCompanions, v => iface.HideCompanions = v);
             DrawHideToggle("Aetherytes, gathering points and other objects", iface.HideObjects, v => iface.HideObjects = v);
             DrawHideToggle("Leftover weapons and props", iface.HideStrayModels, v => iface.HideStrayModels = v);
+            if(ImGui.IsItemHovered())
+                ImGui.SetTooltip("Weapons, emote props and other bits that don't belong to any of your actors.");
             DrawHideToggle("Hide all effects except my actors'", iface.HideAllOtherEffects, v => iface.HideAllOtherEffects = v);
             ImBrio.AttachToolTip("Quick fix for stubborn effects: every effect that isn't clearly from one of your GPose actors is hidden,\neven when BillyBrio can't tell whose it is. The world's own effects (torches, waterfalls, weather sparkles) go too.\nYour actors' effects (within about 4 m of them) and BillyBrio props stay. Needs \"Leftover weapons and props\" on.");
             DrawHideToggle("Mute hidden people", iface.MuteHiddenPeople, v => iface.MuteHiddenPeople = v);
             ImBrio.AttachToolTip("While other players are hidden in GPose, the game's Other PCs volume is turned to 0\n(your own actors keep their sound), and put back when hiding stops.");
-            if(ImGui.IsItemHovered())
-                ImGui.SetTooltip("Weapons, emote props and other bits that don't belong to any of your actors.");
             ImGui.Unindent();
         }
 
@@ -1699,10 +1705,17 @@ public class SettingsWindow : Window
             var logPath = Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
                 "XIVLauncher", "dalamud.log");
 
-            using var fs = new FileStream(logPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            using var sr = new StreamReader(fs, Encoding.UTF8);
-            var log = sr.ReadToEnd();
-            ImGui.SetClipboardText(log);
+            try
+            {
+                using var fs = new FileStream(logPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                using var sr = new StreamReader(fs, Encoding.UTF8);
+                ImGui.SetClipboardText(sr.ReadToEnd());
+            }
+            catch(Exception ex)
+            {
+                Brio.Log.Warning(ex, "Couldn't read the log.");
+                Brio.NotifyError("The log couldn't be read.");
+            }
         }
 
         ImBrio.SeparatorText("Speed");

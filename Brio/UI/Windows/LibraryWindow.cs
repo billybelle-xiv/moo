@@ -32,7 +32,7 @@ public class LibraryWindow : Window, IDisposable
 
     private static Vector2 MinimumSize = new(785, 435);
 
-    private const float InfoPaneWidth = 285;
+    private static float InfoPaneWidth => 285 * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale;
     private const float SearchWidth = 400;
     private const int MaxTagsInSuggest = 25;
     private const float PathBarButtonWidth = 25;

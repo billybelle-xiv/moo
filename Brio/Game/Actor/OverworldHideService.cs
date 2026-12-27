@@ -334,6 +334,7 @@ public class OverworldHideService : IDisposable
                     if(type == FFXIVClientStructs.FFXIV.Client.Graphics.Scene.ObjectType.VfxObject)
                     {
                         var v = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.VfxObject*)obj;
+                        _clearedVfx.TryAdd((nint)obj, _vfxColors.TryGetValue((nint)obj, out var was) ? was : v->Color);
                         var clear = v->Color;
                         clear.X = 0f; clear.Y = 0f; clear.Z = 0f; clear.W = 0f;
                         v->Color = clear;
@@ -353,6 +354,7 @@ public class OverworldHideService : IDisposable
         }
     }
     private readonly HashSet<nint> _clearedUnder = [];
+    private readonly Dictionary<nint, FFXIVClientStructs.FFXIV.Common.Math.Vector4> _clearedVfx = []; // some of these are the world's own: they come back after GPose
     private readonly List<Vector3> _clearedPositionsTmp = [];
 
     /// <summary>
@@ -544,7 +546,7 @@ public class OverworldHideService : IDisposable
         else
         {
             _lastFilter = HideFilter.None;
-            if(_hardHidden.Count > 0 || _softHidden.Count > 0 || _strayHidden.Count > 0)
+            if(_hardHidden.Count > 0 || _softHidden.Count > 0 || _strayHidden.Count > 0 || _vfxHidden.Count > 0)
                 SoftRestoreAll();
         }
     }
@@ -677,28 +679,6 @@ public class OverworldHideService : IDisposable
     private readonly HashSet<int> _wanted = [];
     private readonly List<int> _toRestore = [];
     private readonly Dictionary<int, nint> _hiddenNative = [];
-
-    /// <summary>Re-applies the hiding to everything already hidden, without scanning anything.</summary>
-    private unsafe void KeepHidden()
-    {
-        foreach(var (index, soft) in _softHidden)
-        {
-            if(!_hiddenNative.TryGetValue(index, out var address) || address == 0)
-                continue;
-            var native = (FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)address;
-            // Only if it's still the very same model (the slot may hold someone new: the next
-            // full pass sorts that out).
-            if(native->DrawObject == null || (nint)native->DrawObject != soft.DrawObject)
-                continue;
-            var dob = native->DrawObject;
-            if(dob->IsVisible)
-            {
-                dob->IsVisible = false;
-                SetChildrenVisible((FFXIVClientStructs.FFXIV.Client.Graphics.Scene.Object*)dob, false);
-            }
-        }
-    }
-    private int _hideFrame, _strayFrame;
 
     public unsafe int SoftHideAll(HideFilter filter, bool walkStrays = true)
     {
@@ -1441,6 +1421,12 @@ public class OverworldHideService : IDisposable
         s_clearedIds.Clear();
         if(newState == false)
         {
+            foreach(var (effect, color) in _clearedVfx)
+            {
+                _vfxHidden.Add(effect);
+                _vfxColors.TryAdd(effect, color);
+            }
+            _clearedVfx.Clear();
             SoftRestoreAll();
             RestoreAll();
         }

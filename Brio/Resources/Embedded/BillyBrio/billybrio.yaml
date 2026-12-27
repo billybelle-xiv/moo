@@ -406,6 +406,18 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.0.95"
+    date: "December 26th 2026"
+    tagline: "Tidying up"
+    items:
+      - "Fixed: Reset Equipment left your glasses on, and a hand set to hold a prop stayed that way."
+      - "Fixed: face and body numbers in the appearance editor jumped from 0 to 255 when you pressed minus."
+      - "Paint: soft, light strokes no longer slowly darken the skin, picked colors match exactly, and Ctrl+Z takes back paint without undoing your pose too."
+      - "Fixed: after hiding someone with Clear, torches and other world effects near them could stay gone, even after leaving GPose."
+      - "Fixed: a possible crash when an object was deleted while Pick from the map was open."
+      - "Reset Settings to Default now keeps your saved face sliders and PixieDot looks, and shows the default colors right away."
+      - "Fixed: a tooltip on the wrong checkbox, library settings missing from the search, cut-off buttons in the library and project windows with a bigger UI scale, and some smaller bugs."
+
   - version: "1.0.94"
     date: "December 26th 2026"
     tagline: "Hands, couples, moods and webs"

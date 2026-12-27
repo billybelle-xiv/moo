@@ -606,7 +606,7 @@ public class CMToolPoseFile
         try
         {
             hex = hex.Trim();
-            string[] parts = hex.Split(' ');
+            string[] parts = hex.Split(' ', StringSplitOptions.RemoveEmptyEntries); // (some have double spaces)
             byte[] data = new byte[parts.Length];
 
             for(int i = 0; i < parts.Length; i++)

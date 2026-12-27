@@ -677,6 +677,7 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                 _entityManager.DetachEntity(entity, true);
                 _worldObjectEntities.Remove(obj.EntityIndex);
             }
+            MapObjectPicker.Instance?.Forget();
             obj.Dispose();
         });
     }

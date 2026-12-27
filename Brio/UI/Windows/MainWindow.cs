@@ -169,7 +169,7 @@ public class MainWindow : Window, IDisposable
             float rowRight = pos.X + ImGui.GetContentRegionAvail().X - (29f * ImGuiHelpers.GlobalScale);
 
             if(ImBrio.FontIconButtonRight("undock_entity_section", isUndocked ? FontAwesomeIcon.Compress : FontAwesomeIcon.WindowRestore, 1,
-                tooltip: isUndocked ? "Redock Entity Widgets" : "Undock Entity Widgets into it's own Window"))
+                tooltip: isUndocked ? "Redock Entity Widgets" : "Undock Entity Widgets into their own Window"))
                 _entitySectionWindow.IsOpen = !_entitySectionWindow.IsOpen;
 
             ImGui.SetCursorPos(pos);

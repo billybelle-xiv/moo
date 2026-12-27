@@ -22,8 +22,6 @@ public class FileCacheService : IDisposable
 
     private readonly ConcurrentDictionary<string, List<FileCacheEntity>> _fileCaches = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _getCachesByPathsSemaphore = new(1, 1);
-    private readonly object _fileWriteLock = new();
-    private readonly string _csvPath;
 
     public string TempPath => Path.Join(Path.GetTempPath(), "Brio");
 
@@ -34,7 +32,6 @@ public class FileCacheService : IDisposable
         _configurationService = configurationService;
         _penumbraService = penumbraService;
 
-        _csvPath = Path.Combine(CacheFolder, "FileCache.csv");
 
         //if(_configurationService.Configuration.MCDF.CacheFolder.IsNullOrEmpty())
         //{
@@ -154,11 +151,6 @@ public class FileCacheService : IDisposable
         var entity = new FileCacheEntity(hash, prefixedPath, fileInfo.LastWriteTimeUtc.Ticks.ToString(CultureInfo.InvariantCulture), fileInfo.Length);
         entity = ReplacePathPrefixes(entity);
         AddHashedFile(entity);
-        lock(_fileWriteLock)
-        {
-            File.AppendAllLines(_csvPath, [entity.CsvEntry]);
-        }
-        // (It's the one that was just made: no need to look through every known file for it.)
         var result = GetValidatedFileCache(entity);
         Brio.Log.Verbose("Creating cache entity for {name} success: {success}", fileInfo.FullName, (result != null));
         return result;

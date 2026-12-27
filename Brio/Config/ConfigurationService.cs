@@ -167,7 +167,16 @@ public class ConfigurationService : IDisposable
 
     public void Reset()
     {
+        var had = Configuration.Interface;
         Configuration = new Configuration();
+
+        // Things you made aren't settings, and the game's own volume and quality still have to go back.
+        Configuration.Interface.SavedFaceSliders = had.SavedFaceSliders;
+        Configuration.Interface.SavedParticleLooks = had.SavedParticleLooks;
+        Configuration.Interface.MutedOtherSoundSaved = had.MutedOtherSoundSaved;
+        Configuration.Interface.PosingQualitySavedScale = had.PosingQualitySavedScale;
+        Configuration.Interface.PosingQualitySavedDynamic = had.PosingQualitySavedDynamic;
+        global::Brio.UI.Theming.ThemeManager.SetThemeByName(Configuration.Appearance.Theme);
 
         ApplyChange();
     }

@@ -125,6 +125,22 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
 
     private long _lastFullScan = -10000;
 
+    /// <summary>Something is about to be deleted: nothing remembered from the map is touched again until it's read anew.</summary>
+    public void Forget()
+    {
+        if(_pieces.Count == 0 && _underMouse.Count == 0)
+            return;
+        ClearOutline();
+        _pieces.Clear();
+        _onMap.Clear();
+        _underMouse.Clear();
+        _panelHover = 0;
+        _pressedOn = 0;
+        _pressedPiece = null;
+        _lastFullScan = -10000;
+        _lastScan = DateTime.Now.AddSeconds(-1.7); // a moment later, when it's really gone
+    }
+
     // Not picking: only which pieces are still there. Their names and boxes are most of the work, and only picking needs them.
     private void Scan(bool details = true)
     {
@@ -745,7 +761,7 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
                 ImGui.SetTooltip("A dot on every piece near you. Handy for small or hidden things the mouse can't easily point at.");
             ImGui.SameLine();
             float range = Range;
-            ImGui.SetNextItemWidth(200);
+            ImGui.SetNextItemWidth(200 * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale);
             if(ImBrio.FillSlider("How far###map_pick_range", ref range, 5f, 100f, "%.0f y"))
                 Range = range;
             if(ImGui.IsItemHovered())
