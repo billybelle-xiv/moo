@@ -466,6 +466,7 @@ public class ImSequencer
     private bool DrawKeyframes(RenderContext ctx, ImSequencerState state, List<TimelineTrack> tracks, List<TimelineTrack> visibleTracks, ref bool requestContextMenu)
     {
         var clickedOnKeyframe = false;
+        Span<Vector2> diamond = stackalloc Vector2[4];
         ctx.DrawList.PushClipRect(new Vector2(ctx.ContentMin.X + ctx.LeftOffset, ctx.ContentMin.Y), ctx.ContentMax, true);
         try
         {
@@ -475,7 +476,7 @@ public class ImSequencer
                 var absoluteIndex = tracks.IndexOf(track);
                 var y = ctx.ContentMin.Y + ctx.ItemHeight * i + (ctx.ItemHeight / 2f);
 
-                foreach(var kf in track.Keyframes.ToList())
+                foreach(var kf in track.Keyframes)
                 {
                     var x = (float)(ctx.ContentMin.X + ctx.LeftOffset + (kf.Frame - state.ZoomState.ViewMin) * state.FramePixelWidth);
                     var size = KeyframeHalfSize * ctx.Scale;
@@ -537,8 +538,8 @@ public class ImSequencer
                                 ctx.DrawList.AddRectFilled(new Vector2(x - size, y - size), new Vector2(x + size, y + size), drawColor);
                                 break;
                             default:
-                                var p = new Vector2[] { new(x, y - size), new(x + size, y), new(x, y + size), new(x - size, y) };
-                                ctx.DrawList.AddConvexPolyFilled(ref p[0], p.Length, drawColor);
+                                (diamond[0], diamond[1], diamond[2], diamond[3]) = (new(x, y - size), new(x + size, y), new(x, y + size), new(x - size, y));
+                                ctx.DrawList.AddConvexPolyFilled(ref diamond[0], diamond.Length, drawColor);
                                 break;
                         }
                     }
@@ -615,7 +616,7 @@ public class ImSequencer
             var absoluteIndex = tracks.IndexOf(track);
             var y = ctx.ContentMin.Y + ctx.ItemHeight * i + (ctx.ItemHeight / 2f);
 
-            foreach(var kf in track.Keyframes.ToList())
+            foreach(var kf in track.Keyframes)
             {
                 var x = (float)(ctx.ContentMin.X + ctx.LeftOffset + (kf.Frame - state.ZoomState.ViewMin) * state.FramePixelWidth);
                 var kfSize = KeyframeHalfSize * ctx.Scale;

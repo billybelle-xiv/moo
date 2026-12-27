@@ -224,7 +224,7 @@ public class GameDataProvider
         if(!npcNames.TryGetValue(name, out var nameOverride))
             return null;
 
-        if(!nameOverride.StartsWith("N:"))
+        if(!nameOverride.StartsWith("N:", StringComparison.Ordinal))
             return nameOverride;
 
         if(!uint.TryParse(nameOverride.AsSpan(2), out var bNpcNameId))

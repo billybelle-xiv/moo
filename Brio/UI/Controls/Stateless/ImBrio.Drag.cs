@@ -195,7 +195,7 @@ public static partial class ImBrio
 
         ImGui.SameLine();
 
-        bool hasLabel = !label.StartsWith("##");
+        bool hasLabel = !label.StartsWith("##", System.StringComparison.Ordinal);
 
         float width;
         if(hasLabel)
@@ -277,7 +277,7 @@ public static partial class ImBrio
             float mouseWheel = ImGui.GetIO().MouseWheel / 10;
             if(mouseWheel != 0)
             {
-                value.X += mouseWheel * step;
+                vectorBuffer.X += mouseWheel * step;
                 changed = true;
             }
         }
@@ -295,7 +295,7 @@ public static partial class ImBrio
             float mouseWheel = ImGui.GetIO().MouseWheel / 10;
             if(mouseWheel != 0)
             {
-                value.Y += mouseWheel * step;
+                vectorBuffer.Y += mouseWheel * step;
                 changed = true;
             }
         }

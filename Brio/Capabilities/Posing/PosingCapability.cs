@@ -577,13 +577,13 @@ public class PosingCapability : ActorCharacterCapability, IHistoryCompatible
 
             // Check for left or right bone pair
             string? oppositeBoneName = null;
-            if(boneName.EndsWith("_l"))
+            if(boneName.EndsWith("_l", StringComparison.Ordinal))
             {
                 oppositeBoneName = boneName[..^1] + "r";
                 if(skeleton.GetFirstVisibleBone(oppositeBoneName) == null)
                     oppositeBoneName = null;
             }
-            else if(boneName.EndsWith("_r"))
+            else if(boneName.EndsWith("_r", StringComparison.Ordinal))
             {
                 oppositeBoneName = boneName[..^1] + "l";
                 if(skeleton.GetFirstVisibleBone(oppositeBoneName) == null)

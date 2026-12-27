@@ -76,13 +76,13 @@ public static unsafe class ExpressionSliders
         var n = bone[4..];
         if(n.Contains("lip", StringComparison.Ordinal))
             return "Mouth";
-        if(n.StartsWith("ago") || n.StartsWith("dago") || n.StartsWith("haguki") || n.StartsWith("bero") || n.StartsWith("ha_"))
+        if(n.StartsWith("ago", StringComparison.Ordinal) || n.StartsWith("dago", StringComparison.Ordinal) || n.StartsWith("haguki", StringComparison.Ordinal) || n.StartsWith("bero", StringComparison.Ordinal) || n.StartsWith("ha_", StringComparison.Ordinal))
             return "Jaw";
-        if(n.StartsWith("mab"))
+        if(n.StartsWith("mab", StringComparison.Ordinal))
             return "Eyes";
-        if(n.StartsWith("mayu") || n.StartsWith("mmayu") || n.StartsWith("miken") || n.StartsWith("dmiken") || n.StartsWith("dmemoto"))
+        if(n.StartsWith("mayu", StringComparison.Ordinal) || n.StartsWith("mmayu", StringComparison.Ordinal) || n.StartsWith("miken", StringComparison.Ordinal) || n.StartsWith("dmiken", StringComparison.Ordinal) || n.StartsWith("dmemoto", StringComparison.Ordinal))
             return "Brows";
-        if(n.StartsWith("hoho") || n.StartsWith("dhoho") || n.StartsWith("shoho"))
+        if(n.StartsWith("hoho", StringComparison.Ordinal) || n.StartsWith("dhoho", StringComparison.Ordinal) || n.StartsWith("shoho", StringComparison.Ordinal))
             return "Cheeks";
         return null;
     }

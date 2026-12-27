@@ -72,7 +72,7 @@ public static partial class ImBrio
 
         buttonWidth = ImGui.GetCursorPosX() - buttonWidth;
 
-        bool hasLabel = !label.StartsWith("##");
+        bool hasLabel = !label.StartsWith("##", System.StringComparison.Ordinal);
 
         if(hasLabel)
         {

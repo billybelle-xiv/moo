@@ -217,7 +217,7 @@ public class OverworldHideService : IDisposable
 
     public int ClearedOthersCount => _clearedOthers.Count;
 
-    private unsafe void KeepClearedHidden()
+    private unsafe void KeepClearedHidden(bool extras = true)
     {
         if(_clearedOthers.Count == 0)
             return;
@@ -261,7 +261,8 @@ public class OverworldHideService : IDisposable
                 _clearedOthers.Remove(index);
             }
 
-        HideClearedExtras();
+        if(extras)
+            HideClearedExtras();
     }
 
     // Props on their skeletons, anything attached to them, and their effects.
@@ -523,9 +524,6 @@ public class OverworldHideService : IDisposable
 
     private void OnFrameworkUpdateInner()
     {
-        if(_gPoseService.IsGPosing)
-            KeepClearedHidden();
-
         var c = _configService.Configuration.Interface;
         var filter = c.HideOverworldInGPose
             ? new HideFilter(c.HidePlayers, c.HideNpcs, c.HideMonsters, c.HideCompanions, c.HideObjects, c.HideStrayModels)
@@ -535,6 +533,10 @@ public class OverworldHideService : IDisposable
             filter = filter.Or(HideFilter.All);
 
         UpdateMute(filter.Players && _gPoseService.IsGPosing);
+
+        // (Leftover weapons and props goes through the whole map already, theirs included: once is enough.)
+        if(_gPoseService.IsGPosing)
+            KeepClearedHidden(extras: !filter.StrayModels);
 
         if((filter.Any || YoinkService.Instance?.HidesAnyone == true) && _gPoseService.IsGPosing)
         {

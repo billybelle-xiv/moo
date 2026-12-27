@@ -232,13 +232,13 @@ public record struct BonePoseInfoId(string BoneName, int Partial, PoseInfoSlot S
 
     public readonly BonePoseInfoId? GetMirrorBone()
     {
-        if(BoneName.EndsWith("_r"))
+        if(BoneName.EndsWith("_r", StringComparison.Ordinal))
         {
             var mirrorName = string.Concat(BoneName.AsSpan(0, BoneName.Length - 2), "_l");
             return new BonePoseInfoId(mirrorName, Partial, Slot);
         }
 
-        if(BoneName.EndsWith("_l"))
+        if(BoneName.EndsWith("_l", StringComparison.Ordinal))
         {
             var mirrorName = string.Concat(BoneName.AsSpan(0, BoneName.Length - 2), "_r");
             return new BonePoseInfoId(mirrorName, Partial, Slot);
@@ -259,7 +259,7 @@ public struct BoneIKInfo
 
     public readonly static BoneIKInfo Disabled = new();
 
-    public static bool CanUseJoint(string boneName) => boneName.StartsWith("j_te") || boneName.StartsWith("j_asi_d");
+    public static bool CanUseJoint(string boneName) => boneName.StartsWith("j_te", StringComparison.Ordinal) || boneName.StartsWith("j_asi_d", StringComparison.Ordinal);
 
     public static BoneIKInfo CalculateDefault(string boneName, bool allowJoint = true)
     {
@@ -267,7 +267,7 @@ public struct BoneIKInfo
 
         if(allowJoint && CanUseJoint(boneName))
         {
-            if(boneName.StartsWith("j_te"))
+            if(boneName.StartsWith("j_te", StringComparison.Ordinal))
             {
                 var options = new TwoJointOptions()
                 {
@@ -279,7 +279,7 @@ public struct BoneIKInfo
                 result.SolverOptions = options;
             }
 
-            if(boneName.StartsWith("j_asi_d"))
+            if(boneName.StartsWith("j_asi_d", StringComparison.Ordinal))
             {
                 var options = new TwoJointOptions()
                 {

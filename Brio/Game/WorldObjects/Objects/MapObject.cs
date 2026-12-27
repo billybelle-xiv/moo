@@ -47,7 +47,7 @@ public unsafe class MapObject : WorldObject
         {
             if(string.IsNullOrEmpty(field))
             {
-                if(!Path.EndsWith(".mdl"))
+                if(!Path.EndsWith(".mdl", StringComparison.Ordinal))
                     return field = FriendlyName;
                 var info = GameDataProvider.Instance.PathDatabase.GetPathDataByPath(Path);
                 if(info != null)

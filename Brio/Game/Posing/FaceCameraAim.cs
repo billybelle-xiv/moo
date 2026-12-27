@@ -48,7 +48,7 @@ public static unsafe class FaceCameraAim
         public readonly Stopwatch Since = Stopwatch.StartNew();
         public long LastTicks = Stopwatch.GetTimestamp();
         public float Dt = 1f / 60f;
-        public readonly Dictionary<string, Quaternion> Smoothed = [];
+        public readonly Dictionary<(int Partial, string Joint), Quaternion> Smoothed = [];
     }
 
     // (bone, share of the remaining turn, max left/right degrees, max up/down degrees, how fast it catches up)
@@ -237,7 +237,7 @@ public static unsafe class FaceCameraAim
             void AimPart(Joint[] bones, FaceCameraParts part)
             {
                 bool wanted = TargetFor(skeleton, aim, part, out var target);
-                AimChain(body, pose, bones, target, null, aim, "", wanted);
+                AimChain(body, pose, bones, target, null, aim, 0, wanted);
             }
         }
         catch(Exception ex)
@@ -284,7 +284,7 @@ public static unsafe class FaceCameraAim
                 if(bodyHeadRest is Quaternion bhr && faceHead is not null)
                     restFix = bhr * Quaternion.Conjugate(RestModelRotation(pose->Skeleton, faceHead.Index));
 
-                AimChain(partial, pose, EyeBones, target, restFix, aim, $"p{i}:", wantEyes);
+                AimChain(partial, pose, EyeBones, target, restFix, aim, i, wantEyes);
             }
         }
         catch(Exception ex)
@@ -338,7 +338,7 @@ public static unsafe class FaceCameraAim
     /// they ride along with the animation and later posing.
     /// </summary>
     private static void AimChain(PartialSkeleton partial, hkaPose* pose, Joint[] chain, Vector3 target, Quaternion? restFix,
-        AimState aim, string keyPrefix, bool partWanted)
+        AimState aim, int partialIndex, bool partWanted)
     {
         float strength = aim.Strength;
         foreach(var joint in chain)
@@ -347,7 +347,7 @@ public static unsafe class FaceCameraAim
             if(bone is null)
                 continue;
 
-            string key = keyPrefix + joint.Name;
+            var key = (partialIndex, joint.Name);
             aim.Smoothed.TryGetValue(key, out var smoothed);
             if(smoothed == default)
                 smoothed = Quaternion.Identity;

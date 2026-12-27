@@ -573,7 +573,7 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
         {
             case WorldObjectType.BgObject:
             case WorldObjectType.MapObject: // a copy of a map piece is a regular spawned object
-                if(!obj.Path.EndsWith(".mdl"))
+                if(!obj.Path.EndsWith(".mdl", StringComparison.Ordinal))
                     break; // event objects with their own kind of model can't be copied
                 _framework.RunOnFrameworkThread(() =>
                 {

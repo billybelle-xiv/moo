@@ -1390,7 +1390,7 @@ public class SettingsWindow : Window
                 continue;
 
             foreach(var prefix in category.Bones)
-                if(bone.StartsWith(prefix))
+                if(bone.StartsWith(prefix, StringComparison.Ordinal))
                     return true;
         }
         return false;

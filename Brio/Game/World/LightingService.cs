@@ -259,7 +259,7 @@ public unsafe class LightingService : MediatorSubscriberBase
 
             if(_handledLightStates.TryGetValue(hlight, out LightDTO? ogstate))
             {
-                if(hlight.IsValid)
+                if(hlight.IsValid && ogstate is not null)
                     LoadLightFromDTO(ogstate, light);
                 _handledLightStates.Remove(hlight);
             }

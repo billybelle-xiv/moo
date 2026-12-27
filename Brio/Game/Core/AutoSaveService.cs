@@ -104,11 +104,13 @@ public class AutoSaveService : MediatorSubscriberBase, IDisposable
 
         if(ConfigurationService.Instance.Configuration.AutoSave.CleanAutoSaveOnLeavingGpose)
         {
-            CleanAllSaves();
+            lock(_disk)
+                CleanAllSaves();
         }
         else
         {
-            CleanOldSaves();
+            lock(_disk)
+                CleanOldSaves();
         }
     }
 
@@ -181,28 +183,37 @@ public class AutoSaveService : MediatorSubscriberBase, IDisposable
 
                 byte[] bytes = _sceneService.Serialize(scene);
 
+                // Only the reading has to happen here. Writing waits for the disk, and that was a hitch in the game.
+                bool poses = ConfigurationService.Instance.Configuration.AutoSave.AutoSaveIndividualPoses;
+                _writing = System.Threading.Tasks.Task.Run(() => WriteSave(scene, bytes, poses));
+            }
+            catch(Exception ex)
+            {
+                Brio.Log.Error(ex, "Exception AutoSaving!");
+            }
+        }
+    }
+
+    private readonly System.Threading.Lock _disk = new();
+    private System.Threading.Tasks.Task? _writing;
+
+    private void WriteSave(BrioScene scene, byte[] bytes, bool poses)
+    {
+        try
+        {
+            lock(_disk)
+            {
                 var now = DateTime.Now;
                 var path = Path.Combine(AutoSaveFolder, $"autosave-{now:yyyy-MM-dd}-{now:HH-mm-ss-ff}");
-
-                Brio.Log.Verbose($"AutoSaving: {path}");
-
-                if(Directory.Exists(path) == false)
-                {
-                    Directory.CreateDirectory(path);
-                }
-
+                Directory.CreateDirectory(path);
                 global::Brio.Core.SafeFile.Write(Path.Combine(path, "SceneAutoSave.brioautosave"), bytes);
 
-                if(ConfigurationService.Instance.Configuration.AutoSave.AutoSaveIndividualPoses)
+                if(poses)
                 {
                     var posespath = Path.Combine(path, "Poses");
+                    Directory.CreateDirectory(posespath);
 
-                    if(Directory.Exists(posespath) == false)
-                    {
-                        Directory.CreateDirectory(posespath);
-                    }
-
-                    // Two actors can have the same name, and a name can have things in it that files don't allow.
+                    // Two characters with the same name each get their own file.
                     var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                     foreach(var actor in scene.Actors)
                     {
@@ -212,22 +223,26 @@ public class AutoSaveService : MediatorSubscriberBase, IDisposable
                         ResourceProvider.Instance.SaveFileDocument(Path.Combine(posespath, $"{name}.pose"), actor.PoseFile);
 
                         if(actor.HasChild && actor.Child?.PoseFile != null)
-                        {
                             ResourceProvider.Instance.SaveFileDocument(Path.Combine(posespath, $"{name}-Companion.pose"), actor.Child.PoseFile);
-                        }
                     }
                 }
 
-                Brio.Log.Verbose($"AutoSaved!");
-                LastSaved = DateTime.Now;
-
                 CleanOldSaves();
             }
-            catch(Exception ex)
-            {
-                Brio.Log.Error(ex, "Exception AutoSaving!");
-            }
+            Brio.Log.Verbose("AutoSaved!");
+            _ = _framework.RunOnFrameworkThread(() => LastSaved = DateTime.Now);
         }
+        catch(Exception ex)
+        {
+            Brio.Log.Error(ex, "Exception AutoSaving!");
+        }
+    }
+
+    // One that can't be deleted (open somewhere, say) doesn't keep the rest from going.
+    private static void Delete(DirectoryInfo folder)
+    {
+        try { folder.Delete(true); }
+        catch(Exception ex) { Brio.Log.Warning(ex, "Couldn't delete an old auto-save."); }
     }
 
     internal void Update()
@@ -330,7 +345,7 @@ public class AutoSaveService : MediatorSubscriberBase, IDisposable
 
             foreach(var folder in foldersToDelete)
             {
-                folder.Delete(true);
+                Delete(folder);
             }
         }
         catch(Exception ex)
@@ -341,6 +356,9 @@ public class AutoSaveService : MediatorSubscriberBase, IDisposable
 
     public void CleanAllSaves()
     {
+        if(!Directory.Exists(AutoSaveFolder))
+            return;
+
         try
         {
             var saveFolders = Directory.EnumerateDirectories(AutoSaveFolder)
@@ -349,7 +367,7 @@ public class AutoSaveService : MediatorSubscriberBase, IDisposable
 
             foreach(var folder in saveFolders)
             {
-                folder.Delete(true);
+                Delete(folder);
             }
         }
         catch(Exception ex)
@@ -380,6 +398,7 @@ public class AutoSaveService : MediatorSubscriberBase, IDisposable
         // Only the timer. BillyBrio updating or restarting isn't leaving GPose, so your auto-saves stay.
         _timer?.Stop();
         _timer?.Dispose();
+        try { _writing?.Wait(3000); } catch { } // let the last one land
 
         GC.SuppressFinalize(this);
     }

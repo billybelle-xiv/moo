@@ -502,11 +502,11 @@ public class ActorDynamicPoseWidget(ActorDynamicPoseCapability capability) : Wid
 
     private static string AddonGroupOf(string id)
     {
-        if(id.StartsWith("Brow")) return "Brows";
-        if(id.StartsWith("Blink") || id.StartsWith("Eye")) return "Eyes";
-        if(id.StartsWith("Cheek")) return "Cheeks";
-        if(id.StartsWith("Jaw")) return "Jaw";
-        if(id.Contains("Lip") || id.StartsWith("Smile") || id.StartsWith("Grin") || id.StartsWith("Frown") || id.StartsWith("Mouth")) return "Mouth";
+        if(id.StartsWith("Brow", StringComparison.Ordinal)) return "Brows";
+        if(id.StartsWith("Blink", StringComparison.Ordinal) || id.StartsWith("Eye", StringComparison.Ordinal)) return "Eyes";
+        if(id.StartsWith("Cheek", StringComparison.Ordinal)) return "Cheeks";
+        if(id.StartsWith("Jaw", StringComparison.Ordinal)) return "Jaw";
+        if(id.Contains("Lip") || id.StartsWith("Smile", StringComparison.Ordinal) || id.StartsWith("Grin", StringComparison.Ordinal) || id.StartsWith("Frown", StringComparison.Ordinal) || id.StartsWith("Mouth", StringComparison.Ordinal)) return "Mouth";
         return "Other";
     }
 

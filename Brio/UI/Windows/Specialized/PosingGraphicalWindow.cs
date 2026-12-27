@@ -684,7 +684,14 @@ public class PosingGraphicalWindow : Window, IDisposable
 
         var endPosition = ImGui.GetCursorPos();
 
-        var drawBones = new List<DrawBoneEntry>();
+        var drawBones = _drawBones; drawBones.Clear();
+        var spots = _boneSpots; spots.Clear();
+        void Put(DrawBoneEntry entry)
+        {
+            drawBones.Add(entry);
+            if(entry.Id.Value is BonePoseInfoId bone)
+                spots.TryAdd(bone, entry.Position);
+        }
 
         foreach(var graphicBone in section.Bones)
         {
@@ -709,7 +716,7 @@ public class PosingGraphicalWindow : Window, IDisposable
             if(swapSides && drawMirrors)
                 transformedPosition.X = imageSize.X - transformedPosition.X;
 
-            drawBones.Add(new DrawBoneEntry(selectionType, transformedPosition, scalingFactors.X, category));
+            Put(new DrawBoneEntry(selectionType, transformedPosition, scalingFactors.X, category));
 
             if(drawMirrors)
             {
@@ -721,7 +728,7 @@ public class PosingGraphicalWindow : Window, IDisposable
                         var mirrortransformedPosition = position + (graphicBone.Position * scalingFactors);
                         if(!swapSides)
                             mirrortransformedPosition.X = imageSize.X - mirrortransformedPosition.X;
-                        drawBones.Add(new DrawBoneEntry(mirror.Value, mirrortransformedPosition, scalingFactors.X, category));
+                        Put(new DrawBoneEntry(mirror.Value, mirrortransformedPosition, scalingFactors.X, category));
                     }
                 }
             }
@@ -729,7 +736,7 @@ public class PosingGraphicalWindow : Window, IDisposable
 
         foreach(var entry in drawBones)
         {
-            DrawBone(entry, drawBones, posing);
+            DrawBone(entry, spots, posing);
         }
 
         ImGui.SetCursorPos(endPosition);
@@ -745,7 +752,10 @@ public class PosingGraphicalWindow : Window, IDisposable
         };
     }
 
-    private void DrawBone(DrawBoneEntry entry, IReadOnlyList<DrawBoneEntry> entries, PosingCapability posing)
+    private readonly List<DrawBoneEntry> _drawBones = [];
+    private readonly Dictionary<BonePoseInfoId, Vector2> _boneSpots = []; // where each bone's circle is, to find a parent's right away
+
+    private void DrawBone(DrawBoneEntry entry, Dictionary<BonePoseInfoId, Vector2> spots, PosingCapability posing)
     {
         bool enabled = false;
         bool selected = posing.Selected == entry.Id;
@@ -770,9 +780,8 @@ public class PosingGraphicalWindow : Window, IDisposable
                     if(bone.Parent != null)
                     {
                         var parentId = new BonePoseInfoId(bone.Parent.Name, bone.Parent.PartialId, PoseInfoSlot.Character);
-                        var parent = entries.FirstOrDefault(x => x.Id.Value.Equals(parentId));
-                        if(parent != null)
-                            parentPosition = parent.Position;
+                        if(spots.TryGetValue(parentId, out var parentSpot))
+                            parentPosition = parentSpot;
 
                         if(anyBoneSelected || anyBoneHovered)
                         {

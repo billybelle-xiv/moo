@@ -52,7 +52,15 @@ public unsafe class GameWindowHider : IDisposable
     // Its number too: a window that opens later can get the place in memory of one that closed.
     private static (nint, ushort) Key(AtkUnitBase* addon) => ((nint)addon, addon->Id);
 
-    private static bool IsChat(string name) => name.StartsWith("ChatLog", StringComparison.Ordinal);
+    private readonly Dictionary<(nint, ushort), bool> _isChat = []; // reading a window's name every frame adds up
+
+    private bool IsChat(AtkUnitBase* addon)
+    {
+        var key = Key(addon);
+        if(!_isChat.TryGetValue(key, out var chat))
+            _isChat[key] = chat = addon->NameString.StartsWith("ChatLog", StringComparison.Ordinal);
+        return chat;
+    }
 
     // ---------- The End Group Pose window is never hidden ----------
 
@@ -253,7 +261,7 @@ public unsafe class GameWindowHider : IDisposable
             if(addon == null || !addon->IsVisible)
                 continue;
 
-            if(config.KeepChatWhenHidingGameWindows && IsChat(addon->NameString))
+            if(config.KeepChatWhenHidingGameWindows && IsChat(addon))
                 continue;
 
             if(IsEndGroupPoseWindow(addon))
@@ -277,7 +285,7 @@ public unsafe class GameWindowHider : IDisposable
             for(int i = 0; i < count; i++)
             {
                 var addon = list.Entries[i].Value;
-                if(addon != null && _hidden.ContainsKey(Key(addon)) && IsChat(addon->NameString))
+                if(addon != null && _hidden.ContainsKey(Key(addon)) && IsChat(addon))
                 {
                     addon->IsVisible = true;
                     _hidden.Remove(Key(addon));
@@ -346,6 +354,7 @@ public unsafe class GameWindowHider : IDisposable
             RestoreCaptured(onlyNormalGameWindows: true);
             RestoreAll(onlyNormalGameWindows: true);
         }
+        _isChat.Clear();
         _keepCache.Clear(); // windows get rebuilt between GPose sessions
         _loggedWindows = false;
     }

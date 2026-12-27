@@ -220,7 +220,7 @@ public unsafe class TexturePaintService : IDisposable
     private static bool LooksLikeColorName(string file)
     {
         var n = Short(file).ToLowerInvariant();
-        return n.Contains("_base") || n.EndsWith("_d.tex") || n.Contains("_diff") || n.Contains("_col");
+        return n.Contains("_base") || n.EndsWith("_d.tex", StringComparison.Ordinal) || n.Contains("_diff") || n.Contains("_col");
     }
 
     private const uint NormalSamplerId = 0x0C5EC1F1; // g_SamplerNormal

@@ -536,7 +536,7 @@ public class CMToolPoseFile
             if(boneName == "Race")
                 continue;
 
-            if(boneName.EndsWith("Size"))
+            if(boneName.EndsWith("Size", StringComparison.Ordinal))
                 continue;
 
             if(boneName == "Type")
@@ -545,10 +545,10 @@ public class CMToolPoseFile
             PropertyInfo? rotProp = legacyType.GetProperty(boneName);
             PropertyInfo? scaleProp = legacyType.GetProperty(boneName + "Size");
 
-            if(boneName.StartsWith(@"Hroth") && fileRace != Races.Hrothgar)
+            if(boneName.StartsWith(@"Hroth", StringComparison.Ordinal) && fileRace != Races.Hrothgar)
                 continue;
 
-            if(boneName.StartsWith("Viera") && fileRace != Races.Viera)
+            if(boneName.StartsWith("Viera", StringComparison.Ordinal) && fileRace != Races.Viera)
                 continue;
 
             string? rotString = null;

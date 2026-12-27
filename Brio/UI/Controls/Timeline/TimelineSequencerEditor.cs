@@ -154,6 +154,12 @@ public class TimelineSequencerEditor(TimelineService timelineService, Configurat
         if(!popup.Success)
             return;
 
+        void Refresh() // show it without what was deleted
+        {
+            if(!_timelineService.IsPlaying)
+                _timelineService.ApplyCurrentFrame(true);
+        }
+
         var modifier = ImGui.GetIO().KeyCtrl;
         var selected = GetSelectedKeyframes(host, state);
         var hasSelection = selected.Count > 0;
@@ -201,6 +207,7 @@ public class TimelineSequencerEditor(TimelineService timelineService, Configurat
                     host.Tracks[state.ContextTrackIndex].DeleteKeyframe(state.ContextKeyframe.Id);
                 }
 
+                Refresh();
                 ImGui.CloseCurrentPopup();
             }
         }
@@ -213,6 +220,7 @@ public class TimelineSequencerEditor(TimelineService timelineService, Configurat
             if(ImGui.MenuItem("Delete Track", string.Empty, false, hasTrack))
             {
                 host.RemoveTrack(host.Tracks[state.ContextTrackIndex]);
+                Refresh();
                 state.SelectedEntry = -1;
                 state.SelectedKeyframes.Clear();
                 ImGui.CloseCurrentPopup();

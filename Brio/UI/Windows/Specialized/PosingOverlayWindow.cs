@@ -788,7 +788,14 @@ public unsafe class PosingOverlayWindow : MediatorWindow
         if(!_grabbing)
         {
             if(!ImGui.IsMouseClicked(ImGuiMouseButton.Left))
+            {
+                // Clicks on the world only come here when the mouse is asked for, so that's done while someone's body is under it.
+                if(_hoveredIndices.Count == 0 && !uiState.AnyWindowHovered && !uiState.PopupOpen
+                    && !global::Brio.Game.Input.WorldMouse.Looking && !global::Brio.Game.Input.WorldMouse.LeftDown
+                    && (SelectedUnderMouse(out _) is not null || ActorUnderMouse() is not null))
+                    ImGui.SetNextFrameWantCaptureMouse(true);
                 return;
+            }
 
             // Start: an actor / prop / light circle clicked this frame...
             ITransformable? grabbed = null;

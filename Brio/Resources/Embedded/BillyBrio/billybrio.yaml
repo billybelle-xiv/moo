@@ -407,6 +407,17 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.0.98"
+    date: "December 27th 2026"
+    tagline: "Smooth saving"
+    items:
+      - "Smoother: auto-saves no longer write to your disk in the middle of a frame, so there's less of a hitch when one happens."
+      - "Lighter: Advanced Posing does much less work per frame, and so does hiding people after you've used Clear."
+      - "Fixed: with the Grab tool on, clicking someone's body (not only their circle) could do nothing."
+      - "Fixed: the mouse wheel did nothing on the camera's Pan numbers."
+      - "Fixed: deleting a keyframe or a whole track on the timeline only showed after moving to another frame."
+      - "Fixed: one old auto-save that couldn't be deleted kept all the other old ones around too."
+
   - version: "1.0.97"
     date: "December 26th 2026"
     tagline: "Yoink stays open"

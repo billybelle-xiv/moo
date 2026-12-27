@@ -25,7 +25,7 @@ public class AutoSaveWindow : Window, IDisposable
     private readonly EntityManager _entityManager;
     private readonly GPoseService _gPoseService;
 
-    private const float InfoPaneWidth = 200;
+    private static float InfoPaneWidth => 200 * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale;
 
     private IReadOnlyList<AutoSavePoseEntry> _autoSavePoses = [];
     private IReadOnlyList<AutoSaveEntry> _autoSaves = [];
@@ -95,7 +95,7 @@ public class AutoSaveWindow : Window, IDisposable
 
         using(ImRaii.PushColor(ImGuiCol.Text, UIConstants.GizmoMagenta))
         {
-            ImGui.Text("ATTENTION: Brio will **NOT** make AutoSaves with this window open!");
+            ImGui.Text("No auto-saves are made while this window is open.");
         }
 
         var windowSize = ImGui.GetWindowSize();
