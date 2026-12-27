@@ -125,16 +125,21 @@ public unsafe class HoverNamesService : IDisposable
             return;
         }
 
-        var viewport = ImGui.GetMainViewport();
-        ImGui.SetNextWindowPos(new Vector2(viewport.WorkPos.X + viewport.WorkSize.X / 2, viewport.WorkPos.Y + 40), ImGuiCond.Appearing, new Vector2(0.5f, 0));
-        if(ImGui.Begin("Yoink###billybrio_yoink", ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoFocusOnAppearing))
+        // With the Yoink window open, its button switches this on and off: no note, and a right-click doesn't end it.
+        bool pinned = global::Brio.UI.Windows.Specialized.YoinkWindow.Instance is { IsOpen: true };
+        if(!pinned)
         {
-            ImGui.TextUnformatted("Click someone to grab them exactly as they are.");
-            ImGui.TextDisabled(yoink.Busy ? "Yoinking..." : "Dragging still turns the camera. Right-click when you're done.");
-            if(ImGui.Button("Done###yoink_done"))
-                Yoinking = false;
+            var viewport = ImGui.GetMainViewport();
+            ImGui.SetNextWindowPos(new Vector2(viewport.WorkPos.X + viewport.WorkSize.X / 2, viewport.WorkPos.Y + 40), ImGuiCond.Appearing, new Vector2(0.5f, 0));
+            if(ImGui.Begin("Yoink###billybrio_yoink", ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoFocusOnAppearing))
+            {
+                ImGui.TextUnformatted("Click someone to grab them exactly as they are.");
+                ImGui.TextDisabled(yoink.Busy ? "Yoinking..." : "Dragging still turns the camera. Right-click when you're done.");
+                if(ImGui.Button("Done###yoink_done"))
+                    Yoinking = false;
+            }
+            ImGui.End();
         }
-        ImGui.End();
 
         var mouse = ImGui.GetMousePos();
         if(ImGui.IsWindowHovered(ImGuiHoveredFlags.AnyWindow) || ImGui.IsAnyItemActive())
@@ -145,7 +150,7 @@ public unsafe class HoverNamesService : IDisposable
 
         // Right-click ends it, but holding it turns the camera.
         // (WorldMouse: ImGui never hears about clicks that aren't on a window.)
-        if(WorldMouse.RightClicked)
+        if(!pinned && WorldMouse.RightClicked)
         {
             Yoinking = false;
             return;
@@ -157,7 +162,7 @@ public unsafe class HoverNamesService : IDisposable
         {
             WorldHovered = hovered.Address;
             DrawMarker(draw, hovered, ImGui.GetColorU32(new Vector4(1f, 0.6f, 0.85f, 1f)), showName: false);
-            DrawTag(draw, mouse + new Vector2(18, 14), hovered);
+            DrawTag(draw, mouse + new Vector2(18, 14), hovered, "Click to yoink"); // so it never looks like just the names
         }
 
         if(WorldMouse.LeftPressed)
@@ -300,7 +305,7 @@ public unsafe class HoverNamesService : IDisposable
         }
     }
 
-    private static void DrawTag(ImDrawListPtr draw, Vector2 at, ICharacter player)
+    private static void DrawTag(ImDrawListPtr draw, Vector2 at, ICharacter player, string hint = "")
     {
         string name = player.Name.TextValue;
         string world = string.Empty;
@@ -309,13 +314,16 @@ public unsafe class HoverNamesService : IDisposable
 
         var nameSize = ImGui.CalcTextSize(name);
         var worldSize = world.Length > 0 ? ImGui.CalcTextSize(world) : Vector2.Zero;
+        var hintSize = hint.Length > 0 ? ImGui.CalcTextSize(hint) : Vector2.Zero;
         var pad = new Vector2(6, 4);
-        var size = new Vector2(Math.Max(nameSize.X, worldSize.X), nameSize.Y + (world.Length > 0 ? worldSize.Y : 0)) + pad * 2;
+        var size = new Vector2(Math.Max(Math.Max(nameSize.X, worldSize.X), hintSize.X), nameSize.Y + worldSize.Y + hintSize.Y) + pad * 2;
 
         draw.AddRectFilled(at, at + size, ImGui.GetColorU32(new Vector4(0.08f, 0.06f, 0.1f, 0.85f)), 5f);
         draw.AddText(at + pad, ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 1f)), name);
         if(world.Length > 0)
             draw.AddText(at + pad + new Vector2(0, nameSize.Y), ImGui.GetColorU32(new Vector4(0.7f, 0.7f, 0.8f, 1f)), world);
+        if(hint.Length > 0)
+            draw.AddText(at + pad + new Vector2(0, nameSize.Y + worldSize.Y), ImGui.GetColorU32(new Vector4(1f, 0.6f, 0.85f, 1f)), hint);
     }
 
     private static float DistanceToSegment(Vector2 p, Vector2 a, Vector2 b)

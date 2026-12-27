@@ -81,6 +81,7 @@ guide:
       - "Quick studio (in the plus menu): ready-made hands, things to hold, poses for two characters, moods that set weather, time, lights and filter together, and a sparkle for the eyes."
       - "Yoink grabs people exactly as they are: same spot, same pose, mid-dance or sitting at the bar. Press Click people in the world and click away, pick a name from the list, or take everyone within a few meters. It's an early version, so expect some bugs."
       - "Yoinked people are frozen at the moment you clicked. Press Play on one to let them move again. The real person is hidden on your screen until you remove the yoinked one or leave GPose."
+      - "Grabbing a lot of people? Press the pin in the Yoink menu to keep it open as its own window."
       - "Nearby Player is for a fresh copy: someone's look, standing in front of your camera, ready to pose. Pick from a searchable list. Copies are linked to the real player, so they wear their current mods live. People who aren't synced also get an MCDF saved so scenes can bring them back later."
       - "Who's that? Turn on Show names when I hover people (in the Nearby Player list, in Settings, or with /brio names), then point at anyone in GPose to see their name and world. They light up in the Nearby Player list too, and hovering a name in that list marks that person in the world."
       - "Apply Design shows your Glamourer designs in your Glamourer folders (searching shows a flat list)."
@@ -406,6 +407,14 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.0.97"
+    date: "December 26th 2026"
+    tagline: "Yoink stays open"
+    items:
+      - "Yoink can be its own window now. Press the pin in the Yoink menu and it stays open until you close it. You can also add it to your pinned tools."
+      - "With the window open, its button switches clicking people on and off, and a right-click no longer ends it."
+      - "While clicking is on, the name next to your mouse says Click to yoink. Show names when I hover people looks almost the same, so it was hard to tell which one you had on."
+
   - version: "1.0.96"
     date: "December 26th 2026"
     tagline: "Yoink, but faster"

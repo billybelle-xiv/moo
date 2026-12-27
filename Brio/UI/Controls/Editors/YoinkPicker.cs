@@ -27,7 +27,7 @@ public static class YoinkPicker
     private static nint _lastPointed;
 
     /// <summary>Draws the picker. Returns true when it should close.</summary>
-    public static bool Draw(IObjectTable objectTable)
+    public static bool Draw(IObjectTable objectTable, bool inWindow = false)
     {
         var yoink = YoinkService.Instance;
         var config = ConfigurationService.Instance;
@@ -40,15 +40,36 @@ public static class YoinkPicker
         var ui = config.Configuration.Interface;
         float width = 280 * ImGuiHelpers.GlobalScale;
 
-        if(ImBrio.IconButtonWithText(FontAwesomeIcon.HandPointer, "Click people in the world", new Vector2(width, 0)))
+        // In the menu there's a pin next to it: the same thing as a window that stays open.
+        float pin = inWindow ? 0 : 25 * ImGuiHelpers.GlobalScale, gap = inWindow ? 0 : ImGui.GetStyle().ItemSpacing.X;
+        bool clicking = HoverNamesService.Yoinking;
+        bool pressed;
+        using(ImRaii.PushColor(ImGuiCol.Button, new Vector4(0.93f, 0.42f, 0.66f, 0.7f), clicking))
+            pressed = ImBrio.Button(clicking ? "Clicking is on. Stop###yoink_click" : "Click people in the world###yoink_click", FontAwesomeIcon.HandPointer, new Vector2(width - pin - gap, 0),
+                clicking ? "Clicking someone yoinks them. Press to stop."
+                : inWindow ? "Point at someone and click. Keep clicking to grab more.\nPress this again when you're done."
+                : "Point at someone and click. Keep clicking to grab more.\nRight-click when you're done.");
+        if(pressed)
         {
-            if(global::Brio.Game.WorldObjects.MapObjectPicker.Instance is { } mapPicker)
-                mapPicker.Picking = false; // one kind of clicking at a time
-            HoverNamesService.Yoinking = true;
-            return true;
+            HoverNamesService.Yoinking = !clicking;
+            if(!clicking)
+            {
+                // One kind of clicking at a time.
+                if(global::Brio.Game.WorldObjects.MapObjectPicker.Instance is { } mapPicker)
+                    mapPicker.Picking = false;
+                global::Brio.UI.Windows.Specialized.ScatterBrushWindow.Instance?.StopClicking();
+                return true;
+            }
         }
-        if(ImGui.IsItemHovered())
-            ImGui.SetTooltip("Point at someone and click. Keep clicking to grab more.\nRight-click when you're done.");
+        if(!inWindow && global::Brio.UI.Windows.Specialized.YoinkWindow.Instance is { } window)
+        {
+            ImGui.SameLine();
+            if(ImBrio.FontIconButton("yoink_pin", FontAwesomeIcon.Thumbtack, "Keep Yoink open as its own window"))
+            {
+                window.IsOpen = true;
+                return true;
+            }
+        }
 
         bool changed = false;
         bool freeze = ui.YoinkFreezes;
@@ -104,20 +125,19 @@ public static class YoinkPicker
         bool picked = false;
         if(yoink.Waiting is var waiting && waiting > 0)
         {
-            if(ImBrio.IconButtonWithText(FontAwesomeIcon.Stop, $"Stop ({waiting} to go)###yoink_stop", new Vector2(width, 0)))
+            if(ImBrio.Button($"Stop ({waiting} to go)###yoink_stop", FontAwesomeIcon.Stop, new Vector2(width, 0), "Whoever hasn't come over yet stays where they are."))
                 yoink.Stop();
         }
         else using(ImRaii.Disabled(close.Count == 0))
         {
             string label = close.Count == 0 ? "Nobody that close" : close.Count == 1 ? "Yoink 1 person" : $"Yoink all {close.Count}";
-            if(ImBrio.IconButtonWithText(FontAwesomeIcon.Users, $"{label}###yoink_all", new Vector2(width, 0)))
+            if(ImBrio.Button($"{label}###yoink_all", FontAwesomeIcon.Users, new Vector2(width, 0),
+                $"Up to {YoinkService.MostAtOnce} at a time, closest first. They come over one by one,\nbut all from the same moment."))
             {
                 yoink.Yoink(close);
                 picked = true;
             }
         }
-        if(ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip($"Up to {YoinkService.MostAtOnce} at a time, closest first. They come over one by one,\nbut all from the same moment.");
 
         ImGui.SetNextItemWidth(width);
         ImGui.InputTextWithHint("###yoink_search", "Search by name...", ref _search, 64);

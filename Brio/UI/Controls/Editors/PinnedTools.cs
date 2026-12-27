@@ -4,6 +4,7 @@ using Brio.Game.Posing;
 using Brio.Game.World;
 using Brio.Game.World.Clips;
 using Brio.UI.Controls.Stateless;
+using Brio.UI.Windows.Specialized;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.Utility;
@@ -47,6 +48,8 @@ public static class PinnedTools
             () => ClipRecorder.Instance?.TogglePreview(), () => ClipRecorder.Instance?.Previewing == true),
         new("record", FontAwesomeIcon.Video, "Record clip", "Starts or stops recording with your last clip settings.",
             () => ClipRecorder.Instance?.Toggle(), () => ClipRecorder.Instance?.Recording == true),
+        new("yoink", FontAwesomeIcon.HandSparkles, "Yoink", "Opens or closes the Yoink window.",
+            () => { if(YoinkWindow.Instance is { } yoink) yoink.IsOpen = !yoink.IsOpen; }, () => YoinkWindow.Instance?.IsOpen == true),
         new("catalog", FontAwesomeIcon.Couch, "Catalog", "Opens the furniture and prop catalog.", () => UIManager.Instance.ToggleCatalogWindow()),
         new("timeline", FontAwesomeIcon.Stream, "Timeline", "Opens the timeline.", () => UIManager.Instance.ToggleTimelineWindow()),
         new("paint", FontAwesomeIcon.Palette, "Paint", "Opens BillyBrio Paint.", () => TexturePaintService.Instance?.Open()),

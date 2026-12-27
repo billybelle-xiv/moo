@@ -92,6 +92,15 @@ public unsafe partial class ScatterBrushWindow : Window, IDisposable
         _gPose.OnGPoseStateChange += OnGPose;
     }
 
+    /// <summary>Something else wants the clicks now (Yoink).</summary>
+    public void StopClicking()
+    {
+        _on = _painting = _erasing = HoldsMouse = false;
+        _from = null;
+        _spots.Clear();
+        _placing = "";
+    }
+
     /// <summary>Adds something to the mix, and opens the brush.</summary>
     public void Add(ObjectPathKind kind, string path, string name, Vector3? scale = null)
     {
