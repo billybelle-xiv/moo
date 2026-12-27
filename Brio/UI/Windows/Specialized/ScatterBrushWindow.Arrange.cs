@@ -122,11 +122,11 @@ public unsafe partial class ScatterBrushWindow
 
     private void Arrange()
     {
-        bool looking = ImGui.IsMouseDown(ImGuiMouseButton.Right) || ImGui.IsMouseDown(ImGuiMouseButton.Middle);
+        bool looking = global::Brio.Game.Input.WorldMouse.Looking;
         if(looking || ImGui.IsWindowHovered(ImGuiHoveredFlags.AnyWindow) || ImGui.IsAnyItemActive())
             return;
         HoldsMouse = true;
-        float wheel = ImGui.GetIO().MouseWheel;
+        float wheel = global::Brio.Game.Input.WorldMouse.TakeWheel();
         if(wheel != 0f)
             _between = Math.Clamp(_between * MathF.Pow(1.08f, wheel), 0.03f, 3f);
         if(!UnderMouse(out var at, out var up))
@@ -139,7 +139,7 @@ public unsafe partial class ScatterBrushWindow
             if(_gui.WorldToScreen(hangs && from.Floor ? from.At + new Vector3(0, _lift, 0) : from.At, out var a) && _gui.WorldToScreen(hangs && floor ? at + new Vector3(0, _lift, 0) : at, out var b))
                 draw.AddLine(a, b, 0xD0D69EFF, 2f * ImGuiHelpers.GlobalScale);
         }
-        if(!ImGui.IsMouseClicked(ImGuiMouseButton.Left))
+        if(!global::Brio.Game.Input.WorldMouse.LeftPressed)
             return;
 
         var shape = Chosen;
@@ -402,16 +402,16 @@ public unsafe partial class ScatterBrushWindow
 
     private void PlaceSet()
     {
-        if(ImGui.IsMouseDown(ImGuiMouseButton.Right) || ImGui.IsMouseDown(ImGuiMouseButton.Middle) || ImGui.IsWindowHovered(ImGuiHoveredFlags.AnyWindow) || ImGui.IsAnyItemActive())
+        if(global::Brio.Game.Input.WorldMouse.Looking || ImGui.IsWindowHovered(ImGuiHoveredFlags.AnyWindow) || ImGui.IsAnyItemActive())
             return;
         HoldsMouse = true;
-        if(ImGui.GetIO().MouseWheel is var wheel && wheel != 0f)
+        if(global::Brio.Game.Input.WorldMouse.TakeWheel() is var wheel && wheel != 0f)
             _setTurn = MathF.IEEERemainder(_setTurn + (wheel * 15f), 360f);
         if(!UnderMouse(out var at, out _))
             return;
         var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, _setTurn * MathHelpers.DegreesToRadians);
         Marker(at + (Vector3.Transform(Vector3.UnitZ, turn) * 0.5f), at); // the little line shows its front
-        if(!ImGui.IsMouseClicked(ImGuiMouseButton.Left))
+        if(!global::Brio.Game.Input.WorldMouse.LeftPressed)
             return;
         try
         {

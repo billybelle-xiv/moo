@@ -67,7 +67,13 @@ public unsafe class ActorLookAtService : IDisposable
             {
                 LookAtSource lookAt = lookAtDataHolder.Target;
 
-                if(lookAtDataHolder.TargetMode == LookAtTargetMode.Camera)
+                if(lookAtDataHolder.TurnsBones)
+                {
+                    // BillyBrio turns the bones: the game's own look-at only has to stay out of the way.
+                    lookAt.Eyes.LookAtTarget.LookMode = lookAt.Head.LookAtTarget.LookMode = lookAt.Body.LookAtTarget.LookMode = LookMode.Position;
+                    AimAhead(targetActor, ref lookAt);
+                }
+                else if(lookAtDataHolder.TargetMode == LookAtTargetMode.Camera)
                 {
                     // The camera you're looking through (free cams included), or the
                     // one marked "Actors face this camera".
@@ -90,16 +96,7 @@ public unsafe class ActorLookAtService : IDisposable
                     // BillyBrio: "straight ahead" worked out again every frame from the model's own
                     // position and rotation (tilts included), so turning the model carries it along
                     // instead of the head snapping back toward an old spot in the world.
-                    var draw = ((Character*)targetActor.Address)->GameObject.DrawObject;
-                    if(draw != null)
-                    {
-                        Vector3 origin = draw->Object.Position;
-                        var rot = new Quaternion(draw->Object.Rotation.X, draw->Object.Rotation.Y, draw->Object.Rotation.Z, draw->Object.Rotation.W);
-                        var ahead = origin + Vector3.Transform(new Vector3(0f, 1.5f, 20f), rot);
-                        lookAt.Eyes.LookAtTarget.Position = ahead;
-                        lookAt.Head.LookAtTarget.Position = ahead;
-                        lookAt.Body.LookAtTarget.Position = ahead;
-                    }
+                    AimAhead(targetActor, ref lookAt);
                 }
 
                 var lookAtController = &((Character*)targetActor.Address)->LookAt.Controller;
@@ -112,7 +109,7 @@ public unsafe class ActorLookAtService : IDisposable
                 // Apply Brio's target again afterwards so it's the one that sticks.
                 var result = _actorLookAtLoop.Original(args);
 
-                if(lookAtDataHolder.TargetMode is LookAtTargetMode.Camera or LookAtTargetMode.Position)
+                if(lookAtDataHolder.TurnsBones || lookAtDataHolder.TargetMode is LookAtTargetMode.Camera or LookAtTargetMode.Position)
                     ApplyLookAt(lookAtController, lookAtDataHolder, &lookAt);
 
                 return result;
@@ -122,13 +119,26 @@ public unsafe class ActorLookAtService : IDisposable
         return _actorLookAtLoop.Original(args);
     }
 
+    private static void AimAhead(IGameObject actor, ref LookAtSource lookAt)
+    {
+        var draw = ((Character*)actor.Address)->GameObject.DrawObject;
+        if(draw == null)
+            return;
+        Vector3 origin = draw->Object.Position;
+        var rot = new Quaternion(draw->Object.Rotation.X, draw->Object.Rotation.Y, draw->Object.Rotation.Z, draw->Object.Rotation.W);
+        var ahead = origin + Vector3.Transform(new Vector3(0f, 1.5f, 20f), rot);
+        lookAt.Eyes.LookAtTarget.Position = ahead;
+        lookAt.Head.LookAtTarget.Position = ahead;
+        lookAt.Body.LookAtTarget.Position = ahead;
+    }
+
     private void ApplyLookAt(CharacterLookAtController* lookAtController, LookAtDataHolder lookAtDataHolder, LookAtSource* lookAt)
     {
-        if(lookAtDataHolder.TargetType.HasFlag(LookAtTargetType.Body))
+        if(lookAtDataHolder.TurnsBones || lookAtDataHolder.TargetType.HasFlag(LookAtTargetType.Body))
             _updateLookAt(lookAtController, &lookAt->Body.LookAtTarget, 0, 0); // 0 == Body
-        if(lookAtDataHolder.TargetType.HasFlag(LookAtTargetType.Head))
+        if(lookAtDataHolder.TurnsBones || lookAtDataHolder.TargetType.HasFlag(LookAtTargetType.Head))
             _updateLookAt(lookAtController, &lookAt->Head.LookAtTarget, 1, 0); // 1 == Head
-        if(lookAtDataHolder.TargetType.HasFlag(LookAtTargetType.Eyes))
+        if(lookAtDataHolder.TurnsBones || lookAtDataHolder.TargetType.HasFlag(LookAtTargetType.Eyes))
             _updateLookAt(lookAtController, &lookAt->Eyes.LookAtTarget, 2, 0); // 2 == Eyes
     }
 
@@ -267,6 +277,8 @@ public class LookAtDataHolder
 {
     /// <summary>BillyBrio: look straight ahead of the model, worked out fresh each frame (Face camera's neutral setting).</summary>
     public bool StraightAhead;
+    /// <summary>BillyBrio: Dynamic Face Control turns the bones itself (see ActorDynamicPoseCapability).</summary>
+    public bool TurnsBones;
     public LookAtTargetMode TargetMode;
     public LookAtTargetType TargetType;
 

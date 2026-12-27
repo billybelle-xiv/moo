@@ -174,7 +174,7 @@ public class FaceCameraService : IDisposable
     }
 
     /// <summary>Roughly where an actor's eyes are: the head bone, a little up.</summary>
-    private static unsafe Vector3? HeadOf(ActorEntity actor)
+    internal static unsafe Vector3? HeadOf(ActorEntity actor)
     {
         if(!actor.TryGetCapability<SkeletonPosingCapability>(out var posing) || posing.CharacterSkeleton is not { IsValid: true } skeleton)
             return null;

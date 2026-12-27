@@ -317,7 +317,7 @@ public unsafe partial class ScatterBrushWindow : Window, IDisposable
     private void Brush()
     {
         var io = ImGui.GetIO();
-        bool looking = ImGui.IsMouseDown(ImGuiMouseButton.Right) || ImGui.IsMouseDown(ImGuiMouseButton.Middle);
+        bool looking = global::Brio.Game.Input.WorldMouse.Looking;
         bool busy = _painting || _erasing;
         if(looking || (!busy && (ImGui.IsWindowHovered(ImGuiHoveredFlags.AnyWindow) || ImGui.IsAnyItemActive())))
         {
@@ -325,10 +325,11 @@ public unsafe partial class ScatterBrushWindow : Window, IDisposable
             return;
         }
         HoldsMouse = true;
-        if(io.MouseWheel != 0f)
-            _radius = Math.Clamp(_radius * MathF.Pow(1.12f, io.MouseWheel), 0.2f, 8f);
+        float wheel = global::Brio.Game.Input.WorldMouse.TakeWheel();
+        if(wheel != 0f)
+            _radius = Math.Clamp(_radius * MathF.Pow(1.12f, wheel), 0.2f, 8f);
 
-        if(ImGui.IsMouseClicked(ImGuiMouseButton.Left))
+        if(global::Brio.Game.Input.WorldMouse.LeftPressed)
         {
             _erasing = io.KeyShift;
             _painting = !_erasing;
@@ -336,7 +337,7 @@ public unsafe partial class ScatterBrushWindow : Window, IDisposable
             if(_painting && _pieces.Count >= Most)
                 Brio.NotifyInfo($"That's {Most} already, the most the brush makes. Erase a few first (hold Shift).");
         }
-        else if(!ImGui.IsMouseDown(ImGuiMouseButton.Left))
+        else if(!global::Brio.Game.Input.WorldMouse.LeftDown)
         {
             _painting = _erasing = false;
         }

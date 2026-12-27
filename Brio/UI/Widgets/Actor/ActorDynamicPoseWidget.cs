@@ -49,7 +49,7 @@ public class ActorDynamicPoseWidget(ActorDynamicPoseCapability capability) : Wid
             if(Capability.IsEnabled)
             {
                 selected = 1; // Position
-                var parts = Capability.FaceCameraParts;
+                var parts = Capability.LastFaceCameraParts;
                 eyes = eyesLock = parts.HasFlag(LookAtTargetType.Eyes);
                 head = headLock = parts.HasFlag(LookAtTargetType.Head);
                 body = bodyLock = parts.HasFlag(LookAtTargetType.Body);
@@ -131,6 +131,8 @@ public class ActorDynamicPoseWidget(ActorDynamicPoseCapability capability) : Wid
             if(ImBrio.ButtonSelectorStrip("DynamicFaceControlSelector", new Vector2(ImBrio.GetRemainingWidth(), ImBrio.GetLineHeight()), ref selected, ["Camera", "Position", "Actor"]))
             {
                 Reset();
+                Capability.SetTargetType(LookAtTargetType.None); // like the buttons show: nothing is turned on yet
+                eyesVector3 = bodyVector3 = headVector3 = cameraVector3; // start where they'd look now, not in a corner of the map
 
                 Capability.SetTargetLock(false, LookAtTargetType.All, cameraVector3);
 
@@ -593,6 +595,7 @@ public class ActorDynamicPoseWidget(ActorDynamicPoseCapability capability) : Wid
 
                 if(ImGui.Selectable($"[ {value.FriendlyName} ]"))
                 {
+                    Capability.SetMode(LookAtTargetMode.Target); // (Reset switches it off)
                     Capability.SetTargetType(LookAtTargetType.All);
 
                     Capability.SetActorTarget(true, LookAtTargetType.All, value.GameObject.GameObjectId);

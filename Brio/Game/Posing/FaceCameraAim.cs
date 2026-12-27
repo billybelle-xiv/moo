@@ -39,6 +39,7 @@ public static unsafe class FaceCameraAim
     {
         public Vector3 WorldTarget;
         public Func<Vector3?>? Target;   // following: where to look this frame (null result = keep the last spot)
+        public Func<FaceCameraParts, Vector3?>? PartTarget; // Dynamic Face Control: eyes, head and body each have their own spot
         public FaceCameraParts Parts;
         public float Strength = 0.7f;
         public bool Follow;
@@ -109,6 +110,24 @@ public static unsafe class FaceCameraAim
         _aims[skeleton] = state;
     }
 
+    /// <summary>Dynamic Face Control: each part keeps looking where <paramref name="target"/> says (null = that part eases back).</summary>
+    public static void SetOwn(Skeleton skeleton, FaceCameraParts parts, Func<FaceCameraParts, Vector3?> target)
+    {
+        if(_aims.TryGetValue(skeleton, out var aim) && !aim.FadingOut && aim.PartTarget is not null)
+        {
+            aim.Parts = parts;
+            aim.PartTarget = target;
+            return;
+        }
+        var state = new AimState { Parts = parts, Strength = 1f, Follow = true, PartTarget = target };
+        if(aim is not null)
+        {
+            foreach(var kv in aim.Smoothed)
+                state.Smoothed[kv.Key] = kv.Value;
+        }
+        _aims[skeleton] = state;
+    }
+
     /// <summary>The same person with a new model: carry on.</summary>
     public static void MoveTo(Skeleton from, Skeleton to)
     {
@@ -138,7 +157,7 @@ public static unsafe class FaceCameraAim
     {
         foreach(var aim in _aims.Values)
         {
-            if(aim.FadingOut)
+            if(aim.FadingOut || aim.PartTarget is not null)
                 continue;
             bool want = follow && aim.Target is not null;
             if(aim.Follow == want)
@@ -154,7 +173,7 @@ public static unsafe class FaceCameraAim
     {
         foreach(var aim in _aims.Values)
         {
-            if(aim.FadingOut || aim.Parts == parts)
+            if(aim.FadingOut || aim.PartTarget is not null || aim.Parts == parts)
                 continue;
             aim.Parts = parts;
             aim.Settled = false;
@@ -203,9 +222,6 @@ public static unsafe class FaceCameraAim
                 }
             }
 
-            if(!TryGetTargetInModelSpace(skeleton, aim.WorldTarget, out var target))
-                return;
-
             var body = skeleton.Partials.Count > 0 ? skeleton.Partials[0] : null;
             if(body is null)
                 return;
@@ -214,9 +230,15 @@ public static unsafe class FaceCameraAim
                 return;
 
             // All chains run: parts you unticked ease back instead of snapping.
-            AimChain(body, pose, WaistBones, target, null, aim, "", aim.Parts.HasFlag(FaceCameraParts.Waist));
-            AimChain(body, pose, ChestBones, target, null, aim, "", aim.Parts.HasFlag(FaceCameraParts.Chest));
-            AimChain(body, pose, HeadBones, target, null, aim, "", aim.Parts.HasFlag(FaceCameraParts.Head));
+            AimPart(WaistBones, FaceCameraParts.Waist);
+            AimPart(ChestBones, FaceCameraParts.Chest);
+            AimPart(HeadBones, FaceCameraParts.Head);
+
+            void AimPart(Joint[] bones, FaceCameraParts part)
+            {
+                bool wanted = TargetFor(skeleton, aim, part, out var target);
+                AimChain(body, pose, bones, target, null, aim, "", wanted);
+            }
         }
         catch(Exception ex)
         {
@@ -230,12 +252,10 @@ public static unsafe class FaceCameraAim
     {
         if(_aims.IsEmpty || !_aims.TryGetValue(skeleton, out var aim))
             return;
-        bool wantEyes = aim.Parts.HasFlag(FaceCameraParts.Eyes);
 
         try
         {
-            if(!TryGetTargetInModelSpace(skeleton, aim.WorldTarget, out var target))
-                return;
+            bool wantEyes = TargetFor(skeleton, aim, FaceCameraParts.Eyes, out var target);
 
             // The head's rest rotation in the body skeleton, to line up the face skeleton's rest pose.
             Quaternion? bodyHeadRest = null;
@@ -272,6 +292,22 @@ public static unsafe class FaceCameraAim
             Brio.Log.Warning(ex, "[Face] Couldn't turn the eyes toward the target; stopping for this character.");
             _aims.TryRemove(skeleton, out _);
         }
+    }
+
+    /// <summary>Where this part should look. False when it shouldn't: then it eases back.</summary>
+    private static bool TargetFor(Skeleton skeleton, AimState aim, FaceCameraParts part, out Vector3 target)
+    {
+        target = default;
+        if(!aim.Parts.HasFlag(part))
+            return false;
+        var world = aim.WorldTarget;
+        if(aim.PartTarget is not null && !aim.FadingOut)
+        {
+            if(aim.PartTarget(part) is not { } own || !float.IsFinite(own.X + own.Y + own.Z))
+                return false;
+            world = own;
+        }
+        return TryGetTargetInModelSpace(skeleton, world, out target);
     }
 
     private static bool TryGetTargetInModelSpace(Skeleton skeleton, Vector3 worldTarget, out Vector3 target)

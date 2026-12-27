@@ -102,9 +102,14 @@ public static class YoinkPicker
                 close.Add(person);
 
         bool picked = false;
-        using(ImRaii.Disabled(close.Count == 0 || yoink.Busy))
+        if(yoink.Waiting is var waiting && waiting > 0)
         {
-            string label = yoink.Busy ? "Yoinking..." : close.Count == 0 ? "Nobody that close" : close.Count == 1 ? "Yoink 1 person" : $"Yoink all {close.Count}";
+            if(ImBrio.IconButtonWithText(FontAwesomeIcon.Stop, $"Stop ({waiting} to go)###yoink_stop", new Vector2(width, 0)))
+                yoink.Stop();
+        }
+        else using(ImRaii.Disabled(close.Count == 0))
+        {
+            string label = close.Count == 0 ? "Nobody that close" : close.Count == 1 ? "Yoink 1 person" : $"Yoink all {close.Count}";
             if(ImBrio.IconButtonWithText(FontAwesomeIcon.Users, $"{label}###yoink_all", new Vector2(width, 0)))
             {
                 yoink.Yoink(close);

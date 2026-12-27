@@ -1,5 +1,6 @@
 using Brio.Config;
 using Brio.Game.GPose;
+using Brio.Game.Input;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Game.ClientState.Objects.SubKinds;
 using Dalamud.Game.ClientState.Objects.Types;
@@ -37,7 +38,6 @@ public unsafe class HoverNamesService : IDisposable
     public static bool Yoinking { get; set; }
     private static nint s_pressedOn;
     private static ulong s_pressedId;
-    private static Vector2 s_pressedAt;
 
     public HoverNamesService(IDalamudPluginInterface pluginInterface, GPoseService gPoseService, IObjectTable objectTable, IGameGui gameGui, ConfigurationService config)
     {
@@ -144,13 +144,14 @@ public unsafe class HoverNamesService : IDisposable
         }
 
         // Right-click ends it, but holding it turns the camera.
-        if(ImGui.IsMouseReleased(ImGuiMouseButton.Right) && ImGui.GetIO().MouseDragMaxDistanceSqr[1] <= 25f)
+        // (WorldMouse: ImGui never hears about clicks that aren't on a window.)
+        if(WorldMouse.RightClicked)
         {
             Yoinking = false;
             return;
         }
 
-        bool turning = ImGui.IsMouseDown(ImGuiMouseButton.Right) || ImGui.IsMouseDragging(ImGuiMouseButton.Left, 5f);
+        bool turning = WorldMouse.Looking || WorldMouse.LeftDragging;
         var hovered = turning ? null : PlayerUnderMouse(mouse, yoink);
         if(hovered is not null)
         {
@@ -159,16 +160,15 @@ public unsafe class HoverNamesService : IDisposable
             DrawTag(draw, mouse + new Vector2(18, 14), hovered);
         }
 
-        if(ImGui.IsMouseClicked(ImGuiMouseButton.Left))
+        if(WorldMouse.LeftPressed)
         {
-            s_pressedAt = mouse;
             s_pressedOn = hovered?.Address ?? 0;
             s_pressedId = hovered?.GameObjectId ?? 0;
         }
         // A quick click, not a drag. They're looked up again: people come and go.
-        if(ImGui.IsMouseReleased(ImGuiMouseButton.Left))
+        if(WorldMouse.LeftReleased)
         {
-            if(s_pressedOn != 0 && Vector2.Distance(mouse, s_pressedAt) <= 5f && FindPlayer(s_pressedOn) is { } person && person.GameObjectId == s_pressedId)
+            if(s_pressedOn != 0 && WorldMouse.LeftClicked && FindPlayer(s_pressedOn) is { } person && person.GameObjectId == s_pressedId)
                 yoink.Yoink(person);
             s_pressedOn = 0;
         }

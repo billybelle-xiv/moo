@@ -141,15 +141,47 @@ public unsafe class YoinkService : IDisposable
         public nint CopyAddress;
         public int Frames;
         public bool Started;
+        public double LoadSeconds;
 
         public void Go(Step next) { Step = next; Clock.Restart(); Frames = 0; }
     }
 
-    // One after another: each one needs its own free slot.
+    // Asked for one after another (each one needs its own free slot), but they load side by side:
+    // someone with a lot of mods can take a minute, and nobody should have to wait for that.
+    private const int LoadingAtOnce = 3;
+    private const double LoadingSlot = 1.5; // after this long, the next person can start too
     private readonly List<Job> _jobs = [];
     private int _arrived, _missed;
 
-    public bool Busy => _jobs.Count > 0;
+    /// <summary>Still asking for people? (Whoever is here but loading doesn't count.)</summary>
+    public bool Busy => Waiting > 0;
+
+    /// <summary>How many still have to come over.</summary>
+    public int Waiting
+    {
+        get
+        {
+            int count = 0;
+            foreach(var job in _jobs)
+                if(job.Step is not (Step.Draw or Step.Settle))
+                    count++;
+            return count;
+        }
+    }
+
+    /// <summary>Changed your mind: whoever hasn't been asked for yet stays where they are.</summary>
+    public void Stop()
+    {
+        int left = _jobs.RemoveAll(job =>
+        {
+            if(job.Step != Step.Show)
+                return false;
+            _hideService.EndExempt(job.SourceId);
+            return true;
+        });
+        if(left > 0)
+            Brio.NotifyInfo($"Stopped. {left} {(left == 1 ? "person" : "people")} stayed where they are.");
+    }
 
     /// <summary>Someone who can be yoinked: a player or NPC standing around in the world (not you).</summary>
     public bool CanYoink(IGameObject? obj)
@@ -193,7 +225,7 @@ public unsafe class YoinkService : IDisposable
     {
         if(!Available || !_gPoseService.IsGPosing)
             return;
-        if(!Busy)
+        if(_jobs.Count == 0)
             _arrived = _missed = 0;
 
         foreach(var person in people)
@@ -220,14 +252,35 @@ public unsafe class YoinkService : IDisposable
         ForgetGoneCopies();
         if(_jobs.Count == 0)
             return;
-        var job = _jobs[0];
+        if(!_gPoseService.IsGPosing)
+        {
+            _jobs.Clear();
+            return;
+        }
+
+        Job? next = null;
+        int loading = 0;
+        foreach(var job in _jobs.ToArray())
+        {
+            if(job.Step is Step.Draw or Step.Settle)
+            {
+                if(job.Step == Step.Draw && job.Clock.Elapsed.TotalSeconds < LoadingSlot)
+                    loading++;
+                TryAdvance(job);
+            }
+            else
+            {
+                next ??= job;
+            }
+        }
+        if(next is not null && (next.Step == Step.Arrive || loading < LoadingAtOnce))
+            TryAdvance(next);
+    }
+
+    private void TryAdvance(Job job)
+    {
         try
         {
-            if(!_gPoseService.IsGPosing)
-            {
-                _jobs.Clear();
-                return;
-            }
             Advance(job);
         }
         catch(Exception ex)
@@ -294,9 +347,13 @@ public unsafe class YoinkService : IDisposable
                 var draw = ((NativeGameObject*)copy.Address)->DrawObject;
                 bool ready = draw != null && draw->IsVisible && Capability<ActionTimelineCapability>(copy) is not null;
                 if(ready)
-                    job.Go(Step.Settle);
-                else if(job.Clock.Elapsed.TotalSeconds > 20)
                 {
+                    job.LoadSeconds = job.Clock.Elapsed.TotalSeconds;
+                    job.Go(Step.Settle);
+                }
+                else if(job.Clock.Elapsed.TotalSeconds > 60)
+                {
+                    Brio.Log.Info($"[Yoink] {ProblemReport.Who(job.Name)} is still loading after a minute (model: {draw != null}, visible: {draw != null && draw->IsVisible}).");
                     Arrived(job, copy); // they're there, just slow to load: leave them be
                 }
                 return;
@@ -338,9 +395,7 @@ public unsafe class YoinkService : IDisposable
         int free = manager == null ? -1 : (int)manager->CalculateNextAvailableIndex(false);
         if(free < 0)
         {
-            int waiting = _jobs.Count;
-            _missed += waiting - 1;
-            _jobs.RemoveRange(1, waiting - 1);
+            _missed += _jobs.RemoveAll(other => other != job && other.Step == Step.Show);
             Finish(job, false, "GPose is full. Remove someone first.");
             return;
         }
@@ -431,7 +486,7 @@ public unsafe class YoinkService : IDisposable
         int matched = moment.Apply(native);
         if(_config.Configuration.Interface.YoinkFreezes && Capability<ActionTimelineCapability>(copy) is { } timeline)
             timeline.SetOverallSpeedOverride(0f);
-        Brio.Log.Info($"[Yoink] {ProblemReport.Who(job.Name)} is here ({matched} of {moment.Parts.Count} animation parts at the same moment).");
+        Brio.Log.Info($"[Yoink] {ProblemReport.Who(job.Name)} is here ({matched} of {moment.Parts.Count} animation parts at the same moment, loaded in {job.LoadSeconds:0.0} s).");
     }
 
     private void Arrived(Job job, ICharacter copy)

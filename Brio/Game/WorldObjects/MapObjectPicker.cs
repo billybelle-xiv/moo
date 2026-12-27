@@ -79,7 +79,6 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
     private bool _picking;
 
     // A click is "press and let go without moving": dragging turns the camera like normal.
-    private Vector2 _pressAt;
     private nint _pressedOn;
     private Piece? _pressedPiece;    // what you pressed on (the hover can change before you let go)
     private bool _pressedInScene;
@@ -334,8 +333,7 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
             var mouse = ImGui.GetMousePos();
             bool overWindow = ImGui.IsWindowHovered(ImGuiHoveredFlags.AnyWindow) || ImGui.IsAnyItemActive();
             // While you're turning or moving the camera, don't hunt for things under the mouse.
-            bool dragging = ImGui.IsMouseDragging(ImGuiMouseButton.Left, 5f)
-                            || ImGui.IsMouseDown(ImGuiMouseButton.Right) || ImGui.IsMouseDown(ImGuiMouseButton.Middle);
+            bool dragging = global::Brio.Game.Input.WorldMouse.LeftDragging || global::Brio.Game.Input.WorldMouse.Looking; // (ImGui never hears about buttons that aren't on a window)
             overWindow |= dragging;
 
             Piece? hovered = null;
@@ -417,9 +415,8 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
                     }
                 }
 
-                if(ImGui.IsMouseClicked(ImGuiMouseButton.Left))
+                if(!overWindow && global::Brio.Game.Input.WorldMouse.LeftPressed)
                 {
-                    _pressAt = mouse;
                     _pressedOn = h.Address;
                     _pressedPiece = h;
                     _pressedInScene = inScene;
@@ -432,18 +429,17 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
                     SetOutline(_panelHover);
                 else
                     ClearOutline();
-                if(ImGui.IsMouseClicked(ImGuiMouseButton.Left))
+                if(!overWindow && global::Brio.Game.Input.WorldMouse.LeftPressed)
                 {
-                    _pressAt = mouse;
                     _pressedOn = 0;
                     _pressedPiece = null;
                 }
             }
             // A quick click (press and let go without dragging) picks what you pressed on, even if
             // the game moved things in between (clicking something targetable targets it too).
-            if(ImGui.IsMouseReleased(ImGuiMouseButton.Left))
+            if(global::Brio.Game.Input.WorldMouse.LeftReleased)
             {
-                if(_pressedOn != 0 && _pressedPiece is { } piece && Vector2.Distance(mouse, _pressAt) <= 5f)
+                if(_pressedOn != 0 && _pressedPiece is { } piece && global::Brio.Game.Input.WorldMouse.LeftClicked)
                     Pick(piece, _pressedInScene, _pressedShift);
                 _pressedOn = 0;
                 _pressedPiece = null;

@@ -97,6 +97,7 @@ public class GameInputService : IDisposable
             {
                 mouseFrame->ButtonsPressed &= ~MouseState.Left;
                 mouseFrame->ButtonsClicked &= ~MouseState.Left;
+                WorldMouse.AddWheel(mouseFrame->ScrollValue);
                 mouseFrame->ScrollValue = 0;
             }
 

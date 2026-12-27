@@ -157,7 +157,7 @@ public unsafe partial class ScatterBrushWindow
 
     private void PlaceWeb()
     {
-        bool looking = ImGui.IsMouseDown(ImGuiMouseButton.Right) || ImGui.IsMouseDown(ImGuiMouseButton.Middle);
+        bool looking = global::Brio.Game.Input.WorldMouse.Looking;
         var draw = ImGui.GetBackgroundDrawList();
         for(int i = 0; i < _spots.Count; i++)
         {
@@ -168,11 +168,12 @@ public unsafe partial class ScatterBrushWindow
         if(looking || ImGui.IsWindowHovered(ImGuiHoveredFlags.AnyWindow) || ImGui.IsAnyItemActive())
             return;
         HoldsMouse = true;
+        global::Brio.Game.Input.WorldMouse.TakeWheel(); // nothing to turn here: don't save it up for another tab
         if(!UnderMouse(out var at, out var up))
             return;
         at += up * 0.008f; // just off the wall
         Marker(at, at);
-        if(!ImGui.IsMouseClicked(ImGuiMouseButton.Left) || _spots.Count >= 12 || _spots.Exists(s => Vector3.Distance(s, at) < 0.03f))
+        if(!global::Brio.Game.Input.WorldMouse.LeftPressed || _spots.Count >= 12 || _spots.Exists(s => Vector3.Distance(s, at) < 0.03f))
             return;
         _spots.Add(at);
         if(_cornerWeb && _spots.Count == 3 && Decor is { } decor)

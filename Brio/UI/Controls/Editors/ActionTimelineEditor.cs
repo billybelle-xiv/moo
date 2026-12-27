@@ -153,8 +153,11 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
         if(ImBrio.FontIconButtonRight("reset", FontAwesomeIcon.Undo, 1, "Reset Animation", _capability.HasOverride))
         {
             _capability.Reset();
-            _cutsceneManager.StopPlayback();
-            _cutsceneManager.CameraPath = null;
+            if(_cutsceneManager is not null) // (the small section in the main window has no cutscene part)
+            {
+                _cutsceneManager.StopPlayback();
+                _cutsceneManager.CameraPath = null;
+            }
             _cameraPath = string.Empty;
         }
 

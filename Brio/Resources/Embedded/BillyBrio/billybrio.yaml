@@ -406,6 +406,17 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.0.96"
+    date: "December 26th 2026"
+    tagline: "Yoink, but faster"
+    items:
+      - "Yoink all: people load side by side now, so one person with a lot of mods doesn't hold up everyone behind them. Pressed it by accident? Open the menu again and press Stop."
+      - "Yoinked people who take long to load are frozen in the right spot when they're ready, instead of being left moving."
+      - "Fixed: clicking people in the world could do nothing in Yoink. The same goes for clicks in Pick from the map, and clicks and the mouse wheel in Decorate."
+      - "Fixed: Dynamic Face Control (Camera, Position and Actor) could do nothing on yoinked people. It turns the eyes, head and body the same way Face camera does now, for everyone, so it looks smoother too."
+      - "Dynamic Face Control: Position starts at your camera instead of a far corner of the map, and picking an actor again after a reset works."
+      - "Fixed: Reset Animation in the main window made the rest of that section disappear for a moment."
+
   - version: "1.0.95"
     date: "December 26th 2026"
     tagline: "Tidying up"
