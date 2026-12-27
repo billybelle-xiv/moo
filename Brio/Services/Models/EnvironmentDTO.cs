@@ -16,4 +16,5 @@ public class EnvironmentDTO // TODO we don't save Advanced Environment data atm
 
     public WeatherId CurrentWeather { get; set; }
     public bool IsWaterFrozen { get; set; }
+    public bool? IsWeatherLocked { get; set; } // null in older scenes
 }

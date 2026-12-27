@@ -112,6 +112,7 @@ public unsafe partial class ScatterBrushWindow : Window, IDisposable
         _on = _painting = _erasing = HoldsMouse = false;
         _live = null;
         _from = null;
+        _spots.Clear();
         _placing = "";
         _folder = null; // the next time gets a folder of its own
     }
@@ -124,7 +125,20 @@ public unsafe partial class ScatterBrushWindow : Window, IDisposable
         _folder = null;
         _live = null;
         _from = null;
+        _spots.Clear();
+        _web = null;
         _pieces.Clear();
+    }
+
+    /// <summary>Every frame, open or not: a garland you deleted from your list takes its string along.</summary>
+    public override void PreOpenCheck()
+    {
+        if(_pieces.Count > 0)
+            _pieces.RemoveAll(p => !p.Object.IsValid);
+        if(Decor is not { Webs.Count: > 0 } decor)
+            return;
+        if(decor.Webs.RemoveAll(w => w.Stroke >= 0 && w.Stroke != _live?.Stroke && !_pieces.Exists(p => p.Stroke == w.Stroke)) > 0)
+            decor.Version++;
     }
 
     public override void Draw()
@@ -140,14 +154,26 @@ public unsafe partial class ScatterBrushWindow : Window, IDisposable
         }
         int tab = _tab;
         ImBrio.ButtonSelectorStrip("scatter_tabs", new Vector2(ImBrio.GetRemainingWidth(), ImBrio.GetLineHeight()), ref _tab, ["Brush", "Strands", "Rings", "My sets"]);
+        int more = _tab - 4;
+        if(ImBrio.ButtonSelectorStrip("scatter_tabs_more", new Vector2(ImBrio.GetRemainingWidth(), ImBrio.GetLineHeight()), ref more, ["Webs", "Window light"]))
+            _tab = more + 4;
         if(tab != _tab)
         {
             (_live, _from) = (null, null);
-            _on &= _tab != 3 && tab != 3;
+            _on &= _tab < 3 && tab < 3;
+            _spots.Clear();
         }
         if(_tab == 3)
         {
             DrawSets();
+        }
+        else if(_tab == 4)
+        {
+            DrawWebs();
+        }
+        else if(_tab == 5)
+        {
+            DrawWindowLight();
         }
         else
         {
@@ -160,7 +186,7 @@ public unsafe partial class ScatterBrushWindow : Window, IDisposable
                 DrawArrangeSettings();
         }
 
-        if(_on && (_tab == 3 ? _placing.Length > 0 : _paints.Count > 0) && !global::Brio.Game.World.FlatBackgroundRenderer.IsCapturing)
+        if(_on && (_tab switch { 3 => _placing.Length > 0, 4 => true, 5 => false, _ => _paints.Count > 0 }) && !global::Brio.Game.World.FlatBackgroundRenderer.IsCapturing)
         {
             try
             {
@@ -168,6 +194,8 @@ public unsafe partial class ScatterBrushWindow : Window, IDisposable
                     Brush();
                 else if(_tab == 3)
                     PlaceSet();
+                else if(_tab == 4)
+                    PlaceWeb();
                 else
                     Arrange();
                 KeepLive();
@@ -254,6 +282,7 @@ public unsafe partial class ScatterBrushWindow : Window, IDisposable
             {
                 _live = null;
                 Remove(p => p.Stroke == last);
+                Unhang(last);
             }
 
         if(_on && _paints.Count > 0 && _tab == 0)

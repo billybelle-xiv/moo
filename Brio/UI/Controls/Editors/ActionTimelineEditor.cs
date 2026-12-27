@@ -988,7 +988,7 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
             var isrunning = _cutsceneManager.IsRunning;
             using(ImRaii.Disabled(isrunning))
             {
-                if(ImBrio.Button("Play", FontAwesomeIcon.Play, new Vector2(-1, 30), centerTest: true))
+                if(ImBrio.Button("Play", FontAwesomeIcon.Play, new Vector2(-1, 30 * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale), centerTest: true))
                 {
                     _cutsceneManager.StartPlayback();
                 }
@@ -998,7 +998,7 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
 
             using(ImRaii.Disabled(!isrunning))
             {
-                if(ImBrio.Button("Stop", FontAwesomeIcon.Stop, new Vector2(-1, 30), centerTest: true))
+                if(ImBrio.Button("Stop", FontAwesomeIcon.Stop, new Vector2(-1, 30 * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale), centerTest: true))
                 {
                     _cutsceneManager.StopPlayback();
                 }

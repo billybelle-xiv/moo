@@ -25,6 +25,7 @@ public sealed unsafe class WorldStop : IDisposable
     /// <summary>What's only frozen because time is stopped. Scenes don't save that as your own choice.</summary>
     public static bool HoldsPhysics => Instance is { _heldPhysics: true };
     public static bool HoldsTime => Instance is { _heldTime: true };
+    public static bool HoldsWeather => Instance is { _heldWeather: true };
     public static bool HoldsWater => Instance is { _heldWater: true };
 
     /// <summary>Time goes on again (a scene is being loaded: people can't appear while it stands still).</summary>

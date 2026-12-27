@@ -24,6 +24,8 @@ public class AnamnesisCharaFileInfo(EntityManager entityManager, ConfigurationSe
     {
         if(actor.TryGetCapability<ActorAppearanceCapability>(out ActorAppearanceCapability? capability) && capability != null)
         {
+            if(file.IsExtendedAppearanceValid)
+                global::Brio.Core.BrioUtilities.ImportShadersFromFile(ref capability._modelShaderOverride, file);
             _ = capability.SetAppearance(file, AppearanceImportOptions.All);
         }
     }

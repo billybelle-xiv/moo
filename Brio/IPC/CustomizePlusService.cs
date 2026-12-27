@@ -164,7 +164,6 @@ public class CustomizePlusService : BrioIPC
         {
             if(gameObj is ICharacter c)
             {
-                string decodedScale = Encoding.UTF8.GetString(Convert.FromBase64String(scale));
                 if(scale.IsNullOrEmpty())
                 {
                     _customizeplusDeleteTemporaryProfile!.InvokeFunc(c.ObjectIndex);
@@ -172,6 +171,7 @@ public class CustomizePlusService : BrioIPC
                 }
                 else
                 {
+                    string decodedScale = Encoding.UTF8.GetString(Convert.FromBase64String(scale));
                     var result = _customizeplusSetTemporaryProfile!.InvokeFunc(c.ObjectIndex, decodedScale);
                     return result.Item2;
                 }

@@ -80,6 +80,16 @@ public unsafe partial class ScatterBrushWindow
         {
             Slider("###arr_sag", ref _sag, 0f, 3f, "Sag: %.2f m", "How far the middle hangs down.");
             Slider("###arr_lift", ref _lift, 0f, 8f, "Height over the ground: %.2f m", "Only for ends you clicked on the ground. Ends on a wall or beam stay right there.");
+            ImBrio.Checkbox("Show the string###arr_string", ref _string);
+            ImBrio.AttachToolTip("Draws the string they hang on.");
+            if(_string)
+            {
+                ImGui.SameLine();
+                ImGui.ColorEdit4("###arr_string_color", ref _stringColor, ImGuiColorEditFlags.NoInputs);
+                float mm = _stringThick * 1000f;
+                Slider("###arr_string_thick", ref mm, 0.5f, 30f, "String: %.1f mm", "How thick the string is.", ImGuiSliderFlags.Logarithmic);
+                _stringThick = mm / 1000f;
+            }
         }
         if(shape == Shape.Curtain)
         {
@@ -241,13 +251,15 @@ public unsafe partial class ScatterBrushWindow
             _live = null; // you took something out of it by hand: it's yours now
             return;
         }
-        var settings = (_between, _sag, _lift, _columns, _drop, _ring, (_face, _spin, _size, _sizeMix, _tilt, string.Join("|", _paints.Select(p => p.Path))));
+        var settings = (_between, _sag, _lift, _columns, _drop, _ring, (_face, _spin, _size, _sizeMix, _tilt, string.Join("|", _paints.Select(p => p.Path)), (_string, _stringThick, _stringColor)));
         if(!live.Growing && settings.Equals(live.Settings))
             return;
         if(_paints.Exists(p => p.Bounds is { IsCompleted: false }))
             return; // still being measured
         bool changed = !settings.Equals(live.Settings);
         live.Settings = settings;
+        if(changed)
+            HangString(live);
 
         var spots = SpotsOf(live, Math.Min(MostInOne, Most - _pieces.Count + live.Made.Count));
         for(int i = live.Made.Count - 1; i >= 0; i--)
@@ -371,7 +383,12 @@ public unsafe partial class ScatterBrushWindow
             var anchor = new Vector3(spots.Average(s => s.X), spots.Min(s => s.Y), spots.Average(s => s.Z));
             Directory.CreateDirectory(SetFolder);
             var name = SafeFile.Name(_setName.Trim(), "Set");
-            SafeFile.Write(Path.Combine(SetFolder, $"{name}.set"), MessagePackSerializer.Serialize(things.ConvertAll(t => WorldObjectDTO.ToDTO(t, anchor))));
+            SafeFile.Write(Path.Combine(SetFolder, $"{name}.set"), MessagePackSerializer.Serialize(things.ConvertAll(t =>
+            {
+                var dto = WorldObjectDTO.ToDTO(t, anchor);
+                dto.HeldBy = null; // a set stands on its own
+                return dto;
+            })));
             Brio.PopToast($"Saved \"{name}\" with {things.Count} objects.", "BillyBrio");
             _sets = null;
             _setName = "";

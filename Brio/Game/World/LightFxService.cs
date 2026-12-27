@@ -242,7 +242,7 @@ public unsafe class LightFxService : IDisposable
         var fx = Get(light);
         fx.Follow = follow;
         fx.Target = target;
-        fx.TargetName = target?.FriendlyName;
+        fx.TargetName = target?.FriendlyName ?? fx.TargetName; // (from a scene, and they haven't loaded yet)
         fx.Bone = Math.Clamp(bone, 0, Bones.Length - 1);
         fx.HasOffset = false; // measured again from where the light is now
         fx.LastPosition = new(float.NaN);
@@ -303,6 +303,7 @@ public unsafe class LightFxService : IDisposable
             _fx.Clear(); // the lights are gone too
             FilmLook.Reset();
             LightTools.Reset();
+            global::Brio.Game.WorldObjects.HeldObjects.Clear();
         }
     }
 
@@ -320,6 +321,18 @@ public unsafe class LightFxService : IDisposable
     private void OnUpdate(IFramework framework)
     {
         LightTools.Update();
+        if(_gPoseService.IsGPosing)
+        {
+            try
+            {
+                global::Brio.Game.WorldObjects.HeldObjects.Update(_entityManager);
+            }
+            catch(Exception ex)
+            {
+                Brio.Log.Warning(ex, "[Hold] Something slipped out of a hand, so everything was let go.");
+                global::Brio.Game.WorldObjects.HeldObjects.Clear();
+            }
+        }
         if(_fx.Count == 0 || !_gPoseService.IsGPosing)
             return;
         try
@@ -739,7 +752,7 @@ public unsafe class LightFxService : IDisposable
     }
 
     /// <summary>A light shines along its own Z axis: turn it so Z points along dir.</summary>
-    private static Quaternion LookRotation(Vector3 dir)
+    internal static Quaternion LookRotation(Vector3 dir)
     {
         var up = MathF.Abs(Vector3.Dot(dir, Vector3.UnitY)) > 0.99f ? Vector3.UnitX : Vector3.UnitY;
         var x = Vector3.Normalize(Vector3.Cross(up, dir));

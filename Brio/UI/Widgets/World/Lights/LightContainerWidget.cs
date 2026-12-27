@@ -40,6 +40,13 @@ public class LightContainerWidget(LightContainerCapability capability) : Widget<
                 global::Brio.Game.World.CameraFilter.CompareOn = !global::Brio.Game.World.CameraFilter.CompareOn;
         ImBrio.AttachToolTip(global::Brio.Game.World.CameraFilter.CompareOn ? "Without your camera filter and BillyBloom. Click to bring them back."
             : "The same, but it stays: click for the picture without your camera filter and BillyBloom, click again to come back.");
+        if(ImGui.Button("Moods...###open_moods"))
+            global::Brio.UI.Windows.Specialized.StudioWindow.Instance?.Show(3);
+        ImBrio.AttachToolTip("Weather, time, lights and filter together, with one click.");
+        ImGui.SameLine();
+        if(ImGui.Button("Sparkling eyes...###open_eyes"))
+            global::Brio.UI.Windows.Specialized.StudioWindow.Instance?.Show(4);
+        ImBrio.AttachToolTip("A tiny light that makes the eyes shine.");
         DrawLightSetups();
         DrawColorSchemes();
         ImGui.Spacing();

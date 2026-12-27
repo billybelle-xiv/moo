@@ -115,9 +115,9 @@ public class ActorAppearanceCapability : ActorCharacterCapability
 
     public (bool Has, Guid Id) HasDesignOverride()
     {
-        if(IsDesignOverridden && SelectedDesign.id.HasValue)
+        if(IsDesignOverridden && CurrentDesign.id.HasValue)
         {
-            return (true, SelectedDesign.id.Value);
+            return (true, CurrentDesign.id.Value);
         }
 
         return (false, Guid.Empty);
@@ -433,7 +433,8 @@ public class ActorAppearanceCapability : ActorCharacterCapability
         _originalAppearance ??= _actorAppearanceService.GetActorAppearance(Character);
         _ = await _actorAppearanceService.SetCharacterAppearance(Character, appearance, options, forceRedaw);
 
-        if(options.HasFlag(AppearanceImportOptions.Shaders))
+        // Hiding someone or changing their clothes leaves your own skin, hair and eye colors alone.
+        if(options.HasFlag(AppearanceImportOptions.Shaders) || !options.HasFlag(AppearanceImportOptions.Customize))
         {
             ApplyShaderOverride();
         }

@@ -54,8 +54,15 @@ public class WorldObjectDTO
             dto.SeeThrough = fur.Transparency;
         }
 
+        HeldObjects.Take(dto, gameObject);
         return dto;
     }
+
+    // BillyBrio: in someone's hand (null = not)
+    public string? HeldBy { get; set; }
+    public bool HeldRight { get; set; }
+    public Vector3 HeldOffset { get; set; }
+    public Quaternion HeldTurn { get; set; }
 
     public string FriendlyName { get; set; } = string.Empty;
     public WorldObjectType ObjectType { get; set; }

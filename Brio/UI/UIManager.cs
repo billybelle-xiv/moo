@@ -112,6 +112,7 @@ public class UIManager : IDisposable
             ReportWindow reportWindow,
             CatalogWindow furnitureCatalogWindow,
             ScatterBrushWindow scatterBrushWindow,
+            StudioWindow studioWindow,
             ReferenceImageService referenceImageService,
 
             ModalManager modalManager,
@@ -184,6 +185,7 @@ public class UIManager : IDisposable
         _windowSystem.AddWindow(_reportWindow);
         _windowSystem.AddWindow(_catalogWindow);
         _windowSystem.AddWindow(scatterBrushWindow);
+        _windowSystem.AddWindow(studioWindow);
 
         _gPoseService.OnGPoseStateChange += OnGPoseStateChange;
         _configurationService.OnConfigurationChanged += ApplySettings;

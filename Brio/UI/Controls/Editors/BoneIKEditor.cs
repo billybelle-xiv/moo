@@ -22,7 +22,7 @@ public class BoneIKEditor
 
         using(ImRaii.Disabled(posing?.SkeletonPosing.PoseInfo.HasIKStacks is false))
         using(ImRaii.PushFont(UiBuilder.IconFont))
-            if(ImGui.Button($"{FontAwesomeIcon.BreadSlice.ToIconString()}###clear_ik", new Vector2(-1, 26)))
+            if(ImGui.Button($"{FontAwesomeIcon.BreadSlice.ToIconString()}###clear_ik", new Vector2(-1, 26 * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale)))
                 posing?.SkeletonPosing.ResetIK();
         ImBrio.AttachToolTip($"Bake IK Changes{(!posing?.SkeletonPosing.PoseInfo.HasIKStacks ?? false ? ".\n\nAfter enabling IK & have made a change with IK use this to...\nBake('Lock in') all IK changes into the pose using this button." : "")}");
 

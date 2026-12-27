@@ -98,7 +98,9 @@ public static class NumericsExtensions
 
     public static bool IsApproximatelySame(this Quaternion me, Quaternion other, float tolerance = 0.000001f)
     {
-        return Quaternion.Dot(me, other) >= 1 - tolerance;
+        // By how far apart they are, not by their dot product: that one calls everything under 0.16 degrees the same,
+        // so slow turns got stuck. (A quaternion and its negative are the same turn.)
+        return MathF.Min((me - other).LengthSquared(), (me + other).LengthSquared()) <= 0.04f * tolerance;
     }
 
     public static Vector4 ToOpaqueNormalizedColor(this Vector4 color) => new(

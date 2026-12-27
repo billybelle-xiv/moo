@@ -40,6 +40,7 @@ public class SceneMetaDataDTO
     // One-click flat color background; null in older scene files.
     public global::Brio.Game.World.FlatBackgroundSettings? FlatBackground { get; set; }
     public global::Brio.Game.World.ParticleSettings? Particles { get; set; }
+    public global::Brio.Game.World.DecorSettings? Decor { get; set; } // window shadows, webs and strings
 
     // The game's own GPose settings (sliders, light colors...); null in older scene files.
     public global::Brio.Game.GPose.VanillaGPoseSettingsDTO? VanillaGPose { get; set; }

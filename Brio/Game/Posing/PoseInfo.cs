@@ -113,18 +113,14 @@ public class BonePoseInfo(BonePoseInfoId id, PoseInfo parent)
         ikInfo ??= DefaultIK;
         var calc = original.HasValue ? transform.CalculateDiff(original.Value) : transform;
 
+        calc.Filter(applyTo);
+
+        // (after leaving out what isn't wanted: a bone nothing happens to doesn't need a step)
         if(calc.IsApproximatelySame(Transform.Identity))
             return null;
 
         var transformIndex = GetTransformIndex(prop, ikInfo.Value, forceNewStack);
         mirrorMode ??= MirrorMode;
-
-        var existing = _stacks[transformIndex].Transform;
-
-        calc.Filter(applyTo);
-
-        if(Transform.Identity.IsApproximatelySame(calc + existing))
-            return null;
 
         if(mirrorMode == PoseMirrorMode.Copy)
         {

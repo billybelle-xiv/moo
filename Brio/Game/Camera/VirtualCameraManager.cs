@@ -286,6 +286,7 @@ public class VirtualCameraManager : IDisposable
         oldCamera.CopyPropertiesTo(newCamera.VirtualCamera);
         newCamera.VirtualCamera.Rotation = oldCamera.Rotation;
         newCamera.VirtualCamera.Dolly = oldCamera.Dolly?.Clone(); // its own copy, not a shared one
+        newCamera.VirtualCamera.Frame = oldCamera.Frame?.Clone();
 
         if(oldCameraEntity.CameraType == CameraType.Free)
         {
@@ -295,6 +296,8 @@ public class VirtualCameraManager : IDisposable
         else
         {
             newCamera.VirtualCamera.PositionOffset = oldCamera.PositionOffset;
+            newCamera.VirtualCamera.TargetOffset = oldCamera.TargetOffset; // who it's looking at
+            newCamera.VirtualCamera.SelectedActorName = oldCamera.SelectedActorName;
             newCamera.VirtualCamera.Angle = oldCamera.Angle;
             newCamera.VirtualCamera.Pan = oldCamera.Pan;
         }
@@ -306,6 +309,8 @@ public class VirtualCameraManager : IDisposable
         if(oldCameraEntity.CameraType == CameraType.Free)
         {
             newCamera.VirtualCamera.FreeCamValues.DelimitAngle = oldCamera.FreeCamValues.DelimitAngle;
+            newCamera.VirtualCamera.FreeCamValues.Move2D = oldCamera.FreeCamValues.Move2D;
+            newCamera.VirtualCamera.FreeCamValues.IsMovementEnabled = oldCamera.FreeCamValues.IsMovementEnabled;
             newCamera.VirtualCamera.FreeCamValues.MovementSpeed = oldCamera.FreeCamValues.MovementSpeed;
             newCamera.VirtualCamera.FreeCamValues.MouseSensitivity = oldCamera.FreeCamValues.MouseSensitivity;
         }

@@ -25,10 +25,10 @@ public static class KeybindEditor
             if(vk is > VirtualKey.NO_KEY and <= VirtualKey.XBUTTON2)
                 continue;
 
-            if(vk is VirtualKey.KANA && vk <= VirtualKey.MODECHANGE)
+            if(vk is >= VirtualKey.KANA && vk <= VirtualKey.MODECHANGE)
                 continue;
 
-            if(vk is VirtualKey.LWIN && vk <= VirtualKey.SLEEP)
+            if(vk is >= VirtualKey.LWIN && vk <= VirtualKey.SLEEP)
                 continue;
 
             if(vk is VirtualKey.SCROLL)

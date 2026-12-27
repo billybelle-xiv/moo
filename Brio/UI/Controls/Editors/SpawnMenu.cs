@@ -177,6 +177,13 @@ public class SpawnMenu
                 }
                 ImBrio.AttachToolTip("Paint flowers, candles or presents onto the ground, hang them up as strands, or put them in rings and rows.");
 
+                if(ImBrio.IconButtonWithText(FontAwesomeIcon.HandPeace, "Quick Studio", buttonSize))
+                {
+                    global::Brio.UI.Windows.Specialized.StudioWindow.Instance?.Show(0);
+                    ImGui.CloseCurrentPopup();
+                }
+                ImBrio.AttachToolTip("Ready-made hands, things to hold, poses for two, moods and sparkling eyes.");
+
                 if(ImBrio.IconButtonWithText(FontAwesomeIcon.Cubes, "Prop", buttonSize))
                 {
                     _worldObjectService.SpawnProp(new FFXIVClientStructs.FFXIV.Client.Graphics.Scene.WeaponCreateInfo

@@ -17,6 +17,7 @@ public class InputManagerService : MediatorSubscriberBase
     private readonly VirtualKey[] _keys;
     private readonly bool[] _wasDown;
     private readonly HashSet<VirtualKey> _keysUpLastFrame = [];
+    private readonly Dictionary<VirtualKey, (bool Ctrl, bool Shift, bool Alt)> _withKey = []; // what was held while each key was down
 
     public static InputManagerService Instance { get; private set; } = null!;
 
@@ -57,6 +58,15 @@ public class InputManagerService : MediatorSubscriberBase
 
             if(_wasDown[i] && !isDown)
                 _keysUpLastFrame.Add(_keys[i]);
+
+            // Letting go of Ctrl a moment before Z is still Ctrl+Z.
+            if(isDown && !_wasDown[i])
+                _withKey[_keys[i]] = (false, false, false);
+            if(isDown)
+            {
+                var held = _withKey.GetValueOrDefault(_keys[i]);
+                _withKey[_keys[i]] = (held.Ctrl || _keyState[VirtualKey.CONTROL], held.Shift || _keyState[VirtualKey.SHIFT], held.Alt || _keyState[VirtualKey.MENU]);
+            }
 
             _wasDown[i] = isDown;
         }
@@ -100,10 +110,11 @@ public class InputManagerService : MediatorSubscriberBase
         if(!ctrl && !shift && !alt)
             return true;
 
-        return Held(ctrl, VirtualKey.CONTROL) && Held(shift, VirtualKey.SHIFT) && Held(alt, VirtualKey.MENU);
+        var along = exactly ? Instance._withKey.GetValueOrDefault(value.Key) : default;
+        return Held(ctrl, VirtualKey.CONTROL, along.Ctrl) && Held(shift, VirtualKey.SHIFT, along.Shift) && Held(alt, VirtualKey.MENU, along.Alt);
 
-        bool Held(bool wanted, VirtualKey key)
-            => wanted ? Instance.IsKeyDown(key) : !exactly || value.Key == key || !Instance.IsKeyDown(key);
+        bool Held(bool wanted, VirtualKey key, bool before)
+            => wanted ? before || Instance.IsKeyDown(key) : !exactly || value.Key == key || !(before || Instance.IsKeyDown(key));
     }
 
     public static bool ActionKeysPressedLastFrame(InputAction action)

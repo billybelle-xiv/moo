@@ -466,13 +466,13 @@ public class LibraryWindow : Window, IDisposable
 
                     int offset = 200;
                     if(isPoseModal)
-                        offset += 30;
+                        offset += 30 + (int)(25 * (Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale - 1f));
 
                     ImGui.SetCursorPosX(ImGui.GetCursorPosX() + (ImBrio.GetRemainingWidth() - (offset + ImGui.GetStyle().ItemSpacing.X)));
 
                     if(isPoseModal)
                     {
-                        if(ImBrio.Button("##importPoseOptionButton", FontAwesomeIcon.Cog, new Vector2(25, 0), tooltip: "Import Options"))
+                        if(ImBrio.Button("##importPoseOptionButton", FontAwesomeIcon.Cog, new Vector2(25 * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale, 0), tooltip: "Import Options"))
                         {
                             ImGui.OpenPopup("import_options_popup_lib");
                         }

@@ -100,7 +100,7 @@ public class EntityManagerWidget(EntitManagerCapability capability) : Widget<Ent
 
             ImBrio.VerticalSeparator(24, 1);
 
-            if(ImBrio.HoldButton("manager_destroyall", "", FontAwesomeIcon.Bomb, 1f, new(40, 0), centerTest: true, tooltip: "[HOLD TO DESTROY ALL]", onlyIcon: true))
+            if(ImBrio.HoldButton("manager_destroyall", "", FontAwesomeIcon.Bomb, 1f, new(40 * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale, 0), centerTest: true, tooltip: "[HOLD TO DESTROY ALL]", onlyIcon: true))
             {
                 Capability.DestroyAllSelected();
             }

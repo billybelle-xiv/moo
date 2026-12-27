@@ -97,6 +97,11 @@ public class PosingWidget(PosingCapability capability) : Widget<PosingCapability
             {
                 DrawNatural();
                 ImGui.Separator();
+                if(ImGui.Selectable("Hand shelf...###open_hands"))
+                    global::Brio.UI.Windows.Specialized.StudioWindow.Instance?.Show(0);
+                if(ImGui.Selectable("Couple poses...###open_couples"))
+                    global::Brio.UI.Windows.Specialized.StudioWindow.Instance?.Show(2);
+                ImGui.Separator();
                 if(ImGui.Selectable("Copy left side → right"))
                     Capability.CopySide(leftToRight: true);
                 if(ImGui.Selectable("Copy right side → left"))

@@ -163,7 +163,7 @@ public class ActorAppearanceService : IDisposable
                         var human = character.GetHuman();
                         if(human != null)
                         {
-                            byte[] data = new byte[108];
+                            byte[] data = new byte[112];
                             fixed(byte* ptr = data)
                             {
                                 if(appearance.ModelCharaId == 0)

@@ -277,6 +277,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
             PhysicsFrozen = _physicsService.IsFreezeEnabled && !global::Brio.Game.World.WorldStop.HoldsPhysics && !global::Brio.Game.World.FlatBackgroundRenderer.HoldsPhysics,
             FlatBackground = global::Brio.Game.World.FlatBackgroundService.Instance?.Settings.Clone(),
             Particles = global::Brio.Game.World.ParticleRenderer.Instance?.Settings.Clone(),
+            Decor = DecorNow(),
             VanillaGPose = ConfigurationService.Instance.Configuration.Interface.SaveVanillaGPoseSettings
                 ? global::Brio.Game.GPose.VanillaGPoseSettings.Capture()
                 : null,
@@ -410,6 +411,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
             scene.Environment = new EnvironmentDTO
             {
                 CurrentWeather = wc.EnvironmentService.CurrentWeather,
+                IsWeatherLocked = wc.EnvironmentService.WeatherOverrideEnabled && !global::Brio.Game.World.WorldStop.HoldsWeather,
                 IsTimeFrozen = wc.TimeService.IsTimeFrozen && !global::Brio.Game.World.WorldStop.HoldsTime,
                 EorzeaTime = wc.TimeService.EorzeaTime,
                 DayOfMonth = wc.TimeService.DayOfMonth,
@@ -652,6 +654,13 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
                 particles.Settings = savedMeta.Particles.Clone();
                 particles.RestoreSpot();
             }
+            if(savedMeta?.Decor is not null && global::Brio.Game.World.ParticleRenderer.Instance is { } hung)
+            {
+                var decor = savedMeta.Decor.Clone();
+                if(!exactPositions)
+                    decor.MoveBy((_objectTable.LocalPlayer?.Position ?? decor.SavedAround) - decor.SavedAround);
+                hung.Decor = decor;
+            }
 
             // The game's own GPose settings.
             if(savedMeta?.VanillaGPose is not null && ConfigurationService.Instance.Configuration.Interface.SaveVanillaGPoseSettings)
@@ -697,6 +706,8 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
             var wrc = environmentEntity.GetCapability<WorldRenderingCapability>();
 
             wc.EnvironmentService.CurrentWeather = scene.Environment.CurrentWeather;
+            if(scene.Environment.IsWeatherLocked is { } locked)
+                wc.EnvironmentService.WeatherOverrideEnabled = locked;
             wc.TimeService.IsTimeFrozen = scene.Environment.IsTimeFrozen;
             wc.TimeService.EorzeaTime = scene.Environment.EorzeaTime;
             wc.TimeService.DayOfMonth = scene.Environment.DayOfMonth;
@@ -904,6 +915,14 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
         return true;
     }
 
+    private global::Brio.Game.World.DecorSettings? DecorNow()
+    {
+        var decor = global::Brio.Game.World.ParticleRenderer.Instance?.Decor.Clone();
+        if(decor is not null)
+            decor.SavedAround = _objectTable.LocalPlayer?.Position ?? Vector3.Zero;
+        return decor;
+    }
+
     // Only one MCDF can load at a time, so scene actors take turns.
     private static readonly System.Threading.SemaphoreSlim _mcdfGate = new(1, 1);
 
@@ -974,12 +993,12 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
                 if(!mcdfReloaded)
                 {
                     var applyGlamourer = _glamourerService.IsAvailable && actorFile.HasGlamourer
-                        && (actorFile.GlamourerDesignBase64 is not null || actorFile.GlamourerDesign is not null);
+                        && (!string.IsNullOrEmpty(actorFile.GlamourerDesignBase64) || actorFile.GlamourerDesign is not null);
 
                     if(applyGlamourer)
                     {
                         Brio.Log.Verbose("Applying glamourer design for actor: " + ProblemReport.Who(actorEntity.FriendlyName));
-                        if(actorFile.GlamourerDesignBase64 is not null)
+                        if(!string.IsNullOrEmpty(actorFile.GlamourerDesignBase64))
                         {
                             _glamourerService.SetState(actorEntity.GameObject, actorFile.GlamourerDesignBase64);
                         }

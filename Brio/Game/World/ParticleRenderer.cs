@@ -28,7 +28,7 @@ namespace Brio.Game.World;
 /// Drawn on the finished picture before the game's windows and ReShade (like the background bloom).
 /// With BillyDrop on, drawn right after BillyDrop's own pass instead, which would paint over them.
 /// </summary>
-public unsafe class ParticleRenderer : IDisposable
+public unsafe partial class ParticleRenderer : IDisposable
 {
     // No double quotes in here (it's inside a C# verbatim string).
     private const string ShaderSource = @"
@@ -2563,7 +2563,7 @@ float4 PSMirror(FullOut i) : SV_Target
         set => _config.Configuration.Interface.Particles = value;
     }
 
-    private bool ShouldRun => !_failed && Settings.Enabled && FilmLook.InGPose;
+    private bool ShouldRun => !_failed && (Settings.Enabled || HasDecor) && FilmLook.InGPose;
 
     public CoinPurse Coins => _coins;
 
@@ -2627,7 +2627,11 @@ float4 PSMirror(FullOut i) : SV_Target
                 ReleasePictures();
                 _lastTick = 0;
                 if(!FilmLook.InGPose)
+                {
                     _rootOf = null; // a new GPose, a new picture
+                    if(Decor.Window || Decor.Webs.Count > 0)
+                        Decor = new DecorSettings();
+                }
                 return;
             }
             if(_device == null && !Initialize())
@@ -2788,8 +2792,8 @@ float4 PSMirror(FullOut i) : SV_Target
 
             foreach(var (name, part, on) in new[]
             {
-                ("particles_front", Part.OnlyFront, Settings.ShowFront || Settings.Extras()),
-                ("particles_behind", uncut ? Part.OnlyBehindUncut : Part.OnlyBehind, Settings.ShowBehind || Settings.Circle),
+                ("particles_front", Part.OnlyFront, HasDecor || (Settings.Enabled && (Settings.ShowFront || Settings.Extras()))),
+                ("particles_behind", uncut ? Part.OnlyBehindUncut : Part.OnlyBehind, HasDecor || (Settings.Enabled && (Settings.ShowBehind || Settings.Circle))),
             })
             {
                 if(!on)
@@ -2881,13 +2885,14 @@ float4 PSMirror(FullOut i) : SV_Target
                 return;
             if(!MakeValues(desc, depthUv, out var v, out uint count))
                 return;
-            bool front = Settings.ShowFront && (part is Part.Everything or Part.Together or Part.OnlyFront), behind = Settings.ShowBehind && part != Part.OnlyFront;
+            bool on = Settings.Enabled, decor = HasDecor;
+            bool front = on && Settings.ShowFront && (part is Part.Everything or Part.Together or Part.OnlyFront), behind = on && Settings.ShowBehind && part != Part.OnlyFront;
             v.Extra = new Vector4(v.Extra.X, front ? 1f : 0f, behind ? 1f : 0f, part == Part.OnlyBehindUncut ? 1f : 0f);
             // On your characters belongs to what's in front; the circle on the floor is split like the rest.
-            bool coat = Settings.OnYou != 0 && (_bodies > 0 || _props > 0) && part is (Part.Everything or Part.Together or Part.OnlyFront);
-            bool circle = Settings.Circle && v.Ring.W > 0f, inFront = part is Part.Everything or Part.Together or Part.OnlyFront, inBack = part != Part.OnlyFront;
-            float ice = inFront ? Math.Clamp(Settings.LensIce, 0f, 1f) : 0f;
-            if(!front && !behind && !coat && !circle && ice <= 0f)
+            bool coat = on && Settings.OnYou != 0 && (_bodies > 0 || _props > 0) && part is (Part.Everything or Part.Together or Part.OnlyFront);
+            bool circle = on && Settings.Circle && v.Ring.W > 0f, inFront = part is Part.Everything or Part.Together or Part.OnlyFront, inBack = part != Part.OnlyFront;
+            float ice = on && inFront ? Math.Clamp(Settings.LensIce, 0f, 1f) : 0f;
+            if(!front && !behind && !coat && !circle && ice <= 0f && !decor)
                 return;
             if(!front && !behind)
                 count = 0;
@@ -2928,6 +2933,8 @@ float4 PSMirror(FullOut i) : SV_Target
                 v.Bodies.W = _lightReady ? 1f : 0f;
                 if(coat || circle)
                     DrawCover(c, target, desc, v, new Vector4(coat ? 1f : 0f, circle && inFront ? 1f : 0f, circle && inBack ? 1f : 0f, 0f), depth, part);
+                if(decor)
+                    DrawDecor(c, target, desc, v, depth, part);
                 for(int pass = 0; pass < (v.Purse.Y > 0f ? 2 : 1); pass++)
                 {
                 if(pass == 1)
@@ -3492,8 +3499,8 @@ float4 PSMirror(FullOut i) : SV_Target
     // ---------- Order, and the 3D surfaces ----------
 
     private static bool IsSheet(int shape) => shape is (>= 14 and <= 17) or (>= 25 and <= 38);
-    private bool NeedsSurface => Settings.Shape is (>= 14 and <= 16) or 21 or (>= 25 and <= 30) or (>= 32 and <= 37);
-    private bool NeedsCoins => Settings.Shape == 31;
+    private bool NeedsSurface => Settings.Enabled && (Settings.Shape is (>= 14 and <= 16) or 21 or (>= 25 and <= 30) or (>= 32 and <= 37));
+    private bool NeedsCoins => Settings.Enabled && Settings.Shape == 31;
 
     // The same random numbers as the shader's Rand(id, 1).
     private static (float X, float Y) FirstRandom(uint id, uint seed)
@@ -4357,6 +4364,7 @@ float4 PSMirror(FullOut i) : SV_Target
         _failed = true;
         Instance = null;
         ReleasePictures();
+        ReleaseDecor();
         Free(_lightSrv); Free(_lightRtv); Free(_light); Free(_surfaceSrv); Free(_surface); Free(_orderSrv); Free(_order);
         Free(_vsSheet); Free(_psSheet); Free(_fine); Free(_psMirror); Free(_psCover); Free(_mirrorSrv); Free(_mirrorRtv); Free(_mirror); Free(_overAll);
         _psMirror = null; _psCover = null; _mirrorSrv = null; _mirrorRtv = null; _mirror = null; _overAll = null;

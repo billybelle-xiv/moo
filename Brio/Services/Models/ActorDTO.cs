@@ -117,7 +117,7 @@ public class ActorDTO
             if(appearanceCapability.HasGlamourerIntegration)
             {
                 actorFile.HasGlamourer = true;
-                actorFile.GlamourerDesignBase64 = appearanceCapability.GetCurrentDesign();
+                actorFile.GlamourerDesignBase64 = appearanceCapability.GetCurrentDesign() is { Length: > 0 } design ? design : null; // (empty: Glamourer couldn't read it)
 
                 if(stae2.Has == true)
                 {

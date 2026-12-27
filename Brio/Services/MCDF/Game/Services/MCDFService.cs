@@ -55,7 +55,7 @@ public class MCDFService : IDisposable
     public Task? UiBlockingComputation { get; private set; }
     public string DataApplicationProgress { get; private set; } = string.Empty;
 
-    public bool IsSavingMCDF => UiBlockingComputation?.Status == TaskStatus.Running;
+    public bool IsSavingMCDF => UiBlockingComputation is { IsCompleted: false }; // (a task made from async code never says Running)
     public bool IsApplyingMCDF => _currentApplicationCount > 0;
 
     //
@@ -145,7 +145,7 @@ public class MCDFService : IDisposable
         var name = gameObject.Name.TextValue;
         var header = LoadedMcdfHeader; // the file asked for now, also when another one is opened meanwhile
 
-        _currentApplicationCount++;
+        Interlocked.Increment(ref _currentApplicationCount);
 
         await (McdfApplicationTask = Task.Run(async () =>
         {
@@ -209,7 +209,7 @@ public class MCDFService : IDisposable
             }
             finally
             {
-                _currentApplicationCount--;
+                Interlocked.Decrement(ref _currentApplicationCount);
 
                 // delete extracted files
                 foreach(var file in actuallyExtractedFiles)
@@ -420,7 +420,7 @@ public class MCDFService : IDisposable
             return;
         }
 
-        _currentApplicationCount++;
+        Interlocked.Increment(ref _currentApplicationCount);
         try
         {
             DataApplicationProgress = "Reading their look";
@@ -465,7 +465,7 @@ public class MCDFService : IDisposable
         }
         finally
         {
-            _currentApplicationCount--;
+            Interlocked.Decrement(ref _currentApplicationCount);
             DataApplicationProgress = string.Empty;
         }
     }

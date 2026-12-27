@@ -505,10 +505,10 @@ public class FileUIHelpers
         using(ImRaii.PushColor(ImGuiCol.Button, UIConstants.Transparent))
         {
             var height = 25 * ImGuiHelpers.GlobalScale;
-            var width = 245;
+            var width = 245 * ImGuiHelpers.GlobalScale;
 
             var butonHeight = 11;
-            var buttonwidth = (width / 8) + 4;
+            var buttonwidth = (245 / 8) + 4; // (these scale themselves)
 
             var buttonSize = new Vector2(buttonwidth, butonHeight);
 
@@ -724,10 +724,26 @@ public class FileUIHelpers
     private static async Task ImportPoseNow(PosingCapability capability, OneOf<PoseFile, CMToolPoseFile, PoseData> rawPoseFile, PoseImporterOptions? options = null,
         TransformComponents? transformComponents = null, bool? applyModelTransformOverride = false)
     {
-        bool isCMP = rawPoseFile.IsT1; // what this one is, not what the last one was
+        // Smart Import picks body or expression for this pose only: your own choice stays for the next one.
+        var (body, expression) = (doBody, doExpression);
+        try
+        {
+            if(smartDefaults)
+                await ResolveSmartImport(capability, rawPoseFile).WaitAsync(new TimeSpan(0, 0, 30));
 
-        if(smartDefaults)
-            await ResolveSmartImport(capability, rawPoseFile).WaitAsync(new TimeSpan(0, 0, 30));
+            ImportResolved(capability, rawPoseFile, options, transformComponents, applyModelTransformOverride);
+        }
+        finally
+        {
+            if(smartDefaults)
+                (doBody, doExpression) = (body, expression);
+        }
+    }
+
+    private static void ImportResolved(PosingCapability capability, OneOf<PoseFile, CMToolPoseFile, PoseData> rawPoseFile, PoseImporterOptions? options,
+        TransformComponents? transformComponents, bool? applyModelTransformOverride)
+    {
+        bool isCMP = rawPoseFile.IsT1; // what this one is, not what the last one was
 
         _lastused = rawPoseFile;
 

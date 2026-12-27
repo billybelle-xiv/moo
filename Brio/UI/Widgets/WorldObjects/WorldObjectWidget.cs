@@ -126,6 +126,8 @@ public class WorldObjectWidget(WorldObjectTransformCapability worldcap) : Widget
         ImBrio.SeparatorText("Transform");
 
         _transformableEditor.Draw($"light_transform_{Capability.Entity.Id}", Capability.BgObjectEntity, 0.1f);
+        if(Capability.GameBgObject is not MapObject && ImGui.Button("Put it in a hand...###object_hold"))
+            global::Brio.UI.Windows.Specialized.StudioWindow.Instance?.Show(1);
 
         if(Capability.GameBgObject is BrioPropObject propObject)
         {

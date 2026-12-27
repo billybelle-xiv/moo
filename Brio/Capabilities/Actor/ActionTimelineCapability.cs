@@ -25,7 +25,7 @@ public class ActionTimelineCapability : ActorCharacterCapability
     public float? SpeedMultiplierOverride { get; private set; }
     public bool IsPaused { get; private set; } = false;
 
-    public bool HasOverride => (SlotedBlendAnimation != 0 || SlotedBaseAnimation != 0) && (HasBaseOverride || HasSpeedMultiplierOverride || DoBaseInterrupt is false || LipsOverride > 0);
+    public bool HasOverride => SlotedBlendAnimation != 0 || SlotedBaseAnimation != 0 || HasBaseOverride || HasSpeedMultiplierOverride || DoBaseInterrupt is false || LipsOverride > 0 || _actionTimelineSlotSpeedOverrides.Count > 0;
 
     public bool DoBaseInterrupt = true;
     public int SlotedBaseAnimation = 0;
@@ -463,6 +463,11 @@ public class ActionTimelineCapability : ActorCharacterCapability
         SlotedBaseAnimation = 0;
         SlotedBlendAnimation = 0;
         LipsOverride = 0;
+        if(_actionTimelineSlotSpeedOverrides.Count > 0)
+        {
+            _actionTimelineSlotSpeedOverrides.Clear();
+            _slotsDirty = true;
+        }
 
         IsPaused = false;
 

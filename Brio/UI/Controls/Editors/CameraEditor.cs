@@ -678,6 +678,7 @@ public static class CameraEditor
                     if(ImBrio.Checkbox("Disable Collision", ref disable))
                     {
                         camera.DisableCollision = disable;
+                        capability.Snapshot();
                     }
 
                     ImGui.SameLine();
@@ -686,6 +687,7 @@ public static class CameraEditor
                     if(ImBrio.Checkbox("Delimit Camera", ref delimit))
                     {
                         camera.DelimitCamera = delimit;
+                        capability.Snapshot();
                     }
                 }
             }

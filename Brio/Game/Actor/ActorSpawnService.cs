@@ -267,13 +267,16 @@ public class ActorSpawnService : MediatorSubscriberBase
         }
     }
 
+    // (the game counts its own list from 0, the object table has those from 200 on)
+    private bool WasCreatedHere(IGameObject obj) => obj.ObjectIndex >= 200 && _createdIndexes.ContainsKey((ushort)(obj.ObjectIndex - 200));
+
     private bool IsYou(IGameObject obj)
     {
         var me = _objectTable.LocalPlayer;
         return me is not null
             && obj.ObjectKind == Dalamud.Game.ClientState.Objects.Enums.ObjectKind.Pc
             && obj.Name.TextValue == me.Name.TextValue
-            && !_createdIndexes.ContainsKey(obj.ObjectIndex); // a spawned copy of you isn't you
+            && !WasCreatedHere(obj); // a spawned copy of you isn't you
     }
 
     /// <summary>
@@ -286,7 +289,7 @@ public class ActorSpawnService : MediatorSubscriberBase
     {
         if(obj is null)
             return false;
-        if(_createdIndexes.ContainsKey(obj.ObjectIndex))
+        if(WasCreatedHere(obj))
             return true;
         if(obj.Name.TextValue.StartsWith("Brio ", StringComparison.Ordinal))
             return true;

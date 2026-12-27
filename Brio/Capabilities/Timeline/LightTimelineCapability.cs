@@ -60,7 +60,9 @@ public unsafe class LightTimelineCapability : LightCapability, ITimelineHost
             var (sampled, _) = SampleLight(frame);
             groups = LightComponents.None;
 
-            if(!current.Position.IsApproximatelySame(sampled.Position))
+            if(!current.Position.IsApproximatelySame(sampled.Position)
+                || !current.Scale.IsApproximatelySame(sampled.Scale)
+                || MathF.Abs(System.Numerics.Quaternion.Dot(System.Numerics.Quaternion.Normalize(current.Rotation), System.Numerics.Quaternion.Normalize(sampled.Rotation))) < 0.999999f)
             {
                 groups |= LightComponents.Position;
             }
@@ -122,13 +124,15 @@ public unsafe class LightTimelineCapability : LightCapability, ITimelineHost
     {
         var renderLight = GameLight.GameLight->RenderLight;
         var transform = Entity.GetCapability<LightTransformCapability>().Transform;
+        // In the middle of a flicker: what you set, not that moment.
+        var fx = global::Brio.Game.World.LightFxService.Instance is { } effects && effects.TryGet(GameLight, out var found) && found.HasBase ? found : null;
         return new LightKeyframe
         {
             Position = transform.Position,
             Rotation = transform.Rotation,
             Scale = transform.Scale,
-            Color = renderLight->Color,
-            Intensity = renderLight->Intensity,
+            Color = fx?.BaseColor ?? renderLight->Color,
+            Intensity = fx?.BaseIntensity ?? renderLight->Intensity,
             Range = renderLight->Range,
             FalloffFactor = renderLight->FalloffFactor,
             SpotLightAngleDegrees = renderLight->SpotLightAngleDegrees,

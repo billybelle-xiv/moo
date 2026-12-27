@@ -32,8 +32,6 @@ public class WorldObjectTransformCapability : WorldObjectCapability, ITransforma
         get => TransformOverride;
     }
 
-    private Transform _originalTransform;
-
     public bool IsTransformFrozen { get; set; } = false;
 
     public bool CanUndo => Entity.EntityManager.CanUndoSelected;
@@ -44,9 +42,9 @@ public class WorldObjectTransformCapability : WorldObjectCapability, ITransforma
         get
         {
             var t = Transform;
-            return t.Position != _originalTransform.Position
-                || t.Rotation != _originalTransform.Rotation
-                || t.Scale != _originalTransform.Scale;
+            return t.Position != OriginalTransform.Position
+                || t.Rotation != OriginalTransform.Rotation
+                || t.Scale != OriginalTransform.Scale;
         }
     }
 
@@ -65,13 +63,13 @@ public class WorldObjectTransformCapability : WorldObjectCapability, ITransforma
 
     public Transform OriginalTransform
     {
-        get => _originalTransform;
-        set => _originalTransform = value;
+        // The object knows where it was put: copies, painted ones and ones from a scene only get there after they're made.
+        get => GameBgObject.OriginalTransform;
+        set => GameBgObject.OriginalTransform = value;
     }
 
     public WorldObjectTransformCapability(Entity parent, PosingOverlayWindow overlayWindow, GameInputService gameInputService, ConfigurationService configurationService, HistoryService historyService) : base(parent)
     {
-        _originalTransform = GameBgObject.Transform;
         _overlayWindow = overlayWindow;
         _gameInputService = gameInputService;
         _configurationService = configurationService;

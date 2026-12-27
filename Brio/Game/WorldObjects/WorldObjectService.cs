@@ -448,6 +448,8 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                     }
                     var worldObj = HasMapObject(piece.Draw) ? null : AddMapObject(piece.Draw, dto.Path, hide: dto.Hidden, select: false, gameObject: piece.Game, name: piece.Name);
                     worldObj?.SetTransform(dto.Transform); // map pieces always go back to their exact spot
+                    if(worldObj is not null && _worldObjectEntities.Components[worldObj.EntityIndex] is { } mapEntity && mapEntity.TryGetCapability<global::Brio.Capabilities.WorldObjects.WorldObjectTransformCapability>(out var spot))
+                        spot.Snapshot(); // Reset is the map's own spot, but undo comes back here first
                     MoveToFolder(worldObj, folder, dto.IsTransformFrozen, dto.ColorTag);
                 });
                 break;
@@ -455,7 +457,7 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                 _framework.RunOnFrameworkThread(() =>
                 {
                     var worldObj = SpawnBgObjectInternal(dto.Path);
-                    worldObj?.SetTransform(transform);
+                    PutAt(worldObj, transform);
                     MoveToFolder(worldObj, folder, dto.IsTransformFrozen, dto.ColorTag);
                     HideAgain(worldObj, dto);
                 });
@@ -464,7 +466,7 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                 _framework.RunOnFrameworkThread(() =>
                 {
                     var worldObj = SpawnStaticVfxInternal(dto.Path);
-                    worldObj?.SetTransform(transform);
+                    PutAt(worldObj, transform);
 
                     // All zeros: saved while it was wrongly blacked out (before 1.0.70). Keep its normal color.
                     if(dto.Color.HasValue && dto.Color.Value != Vector4.Zero && worldObj is { IsValid: true })
@@ -479,7 +481,7 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                 _framework.RunOnFrameworkThread(() =>
                 {
                     var worldObj = SpawnFurnitureInternal(dto.Path);
-                    worldObj?.SetTransform(transform);
+                    PutAt(worldObj, transform);
 
                     _framework.RunUntilSatisfied(
                         () => worldObj?.VsualStateDirty is false,
@@ -505,7 +507,7 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                 _framework.RunOnFrameworkThread(() =>
                 {
                     var worldObj = SpawnPropInternal(dto.PropModel.ToWeaponCreateInfo());
-                    worldObj?.SetTransform(transform);
+                    PutAt(worldObj, transform);
                     MoveToFolder(worldObj, folder, dto.IsTransformFrozen, dto.ColorTag);
                     HideAgain(worldObj, dto);
                 });
@@ -528,6 +530,7 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
     // BillyBrio: it was hidden when the scene was saved. A moment later, because props are built once more right after they appear.
     private void HideAgain(IWorldObject? obj, WorldObjectDTO dto)
     {
+        HeldObjects.Give(obj, dto);
         if(obj is null || !dto.Hidden)
             return;
         _ = _framework.RunOnTick(() =>
@@ -535,6 +538,15 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
             if(obj.IsValid)
                 obj.IsVisible = false;
         }, delayTicks: 5);
+    }
+
+    // This is where it belongs now: Reset and the first undo go here, not to where it popped up.
+    private static void PutAt(IWorldObject? obj, Transform transform)
+    {
+        if(obj is null)
+            return;
+        obj.OriginalTransform = transform;
+        obj.SetTransform(transform);
     }
 
     private void MoveToFolder(IWorldObject? obj, FolderEntity? folder, bool isTransformFrozen = false, int colorTag = 0)
@@ -566,14 +578,14 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                 _framework.RunOnFrameworkThread(() =>
                 {
                     var worldObj = SpawnBgObjectInternal(obj.Path);
-                    worldObj?.SetTransform(currentTransform);
+                    PutAt(worldObj, currentTransform);
                 });
                 break;
             case WorldObjectType.StaticVfx:
                 _framework.RunOnFrameworkThread(() =>
                 {
                     var worldObj = SpawnStaticVfxInternal(obj.Path);
-                    worldObj?.SetTransform(currentTransform);
+                    PutAt(worldObj, currentTransform);
                     if(obj is StaticVfxObject { IsValid: true } from && worldObj is { IsValid: true } && (Vector4)from.VFX->Color != Vector4.Zero)
                         worldObj.VFX->Color = from.VFX->Color; // the color you gave it
                     if(obj is StaticVfxObject { IsValid: true } same)
@@ -588,7 +600,7 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                 _framework.RunOnFrameworkThread(() =>
                 {
                     var worldObj = SpawnFurnitureInternal(obj.Path);
-                    worldObj?.SetTransform(currentTransform);
+                    PutAt(worldObj, currentTransform);
 
                     if(obj is FurnitureObject furniture)
                     {
@@ -613,7 +625,7 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                 {
                     var wci = (obj as BrioPropObject)!.WeaponInfo;
                     var worldObj = SpawnPropInternal(wci);
-                    worldObj?.SetTransform(currentTransform);
+                    PutAt(worldObj, currentTransform);
                 });
                 break;
         }

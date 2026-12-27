@@ -27,7 +27,7 @@ public class WorldObjectLifetimeWidget(WorldObjectLifetimeCapability capability)
 
         ImBrio.VerticalSeparator(24, 1);
 
-        if(ImBrio.HoldButton("bglifetime_destroy", "", FontAwesomeIcon.Trash, 1f, new(40, 0), centerTest: true, tooltip: Capability.IsMapObject ? "[HOLD TO PUT IT BACK]\nTakes it out of your scene and puts it back how the map had it." : "[HOLD TO DESTROY]", onlyIcon: true))
+        if(ImBrio.HoldButton("bglifetime_destroy", "", FontAwesomeIcon.Trash, 1f, new(40 * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale, 0), centerTest: true, tooltip: Capability.IsMapObject ? "[HOLD TO PUT IT BACK]\nTakes it out of your scene and puts it back how the map had it." : "[HOLD TO DESTROY]", onlyIcon: true))
         {
             Capability.Destroy();
         }

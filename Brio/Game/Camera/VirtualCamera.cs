@@ -276,6 +276,8 @@ public class CameraFrameSettings
     public int Guide { get; set; } // which lines: 0 = thirds, 1 = golden ratio, 2 = diagonals
     public bool Zoom { get; set; }
 
+    public CameraFrameSettings Clone() => (CameraFrameSettings)MemberwiseClone();
+
     public static CameraFrameSettings From(InterfaceConfiguration c) => new()
     {
         Shape = c.FrameShape,

@@ -435,7 +435,7 @@ public class LightEditor
             using(ImRaii.PushStyle(ImGuiStyleVar.FrameBorderSize, on ? 2f : 0f))
             using(ImRaii.PushColor(ImGuiCol.Border, new Vector4(1f, 1f, 1f, 1f), on))
             {
-                if(ImGui.ColorButton($"{g.Name}###light_gel_{i}", new Vector4(g.Color, 1f), ImGuiColorEditFlags.NoTooltip, new Vector2(20, 20)))
+                if(ImGui.ColorButton($"{g.Name}###light_gel_{i}", new Vector4(g.Color, 1f), ImGuiColorEditFlags.NoTooltip, new Vector2(20 * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale)))
                 {
                     fx.Gel = on ? -1 : i;
                     changed = true;
