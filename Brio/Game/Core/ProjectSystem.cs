@@ -110,6 +110,7 @@ public class ProjectSystem : IDisposable
         }
 
         gPoseService.OnGPoseStateChange += OnGPoseStateChange;
+        sceneService.Cleared += CloseProject;
     }
 
 
@@ -194,13 +195,19 @@ public class ProjectSystem : IDisposable
 
     public void ClearScene() => _sceneService.ClearScene();
 
+    /// <summary>What's in GPose now isn't the project that was open, so Save mustn't write over it.</summary>
+    public void CloseProject() => CurrentProject = null;
+
     public void LoadProject(Project project, bool destroyAll, bool useRelativeLightPositions = true, bool useRelativeWorldObjectPositions = true, SceneImportOptions importOptions = SceneImportOptions.All)
     {
         try
         {
             var result = _sceneService.Deserialize(File.ReadAllBytes(project.Path));
-            _sceneService.ImportScene(result, destroyAll, useRelativeLightPositions, useRelativeWorldObjectPositions, importOptions);
-            CurrentProject = project;
+            // Not loaded: Save still belongs to the project that's open.
+            // Only its lights or cameras added to what you have: that isn't this project either.
+            if(_sceneService.ImportScene(result, destroyAll, useRelativeLightPositions, useRelativeWorldObjectPositions, importOptions)
+                && importOptions.HasFlag(SceneImportOptions.Actors))
+                CurrentProject = project;
         }
         catch(Exception ex)
         {
@@ -754,11 +761,13 @@ public class ProjectSystem : IDisposable
 
     private void OnGPoseStateChange(bool newState)
     {
-        // Why is this here? To open the thing on GPose starts ?? TODO(ken)
+        if(!newState)
+            CloseProject(); // the scene is gone; next time starts empty
     }
 
     public void Dispose()
     {
         _gPoseService.OnGPoseStateChange -= OnGPoseStateChange;
+        _sceneService.Cleared -= CloseProject;
     }
 }

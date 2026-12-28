@@ -975,6 +975,195 @@ float4 PSAccum(VSOut i) : SV_Target
     return float4(sum / (S * S) * CapWeight, 0);
 }
 
+// ---------- Glossy floor ----------
+// Everything here is in the game's own units: from a spot on the screen to the floor, and from there up again
+// (mirrored) until it meets a character that's in the picture. It can only mirror what the camera sees.
+cbuffer FloorParams : register(b1)
+{
+    float4 FCam;    // camera, and the floor's height
+    float4 FRay0;   // the way into the picture at the top left corner (1 metre deep)...
+    float4 FRayX;   // ...and what's added going right and down
+    float4 FRayY;
+    float4 FCol0;   // world -> picture
+    float4 FCol1;
+    float4 FCol3;
+    float4 FLook;   // strength, how high it reaches, blur (pixels per metre up at 1 metre away), 0
+    float4 FSpot;   // middle of your characters (x, z), how far they spread, how far the floor goes on around them
+};
+
+float3 FloorClip(float3 p)
+{
+    float4 q = float4(p, 1);
+    return float3(dot(q, FCol0), dot(q, FCol1), dot(q, FCol3));
+}
+
+float2 FloorPixel(float3 c)
+{
+    return float2(c.x / c.z * 0.5 + 0.5, 0.5 - c.y / c.z * 0.5) * ScreenSize;
+}
+
+Texture2D FloorTex : register(t14); // the first pass: color, and how high up it is (+1; 0 = nothing there)
+
+// Something that shows in the floor? With props out, characters aren't told apart by their mark, so it's
+// everything that isn't background.
+bool FloorSolid(int2 p)
+{
+    if (StencilKeepMask != 0 && HasStencil != 0)
+        return CloseCharFast(p);
+    return OnScreen(p) && !IsBackground(p);
+}
+
+float FloorDepth(int2 p)
+{
+    float2 uv = (float2(p) + 0.5) / ScreenSize;
+    return ViewDistance(DepthTex.SampleLevel(PointSampler, uv * DepthUvScale, 0).r);
+}
+
+// Step 1, at half size: what does this spot of the floor mirror?
+float4 PSFloorTrace(VSOut i) : SV_Target
+{
+    float2 at = i.pos.xy * 2.0 / ScreenSize;
+    float3 dir = FRay0.xyz + FRayX.xyz * at.x + FRayY.xyz * at.y;
+    if (dir.y > -0.0001)
+        return 0;
+    float ahead = (FCam.w - FCam.y) / dir.y;
+    if (ahead <= 0.05)
+        return 0; // the camera is under the floor
+    float3 f = FCam.xyz + dir * ahead;
+    float away = length(float2(f.x, f.z) - FSpot.xy) - FSpot.z;
+    if (away >= FSpot.w)
+        return 0;
+
+    // The mirrored way: the same, but up.
+    float3 up = float3(dir.x, -dir.y, dir.z);
+    float len = min(FLook.y * 4.0 / up.y, (FSpot.z * 2.0 + FSpot.w * 2.0) / max(length(float2(up.x, up.z)), 0.0001));
+    float3 a = FloorClip(f);
+    float3 b = FloorClip(f + up * len);
+    if (b.z < 0.05)
+    {
+        len *= saturate((a.z - 0.05) / max(a.z - b.z, 0.0001));
+        b = FloorClip(f + up * len);
+    }
+    float2 pa = FloorPixel(a), pb = FloorPixel(b);
+
+    // Only as far as the edge of the picture.
+    float2 way = pb - pa;
+    float room = 1.0;
+    if (way.y < 0) room = min(room, pa.y / -way.y);
+    if (way.y > 0) room = min(room, (ScreenSize.y - pa.y) / way.y);
+    if (way.x < 0) room = min(room, pa.x / -way.x);
+    if (way.x > 0) room = min(room, (ScreenSize.x - pa.x) / way.x);
+    float pixels = length(way) * room;
+    if (pixels < 1.0)
+        return 0;
+
+    int steps = (int)clamp(pixels / (ScreenSize.y / 180.0), 8.0, 96.0);
+    float lo = 0, hi = 0, w0 = a.z;
+    bool hit = false;
+    [loop] for (int n = 1; n <= steps; n++)
+    {
+        float k = room * n / steps;
+        float w = 1.0 / lerp(1.0 / a.z, 1.0 / b.z, k);
+        int2 q = int2(pa + way * k);
+        if (FloorSolid(q))
+        {
+            float d = FloorDepth(q);
+            if (d < w + 0.02 && w - d < 0.35 + abs(w - w0))
+            {
+                hi = k;
+                hit = true;
+                break;
+            }
+        }
+        lo = k;
+        w0 = w;
+    }
+    if (!hit)
+        return 0;
+    [loop] for (int m = 0; m < 5; m++)
+    {
+        float k2 = (lo + hi) * 0.5;
+        float w2 = 1.0 / lerp(1.0 / a.z, 1.0 / b.z, k2);
+        int2 q2 = int2(pa + way * k2);
+        if (FloorSolid(q2) && FloorDepth(q2) < w2 + 0.02)
+            hi = k2;
+        else
+            lo = k2;
+    }
+
+    float height = up.y * len * (hi * a.z) / ((1.0 - hi) * b.z + hi * a.z);
+    float2 spot = pa + way * hi;
+    float2 rim = min(spot, ScreenSize - spot) / (ScreenSize * 0.04);
+    // (near the picture's edge it stops being mirrored, so it fades out instead of ending in a line)
+    if (min(rim.x, rim.y) < frac(sin(dot(i.pos.xy, float2(12.9898, 78.233))) * 43758.5453))
+        return 0;
+    return float4(SceneAt(int2(spot)), height + 1.0);
+}
+
+// Step 2: blurrier the further things are from the floor, like a real shiny one, and laid over the backdrop.
+float4 PSFloorOver(VSOut i) : SV_Target
+{
+    int2 px = int2(i.pos.xy);
+    float2 at = (float2(px) + 0.5) / ScreenSize;
+    float3 dir = FRay0.xyz + FRayX.xyz * at.x + FRayY.xyz * at.y;
+    if (dir.y > -0.0001)
+        discard;
+    float ahead = (FCam.w - FCam.y) / dir.y;
+    if (ahead <= 0.05)
+        discard;
+    float3 f = FCam.xyz + dir * ahead;
+    float away = length(float2(f.x, f.z) - FSpot.xy) - FSpot.z;
+    if (away >= FSpot.w)
+        discard;
+
+    // How high up are the things mirrored around here?
+    float2 mid = (float2(px) + 0.5) * 0.5;
+    int2 last = int2(ScreenSize * 0.5) - 1;
+    float unit = FLook.z * 0.5 / ahead;
+    float high = FloorTex.Load(int3(clamp(int2(mid), int2(0, 0), last), 0)).a - 1.0;
+    if (high < 0)
+    {
+        float sumH = 0, countH = 0;
+        [loop] for (int g = 0; g < 12; g++)
+        {
+            float turnG = g * 2.39996;
+            float farG = unit * FLook.y * 2.0 * sqrt((g + 0.5) / 12.0) + 1.0;
+            float hG = FloorTex.Load(int3(clamp(int2(mid + float2(cos(turnG), sin(turnG)) * farG), int2(0, 0), last), 0)).a - 1.0;
+            if (hG >= 0)
+            {
+                sumH += hG;
+                countH += 1;
+            }
+        }
+        if (countH < 1)
+            discard;
+        high = sumH / countH;
+    }
+    if (!IsBackground(px) || InGameWindow(px))
+        discard;
+
+    float blur = clamp(unit * high, 0.7, 40.0);
+    float3 sum = 0;
+    float found = 0;
+    [loop] for (int t = 0; t < 24; t++)
+    {
+        float turn = t * 2.39996;
+        float4 c = FloorTex.Load(int3(clamp(int2(mid + float2(cos(turn), sin(turn)) * (blur * sqrt((t + 0.5) / 24.0))), int2(0, 0), last), 0));
+        if (c.a > 0)
+        {
+            sum += c.rgb;
+            found += 1;
+        }
+    }
+    if (found < 1)
+        discard;
+
+    float fade = exp(-high * 1.6 / max(FLook.y, 0.05));
+    float steep = lerp(1.0, 0.55, saturate(-dir.y / length(dir))); // shinier at a low angle
+    float rest = saturate(1.0 - away / FSpot.w);
+    return float4(sum / found, saturate(FLook.x * (found / 24.0) * fade * steep * rest));
+}
+
 // Measures what color the game itself is drawing as the background right now
 // (pure background spots well away from characters and game windows), so BillyBrio
 // can tune the game's fog until it draws exactly your color. Then the game blends
@@ -2705,11 +2894,15 @@ float4 PSMain(VSOut i) : SV_Target
             // A copy of the screen, so fine hair strands can be kept (see ReplaceBackground).
             // #7: while posing, only the box around your characters is ever read from it, so
             // only that part is copied (the whole screen when the meter or a screenshot needs it).
+            // The glossy floor (not in a transparent shot: that has no floor to lie on).
+            var floorValues = default(FloorParams);
+            bool floor = !_captureOnly && DebugView == 0 && !(IsCapturing && !s_normalShot) && FloorValues(rtDesc.Height, out floorValues) && EnsureFloor(rtDesc.Width, rtDesc.Height);
+
             bool hasScene = false;
             if(EnsureSceneCopy(rtDesc))
             {
                 _context->OMSetRenderTargets(0, null, null);
-                if(injectedNow && !measureDue && !IsCapturing && TryActorCopyBox(rtDesc, out var box))
+                if(injectedNow && !measureDue && !IsCapturing && !(floor && StencilKeepMask == 0) && TryActorCopyBox(rtDesc, out var box))
                     _context->CopySubresourceRegion((ID3D11Resource*)_sceneCopy, 0, box.left, box.top, 0, rtResource, 0, &box);
                 else
                     _context->CopyResource((ID3D11Resource*)_sceneCopy, rtResource);
@@ -2735,7 +2928,11 @@ float4 PSMain(VSOut i) : SV_Target
 
             // Near-character tile map: only useful when characters are told apart by the stencil.
             bool tilesReady = !_captureOnly && stencilSrv != null && StencilKeepMask != 0 && EnsureTiles(rtDesc.Width, rtDesc.Height);
-            bool skipScreenPass = IsCapturing; // #3: the screenshot reads the game's picture, not this pass
+            // #3: a screenshot reads the game's picture, not this pass, so it's skipped then. A normal one still
+            // needs it when there's something the game itself doesn't draw: a gradient, a texture or the floor.
+            bool paintedShot = IsCapturing && s_normalShot && !_captureOnly && hasScene
+                && (floor || !injectedNow || Gradient is { GradientEnabled: true } or { WallTexture: > 0, WallTextureStrength: > 0f });
+            bool skipScreenPass = IsCapturing && !paintedShot;
 
             // Constants
             D3D11_MAPPED_SUBRESOURCE mapped;
@@ -2878,6 +3075,8 @@ float4 PSMain(VSOut i) : SV_Target
             // picture before this pass, so it's pure extra work then, at up to 8K.)
             if(!_captureOnly && !skipScreenPass)
                 _context->Draw(3, 0);
+            if(floor && hasScene && !skipScreenPass)
+                DrawFloor(floorValues, rtv, viewport);
 
             // Measure the background the game drew (reads the screen copy, not what we painted).
             // (Every 4th frame is plenty: the background color barely changes. Every frame
@@ -2939,6 +3138,14 @@ float4 PSMain(VSOut i) : SV_Target
                     }
                 }
                 _measureFrame++;
+            }
+
+            // The shot takes the finished picture (the meter above needed the game's own one).
+            if(paintedShot)
+            {
+                _context->OMSetRenderTargets(0, null, null);
+                _context->CopyResource((ID3D11Resource*)_sceneCopy, rtResource);
+                _context->OMSetRenderTargets(1, &rtv, null);
             }
 
             if(hasScene)
@@ -4355,6 +4562,7 @@ float4 PSMain(VSOut i) : SV_Target
         ("VSMain", "vs_5_0"), ("PSMain", "ps_5_0"), ("PSAccum", "ps_5_0"), ("PSPhase", "ps_5_0"), ("PSOpaque", "ps_5_0"),
         ("PSFingerprint", "ps_5_0"), ("PSMatte", "ps_5_0"), ("PSTile", "ps_5_0"), ("PSDilate", "ps_5_0"), ("PSMeasure", "ps_5_0"),
         ("PSBlock4", "ps_5_0"), ("PSMeasureCell", "ps_5_0"), ("PSProbe", "ps_5_0"), ("PSClean", "ps_5_0"), ("PSEdgeCell", "ps_5_0"),
+        ("PSFloorTrace", "ps_5_0"), ("PSFloorOver", "ps_5_0"),
     ];
 
     /// <summary>A view of the depth buffer's stencil bits, made once per depth texture.</summary>
@@ -4549,6 +4757,7 @@ float4 PSMain(VSOut i) : SV_Target
         if(_psClean != null) _psClean->Release();
         _psTile = null; _psDilate = null; _psBlock4 = null; _psMeasureCell = null; _psProbe = null; _psClean = null;
         ReleaseTiles();
+        ReleaseFloor();
         ReleasePic(ref _measureCells);
         ReleaseFingerprint();
         if(_blendAdd != null) _blendAdd->Release();

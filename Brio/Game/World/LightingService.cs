@@ -556,6 +556,7 @@ public unsafe class LightingService : MediatorSubscriberBase
 
         _framework.RunOnFrameworkThread(() =>
         {
+            LightTools.AllGone();
             foreach(var lights in _spawnedLights)
             {
                 Destroy(lights);

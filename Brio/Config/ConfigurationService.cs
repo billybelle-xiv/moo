@@ -52,6 +52,8 @@ public class ConfigurationService : IDisposable
             }
         }
 
+        LoadFaces();
+
         // The new look: move Brio's default theme over to BillyBrio's. Anyone who picked a theme keeps it.
         var appearance = Configuration.Appearance;
         if(appearance.LookVersion < 1)
@@ -134,6 +136,9 @@ public class ConfigurationService : IDisposable
 
     private void OnUpdate(IFramework framework)
     {
+        if(_facesChangedAt != 0 && Environment.TickCount64 - _facesChangedAt >= 500)
+            WriteFacesSoon();
+
         long changed = System.Threading.Interlocked.Read(ref _changedAt);
         if(changed == 0)
             return;
@@ -155,6 +160,93 @@ public class ConfigurationService : IDisposable
         {
             Brio.Log.Error(ex, "Couldn't write the settings file.");
         }
+    }
+
+    // ---------- Saved face sliders ----------
+
+    /// <summary>They're safely in their own file, so the settings file can leave them out.</summary>
+    internal static bool FacesHaveOwnFile { get; private set; }
+
+    private static readonly System.Text.Json.JsonSerializerOptions s_faceJson = new() { NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals };
+    private string FacesPath => System.IO.Path.Combine(ConfigDirectory, "Data", "Faces.json");
+    private long _facesChangedAt; // 0: nothing to write
+    private System.Threading.Tasks.Task _facesWriting = System.Threading.Tasks.Task.CompletedTask;
+
+    /// <summary>Call this after changing the list of saved face sliders.</summary>
+    public void SaveFaces() => _facesChangedAt = Math.Max(1, Environment.TickCount64);
+
+    private void LoadFaces()
+    {
+        FacesHaveOwnFile = false;
+        var inSettings = Configuration.Interface.SavedFaceSliders ??= [];
+        System.Collections.Generic.List<SavedFaceSlider>? read = null;
+        foreach(var file in new[] { FacesPath, FacesPath + ".bak" })
+        {
+            try
+            {
+                if(System.IO.File.Exists(file))
+                    read = System.Text.Json.JsonSerializer.Deserialize<System.Collections.Generic.List<SavedFaceSlider>>(System.IO.File.ReadAllBytes(file), s_faceJson);
+            }
+            catch(Exception ex)
+            {
+                Brio.Log.Warning(ex, "Couldn't read the saved face sliders.");
+                try { System.IO.File.Copy(file, file + ".broken", true); } // the next save writes over it
+                catch(Exception copyEx) { Brio.Log.Warning(copyEx, "Couldn't keep a copy of the damaged face sliders."); }
+            }
+            if(read is not null)
+                break;
+        }
+
+        if(read is not null)
+        {
+            read.RemoveAll(face => face?.Bones is null);
+            foreach(var face in inSettings) // made with an older version
+            {
+                read.RemoveAll(x => x.RaceSexId == face.RaceSexId && string.Equals(x.Name, face.Name, StringComparison.OrdinalIgnoreCase));
+                read.Add(face);
+            }
+            Configuration.Interface.SavedFaceSliders = read;
+        }
+
+        if(inSettings.Count == 0)
+        {
+            FacesHaveOwnFile = true;
+            return;
+        }
+        // The settings only let go of them once they're safely in their own file.
+        FacesHaveOwnFile = WriteFaces([.. Configuration.Interface.SavedFaceSliders]);
+        if(FacesHaveOwnFile)
+            Save();
+    }
+
+    private bool WriteFaces(SavedFaceSlider[] faces)
+    {
+        try
+        {
+            System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(FacesPath)!);
+            global::Brio.Core.SafeFile.Write(FacesPath, System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(faces, s_faceJson), keepOld: true);
+            return true;
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Error(ex, "Couldn't write the saved face sliders.");
+            return false;
+        }
+    }
+
+    // In the background, one after another. (A saved face is never changed afterwards, only replaced.)
+    private void WriteFacesSoon()
+    {
+        _facesChangedAt = 0;
+        SavedFaceSlider[] faces = [.. Configuration.Interface.SavedFaceSliders];
+        _facesWriting = _facesWriting.ContinueWith(_ =>
+        {
+            bool written = WriteFaces(faces);
+            if(written && FacesHaveOwnFile)
+                return;
+            FacesHaveOwnFile = written; // didn't work: they go with the settings again
+            Save();
+        }, System.Threading.Tasks.TaskScheduler.Default);
     }
 
     public void ApplyChange(bool save = true)
@@ -185,6 +277,9 @@ public class ConfigurationService : IDisposable
     {
         _framework.Update -= OnUpdate;
         global::Brio.Core.BeforeView.EndAll(onlySettings: true);
+        if(_facesChangedAt != 0)
+            WriteFacesSoon();
+        try { _facesWriting.Wait(3000); } catch { } // let the last one land
         SaveNow();
     }
 

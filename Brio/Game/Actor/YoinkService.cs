@@ -141,6 +141,7 @@ public unsafe class YoinkService : IDisposable
         public nint CopyAddress;
         public int Frames;
         public bool Started;
+        public bool MyTurn;
         public double LoadSeconds;
 
         public void Go(Step next) { Step = next; Clock.Restart(); Frames = 0; }
@@ -303,6 +304,14 @@ public unsafe class YoinkService : IDisposable
                     Finish(job, false, $"{job.Name} left before they could be yoinked.");
                     return;
                 }
+                if(!job.MyTurn)
+                {
+                    job.MyTurn = true;
+                    job.Clock.Restart(); // (it ran while they stood in line)
+                }
+                // With many people in line, the time they'd be shown could be over before it was their turn.
+                if(_hideService.IsHiddenIndex(job.SourceIndex))
+                    _hideService.Exempt(source, 10);
                 var native = (NativeGameObject*)source.Address;
                 bool shown = native->DrawObject != null && native->DrawObject->IsVisible;
                 if(!shown && job.Clock.Elapsed.TotalSeconds < 3)

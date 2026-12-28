@@ -51,6 +51,10 @@ public class ActorDTO
 
     public Guid? CustomizePlusProfile { get; set; }
 
+    // Only to say which one is missing (null in older scenes).
+    public string? PenumbraCollectionName { get; set; }
+    public string? CustomizePlusProfileName { get; set; }
+
     public string? ParentFolderId { get; set; }
 
     public bool IsTransformFrozen { get; set; }
@@ -62,6 +66,10 @@ public class ActorDTO
 
     // Expression slider values (Face Control); null in older scene files.
     public System.Collections.Generic.Dictionary<string, float>? ExpressionWeights { get; set; }
+
+    // Soft breathing (0 = off, 1 = normal) and blinking on a frozen pose.
+    public float Breathing { get; set; }
+    public bool Blinking { get; set; }
 
     public string? GlamourerDesignBase64 { get; set; }
 

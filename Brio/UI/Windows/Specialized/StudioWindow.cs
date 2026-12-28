@@ -308,7 +308,11 @@ public unsafe class StudioWindow : Window, IDisposable
             _holding = thing;
             (_along, _roll, _flip) = (0.5f, 0f, false);
             if(HeldObjects.Get(thing) is { } known)
+            {
                 _holdRight = known.Right;
+                if(known.Grip is { } grip) // its own sliders: the first touch made it jump back to the middle
+                    (_along, _roll, _flip) = (grip.X, grip.Y, grip.Z > 0.5f);
+            }
         }
         ImGui.TextWrapped($"Selected: {_entities.SelectedEntity!.FriendlyName}");
         var hold = HeldObjects.Get(thing);
@@ -388,7 +392,7 @@ public unsafe class StudioWindow : Window, IDisposable
         old.Position = at + Vector3.Transform(offset, hand);
         old.Rotation = Quaternion.Normalize(hand * turn);
         thing.SetTransform(old);
-        HeldObjects.Set(thing, new HeldObjects.Hold { Target = who, TargetName = who.FriendlyName, Right = _holdRight, Offset = offset, Turn = Quaternion.Normalize(turn) });
+        HeldObjects.Set(thing, new HeldObjects.Hold { Target = who, TargetName = who.FriendlyName, Right = _holdRight, Offset = offset, Turn = Quaternion.Normalize(turn), Grip = new Vector3(_along, _roll, _flip ? 1f : 0f) });
 
         if(!close)
             return;

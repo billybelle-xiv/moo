@@ -33,6 +33,7 @@ public class WorldObjectWidget(WorldObjectTransformCapability worldcap) : Widget
     }
 
     private int _selector = 0;
+    private float _speedBeforePause = 1f;
     public unsafe override void DrawBody()
     {
         //
@@ -72,10 +73,11 @@ public class WorldObjectWidget(WorldObjectTransformCapability worldcap) : Widget
                 if(speed == 0)
                 {
                     staticVfxObject.Resume();
-                    staticVfxObject.SetSpeed(1f);
+                    staticVfxObject.SetSpeed(_speedBeforePause);
                 }
                 else
                 {
+                    _speedBeforePause = speed;
                     staticVfxObject.Pause();
                     staticVfxObject.SetSpeed(0f);
                 }

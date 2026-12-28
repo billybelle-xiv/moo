@@ -415,6 +415,49 @@ public class BillydropWidget(BillydropCapability capability) : Widget<BillydropC
         ImGui.Unindent();
     }
 
+    private static void DrawFloorControls(FlatBackgroundSettings s)
+    {
+        bool on = s.FloorEnabled;
+        if(ImBrio.Checkbox("Glossy floor###flatbg_floor", ref on))
+            s.FloorEnabled = on;
+        ImBrio.AttachToolTip("Your characters are mirrored softly in the floor under them, like in a photo studio.\nIt's in normal screenshots and clips; transparent screenshots leave it out.\nIt can only mirror what the camera sees, so keep some floor under their feet in the picture.");
+        if(!s.FloorEnabled)
+            return;
+
+        ImGui.Indent();
+        float width = ImBrio.GetRemainingWidth() - (90 * ImGuiHelpers.GlobalScale);
+
+        float strength = s.FloorStrength;
+        ImGui.SetNextItemWidth(width);
+        if(ImBrio.FillSlider("Shine###flatbg_floor_strength", ref strength, 0f, 1f, "%.2f"))
+            s.FloorStrength = strength;
+        ImBrio.AttachToolTip("How clearly the reflection shows.");
+
+        float blur = s.FloorBlur;
+        ImGui.SetNextItemWidth(width);
+        if(ImBrio.FillSlider("Softness###flatbg_floor_blur", ref blur, 0f, 1f, "%.2f"))
+            s.FloorBlur = blur;
+        ImBrio.AttachToolTip("0 = a mirror, 1 = satin. It always gets softer the higher up something is.");
+
+        float reach = s.FloorReach;
+        ImGui.SetNextItemWidth(width);
+        if(ImBrio.FillSlider("Reach###flatbg_floor_reach", ref reach, 0.1f, 3f, "%.2f m"))
+            s.FloorReach = reach;
+        ImBrio.AttachToolTip("How far up your character is mirrored before it fades. Low = just the shoes.");
+
+        float offset = s.FloorOffset;
+        ImGui.SetNextItemWidth(width);
+        if(ImGui.DragFloat("Height###flatbg_floor_offset", ref offset, 0.002f, -3f, 3f, "%.3f m"))
+            s.FloorOffset = Math.Clamp(offset, -3f, 3f);
+        ImBrio.AttachToolTip("Is there a gap under the shoes, or do they sink in? Drag this until they touch\n(long heels, sitting poses). Hold Alt for small steps.");
+
+        if(ImGui.SmallButton("Reset floor###flatbg_floor_reset"))
+        {
+            s.FloorStrength = 0.45f; s.FloorBlur = 0.35f; s.FloorReach = 0.8f; s.FloorOffset = 0f;
+        }
+        ImGui.Unindent();
+    }
+
     private static void DrawExactColorControls(FlatBackgroundSettings s)
     {
         bool exact = s.ExactColor;
@@ -574,6 +617,7 @@ public class BillydropWidget(BillydropCapability capability) : Widget<BillydropC
         {
             DrawGradientControls(s);
             DrawWallTextureControls(s);
+            DrawFloorControls(s);
         }
 
         // Only for the soft gradient look (solid color off).

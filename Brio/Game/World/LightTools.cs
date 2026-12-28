@@ -71,6 +71,15 @@ public static unsafe class LightTools
         }
     }
 
+    /// <summary>Every light is being removed (Clear, or a scene that replaces this one): the next ones start fresh.</summary>
+    public static void AllGone()
+    {
+        EndSolo(); // GPose's own three stay
+        AllLights = 1f;
+        s_setups[0] = s_setups[1] = null; // switching to B would hide every new light
+        Setup = 0;
+    }
+
     /// <summary>GPose ended: the lights are gone.</summary>
     public static void Reset()
     {

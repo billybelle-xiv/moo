@@ -179,6 +179,8 @@ public class ClipWindow : Window, IDisposable
             Set(() => s.Live = true);
         ImBrio.AttachToolTip("Records as it happens: dances, emotes, moving hair, waves.\nIt's as smooth as the game runs.");
 
+        DrawAlive();
+
         bool loop = s.Loop;
         if(ImBrio.Checkbox("Loop without a jump###clip_loop", ref loop))
         {
@@ -199,6 +201,29 @@ public class ClipWindow : Window, IDisposable
                 Set(() => s.Clean = clean);
             ImBrio.AttachToolTip("How long every picture gets to settle, and how many are averaged into one.\nSee flicker or ghosting from ReShade or upscaling? Go up a step.");
         }
+    }
+
+    // One switch for the whole scene; Animation Control has one for each character.
+    private static void DrawAlive()
+    {
+        if(!Brio.TryGetService<EntityManager>(out var entities))
+            return;
+        int people = 0, on = 0;
+        foreach(var actor in entities.TryGetAllActors())
+        {
+            if(!actor.TryGetCapability<global::Brio.Capabilities.Posing.SkeletonPosingCapability>(out var posing))
+                continue;
+            people++;
+            if(global::Brio.Game.Posing.Alive.Get(posing) is not null)
+                on++;
+        }
+        bool alive = people > 0 && on == people;
+        using(ImRaii.Disabled(people == 0))
+            if(ImBrio.Checkbox("Everyone breathes and blinks###clip_alive", ref alive))
+                foreach(var actor in entities.TryGetAllActors())
+                    if(actor.TryGetCapability<global::Brio.Capabilities.Posing.SkeletonPosingCapability>(out var posing))
+                        global::Brio.Game.Posing.Alive.Set(posing, alive ? 1f : 0f, alive);
+        ImBrio.AttachToolTip("Soft breathing and blinking on top of the pose, so a still scene looks alive.\nTo change it for one character, open their Animation Control. Turn Blink off there if their eyes are closed.");
     }
 
     private void DrawCamera()

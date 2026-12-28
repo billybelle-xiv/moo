@@ -69,6 +69,13 @@ public class FlatBackgroundSettings
     public float WallTextureScale { get; set; } = 1f;      // bigger = larger pattern
     public int WallTextureSeed { get; set; } = 0;          // "Shuffle": a different random layout
 
+    // BillyBrio glossy floor (solid color mode): your characters mirrored softly in the ground.
+    public bool FloorEnabled { get; set; } = false;
+    public float FloorStrength { get; set; } = 0.45f;     // how much of the reflection shows
+    public float FloorBlur { get; set; } = 0.35f;         // 0 = a mirror, 1 = satin
+    public float FloorReach { get; set; } = 0.8f;         // metres up that are mirrored before it fades
+    public float FloorOffset { get; set; } = 0f;          // metres up or down from where your characters stand
+
     // Advanced: raw game fog values the friendly controls feed into.
     public float StrengthScale { get; set; } = 10f;   // Opacity 1 → game fog opacity of this much
     public float SkyCover { get; set; } = 10f;        // game sky opacity
@@ -590,8 +597,31 @@ public class FlatBackgroundService : IDisposable
         return _boundsCache;
     }
 
+    private float _floorHeight = float.NaN;
+
+    /// <summary>The ground your characters stand on: the middle of the group, and how far they spread around it.</summary>
+    public bool FloorSpot(out Vector3 middle, out float spread)
+    {
+        middle = default;
+        spread = 0f;
+        var bounds = _boundsCache;
+        if(bounds.Count == 0 || !float.IsFinite(_floorHeight))
+            return false;
+        var min = bounds[0].Min;
+        var max = bounds[0].Max;
+        foreach(var (a, b) in bounds)
+        {
+            min = Vector3.Min(min, a);
+            max = Vector3.Max(max, b);
+        }
+        middle = ((min + max) * 0.5f) with { Y = _floorHeight };
+        spread = MathF.Max(max.X - min.X, max.Z - min.Z) * 0.5f;
+        return true;
+    }
+
     private unsafe List<(Vector3 Min, Vector3 Max)> ComputeActorBounds()
     {
+        float lowest = float.MaxValue;
         var boxes = new List<(Vector3, Vector3)>();
         try
         {
@@ -612,6 +642,9 @@ public class FlatBackgroundService : IDisposable
                         if(skeleton is null || !skeleton.IsValid || skeleton.CharacterBase == null || skeleton.GameSkeleton == null)
                             continue;
                         var charaBase = skeleton.CharacterBase;
+                        // The lowest one you can see is on the floor; anyone higher up is floating.
+                        if(ReferenceEquals(skeleton, posing.SkeletonPosing.CharacterSkeleton) && charaBase->CharacterBase.DrawObject.IsVisible)
+                            lowest = MathF.Min(lowest, charaBase->CharacterBase.DrawObject.Object.Position.Y);
                         var model = global::Brio.Core.NumericsExtensions.ToMatrix(new global::Brio.Core.Transform
                         {
                             Position = (Vector3)charaBase->CharacterBase.DrawObject.Object.Position,
@@ -650,6 +683,7 @@ public class FlatBackgroundService : IDisposable
         catch
         {
         }
+        _floorHeight = lowest < float.MaxValue ? lowest : float.NaN;
         return boxes;
     }
 

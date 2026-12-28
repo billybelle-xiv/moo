@@ -62,7 +62,7 @@ public static class CameraDolly
     public static bool Loops(DollySettings d) => d.Move switch
     {
         0 or FullCircle or Handheld => true,
-        MyPoints => d.ThereAndBack || d.Round || d.Points.Count < 2,
+        MyPoints => d.ThereAndBack || (d.Round && d.Points.Count > 2) || d.Points.Count < 2,
         _ => d.ThereAndBack,
     };
 

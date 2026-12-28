@@ -123,7 +123,7 @@ public class FileUIHelpers
             if(projectSystem.CurrentProject is null)
                 ImBrio.AttachToolTip("No project loaded to save to");
             if(ImGui.IsItemHovered())
-                ImGui.SetTooltip("Save this Scene in the currently loaded Project");
+                ImGui.SetTooltip(projectSystem.CurrentProject is { } open ? $"Saves over \"{open.Name}\"" : "Save this Scene in the currently loaded Project");
 
             if(ImBrio.IconButtonWithText(FontAwesomeIcon.FileCirclePlus, "Save as new...", buttonSize))
             {
@@ -366,16 +366,17 @@ public class FileUIHelpers
 
     //
 
-    private static async Task ResolveSmartImport(PosingCapability capability, OneOf<PoseFile, CMToolPoseFile, PoseData> poseFile)
+    // False: there's nothing left of it to load.
+    private static async Task<bool> ResolveSmartImport(PosingCapability capability, OneOf<PoseFile, CMToolPoseFile, PoseData> poseFile)
     {
         if(!smartDefaults)
-            return;
+            return true;
 
         PoseFile pose = poseFile.Match<PoseFile>(p => p,
                                                  p => { isCMP = true; return p.Upgrade(); },
                                                  p => (p as PoseFile)!);
         if(pose is null)
-            return;
+            return true;
 
         // Auto model transform
         if(pose.ModelId != 0 && capability.Entity.TryGetCapability<ActorAppearanceCapability>(out var appearanceCapability))
@@ -386,7 +387,7 @@ public class FileUIHelpers
                 await appearanceCapability.SetAppearance(ActorAppearance.FromModelChara(pose.ModelId), AppearanceImportOptions.Default);
             }
 
-            return;
+            return true;
         }
 
         pose.SanitizeBoneNames();
@@ -438,8 +439,11 @@ public class FileUIHelpers
                 Brio.NotifyError("Blocked expression import because pose is not DT compatible.");
 
                 doExpression = false;
+                return doBody; // only the face was wanted: it said "blocked", and then loaded the whole pose
             }
         }
+
+        return true;
 
         static bool IsFaceBone(string boneName)
         {
@@ -728,8 +732,8 @@ public class FileUIHelpers
         var (body, expression) = (doBody, doExpression);
         try
         {
-            if(smartDefaults)
-                await ResolveSmartImport(capability, rawPoseFile).WaitAsync(new TimeSpan(0, 0, 30));
+            if(smartDefaults && !await ResolveSmartImport(capability, rawPoseFile).WaitAsync(new TimeSpan(0, 0, 30)))
+                return;
 
             ImportResolved(capability, rawPoseFile, options, transformComponents, applyModelTransformOverride);
         }
@@ -1099,7 +1103,11 @@ public class FileUIHelpers
             Brio.Log.Verbose("Importing scene...");
             if(r is BrioScene importedScene)
             {
-                sceneService.ImportScene(importedScene, destroyAll, useRelativeLightPositions, useRelativeWorldObjectPositions, importOptions);
+                var config = ConfigurationService.Instance.Configuration;
+                bool replaces = importOptions.HasFlag(SceneImportOptions.Actors) && (destroyAll || config.SceneDestoryActorsBeforeImport || config.Import.OnlyLoadSceneEntities);
+                if(sceneService.ImportScene(importedScene, destroyAll, useRelativeLightPositions, useRelativeWorldObjectPositions, importOptions) && replaces
+                    && Brio.TryGetService<ProjectSystem>(out var projects))
+                    projects.CloseProject(); // Save would put this scene over the project that was open
                 Brio.Log.Verbose("Finished imported scene!");
             }
             else

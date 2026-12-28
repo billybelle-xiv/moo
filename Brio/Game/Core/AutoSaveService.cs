@@ -102,16 +102,19 @@ public class AutoSaveService : MediatorSubscriberBase, IDisposable
 
         Brio.Log.Verbose($"AutoSave: Stop");
 
-        if(ConfigurationService.Instance.Configuration.AutoSave.CleanAutoSaveOnLeavingGpose)
+        // After the save that may still be on its way (one is made as you leave): cleaning first left that one behind.
+        // In the background, so leaving GPose doesn't wait for the disk.
+        bool all = ConfigurationService.Instance.Configuration.AutoSave.CleanAutoSaveOnLeavingGpose;
+        _writing = (_writing ?? System.Threading.Tasks.Task.CompletedTask).ContinueWith(_ =>
         {
             lock(_disk)
-                CleanAllSaves();
-        }
-        else
-        {
-            lock(_disk)
-                CleanOldSaves();
-        }
+            {
+                if(all)
+                    CleanAllSaves();
+                else
+                    CleanOldSaves();
+            }
+        }, System.Threading.Tasks.TaskScheduler.Default);
     }
 
     private DateTime _lastConfirmSave = DateTime.MinValue;

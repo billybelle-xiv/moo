@@ -181,6 +181,19 @@ public static unsafe class FaceCameraAim
         }
     }
 
+    /// <summary>Change how far they turn for everyone already looking.</summary>
+    public static void SetStrength(float strength)
+    {
+        foreach(var aim in _aims.Values)
+        {
+            if(aim.FadingOut || aim.PartTarget is not null || aim.Strength == strength)
+                continue;
+            aim.Strength = Math.Clamp(strength, 0f, 1f);
+            aim.Settled = false;
+            aim.Since.Restart();
+        }
+    }
+
     public static void ClearAll() => _aims.Clear();
 
     public static bool IsAiming(Skeleton skeleton) => _aims.TryGetValue(skeleton, out var aim) && !aim.FadingOut;
@@ -425,7 +438,7 @@ public static unsafe class FaceCameraAim
     }
 
     /// <summary>A bone's rotation in its skeleton's rest (reference) pose, in model space.</summary>
-    private static Quaternion RestModelRotation(hkaSkeleton* skeleton, int boneIndex)
+    internal static Quaternion RestModelRotation(hkaSkeleton* skeleton, int boneIndex)
     {
         var q = Quaternion.Identity;
         int idx = boneIndex;

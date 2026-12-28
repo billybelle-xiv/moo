@@ -136,7 +136,7 @@ public static unsafe class ExpressionSliders
     {
         s_changes++;
         _savedVersion++;
-        global::Brio.Config.ConfigurationService.Instance?.Save();
+        global::Brio.Config.ConfigurationService.Instance?.SaveFaces();
     }
 
     /// <summary>Saved sliders for this character's race/sex (ids start with "Saved:").</summary>
@@ -685,6 +685,33 @@ public static unsafe class ExpressionSliders
     // ---------- Applying ----------
 
     /// <summary>Runs every frame, after Brio's pose and after the face is attached to the head.</summary>
+    private static readonly ConcurrentDictionary<string, float> s_noWeights = new();
+
+    // The eyes close from where the Blink sliders have them, so half-closed ones don't close too far.
+    private static Dictionary<string, BoneOffset> WithBlink(Dictionary<string, BoneOffset> bones, IReadOnlyList<Expression> builtIn, byte faceId,
+        ConcurrentDictionary<string, float> weights, float blink)
+    {
+        var sum = new Dictionary<string, BoneOffset>(bones);
+        foreach(var expression in builtIn)
+        {
+            if(expression.Id is not ("BlinkL" or "BlinkR") || expression.GetOffsets(faceId) is not { } offsets)
+                continue;
+            float weight = blink * (1f - (weights.TryGetValue(expression.Id, out var already) ? already : 0f));
+            if(weight <= 0f)
+                continue;
+            foreach(var (bone, target) in offsets)
+            {
+                var pos = target.Position * weight;
+                var rot = Quaternion.Slerp(Quaternion.Identity, target.Rotation, weight);
+                var scale = Vector3.Lerp(Vector3.One, target.Scale, weight);
+                sum[bone] = sum.TryGetValue(bone, out var prev)
+                    ? new BoneOffset(prev.Position + pos, Quaternion.Normalize(prev.Rotation * rot), prev.Scale * scale)
+                    : new BoneOffset(pos, rot, scale);
+            }
+        }
+        return sum;
+    }
+
     /// <summary>Does this actor use the sliders or the mixer (or is a face about to be saved)?</summary>
     public static bool HasWork(SkeletonPosingCapability posing)
         => _weights.ContainsKey(posing) || _mix.ContainsKey(posing) || _pendingCapture.ContainsKey(posing);
@@ -709,8 +736,13 @@ public static unsafe class ExpressionSliders
         if(!_mix.IsEmpty && _mix.TryGetValue(posing, out var mix) && !mix.IsEmpty)
             ApplyMix(skeleton, posing, mix);
 
-        if(_weights.IsEmpty || !_weights.TryGetValue(posing, out var weights) || weights.IsEmpty)
-            return;
+        float blink = Alive.Blinking(posing);
+        if(!_weights.TryGetValue(posing, out var weights) || weights.IsEmpty)
+        {
+            if(blink <= 0f)
+                return;
+            weights = s_noWeights;
+        }
 
         try
         {
@@ -749,6 +781,9 @@ public static unsafe class ExpressionSliders
 
             posing.SliderSum = new SliderSum(s_changes, builtIn, saved, faceId, combined);
             }
+
+            if(blink > 0f && builtIn is not null)
+                combined = WithBlink(combined, builtIn, faceId, weights, blink);
 
             if(combined.Count == 0)
                 return;

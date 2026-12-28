@@ -63,7 +63,18 @@ public class FaceCameraService : IDisposable
     private FaceCameraParts _parts = FaceCameraParts.Default;
 
     /// <summary>How far they turn toward the camera (0..1). Lower = subtler, more natural.</summary>
-    public float Strength { get; set; } = 0.7f;
+    public float Strength
+    {
+        get => _strength;
+        set
+        {
+            if(_strength == value)
+                return;
+            _strength = value;
+            FaceCameraAim.SetStrength(value);
+        }
+    }
+    private float _strength = 0.7f;
 
     public bool IsPartIncluded(FaceCameraParts part) => Parts.HasFlag(part);
 

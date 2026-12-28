@@ -316,7 +316,14 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
                     if(actorEntity.TryGetCapability<PosingCapability>(out var actorPosing))
                         actorDto.IsTransformFrozen = actorPosing.ModelPosing.IsTransformFrozen;
                     if(actorEntity.TryGetCapability<SkeletonPosingCapability>(out var actorSkeletonPosing))
+                    {
                         actorDto.ExpressionWeights = global::Brio.Game.Posing.ExpressionSliders.GetAllWeights(actorSkeletonPosing);
+                        if(global::Brio.Game.Posing.Alive.Get(actorSkeletonPosing) is { } alive)
+                        {
+                            actorDto.Breathing = alive.Breath;
+                            actorDto.Blinking = alive.Blink;
+                        }
+                    }
 
                     // Also remember a Customize+ profile applied outside Brio.
                     if(!actorDto.HasCustomizePlus && _customizePlusService.IsAvailable
@@ -335,6 +342,21 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
                         {
                             Brio.Log.Warning(ex, "Couldn't read Customize+ profile for actor: " + ProblemReport.Who(actorEntity.FriendlyName));
                         }
+                    }
+
+                    // Their names too, so a scene can say what it's missing.
+                    try
+                    {
+                        if(actorDto.PenumbraCollection is Guid collection && _penumbraService.IsAvailable && _penumbraService.GetCollections().TryGetValue(collection, out var collectionName))
+                            actorDto.PenumbraCollectionName = collectionName;
+                        if(actorDto.CustomizePlusProfile is Guid ownProfile && _customizePlusService.IsAvailable)
+                            foreach(var known in _customizePlusService.GetProfiles())
+                                if(known.UniqueId == ownProfile)
+                                    actorDto.CustomizePlusProfileName = known.Name;
+                    }
+                    catch(Exception ex)
+                    {
+                        Brio.Log.Debug(ex, "Couldn't read the names of a collection or profile.");
                     }
 
                     Brio.Log.Info(actorDto.HasCustomizePlus
@@ -436,13 +458,25 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
 
     private int _loadNumber;
 
-    public void ImportScene(BrioScene scene, bool destroyAll = true, bool useRelativeLightPositions = true, bool useRelativeWorldObjectPositions = true, SceneImportOptions importOptions = SceneImportOptions.All)
+    /// <summary>False: it didn't start (someone is still loading), and it said so.</summary>
+    public bool ImportScene(BrioScene scene, bool destroyAll = true, bool useRelativeLightPositions = true, bool useRelativeWorldObjectPositions = true, SceneImportOptions importOptions = SceneImportOptions.All)
     {
+        // Someone who's still loading can't be taken away yet. It used to go on anyway, and the new scene ended up on top of the old one.
+        var config = ConfigurationService.Instance.Configuration;
+        bool replaces = destroyAll || config.SceneDestoryActorsBeforeImport || (config.Import.OnlyLoadSceneEntities && importOptions.HasFlag(SceneImportOptions.Actors));
+        if(replaces && _actorSpawnService.AnyGPoseActorStillLoading(out var loadingName))
+        {
+            Brio.Log.Info($"[Scene] Not loaded: {ProblemReport.Who(loadingName)} is still loading.");
+            Brio.PopToast($"{loadingName} is still loading. Give it a moment, then load the scene again.", "BillyBrio", NotificationType.Warning);
+            return false;
+        }
+
         int number = ++_loadNumber;
         IsLoading = true;
         try
         {
             ImportNow(scene, number, destroyAll, useRelativeLightPositions, useRelativeWorldObjectPositions, importOptions);
+            return true;
         }
         catch
         {
@@ -467,10 +501,12 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
         destroyAll |= ConfigurationService.Instance.Configuration.SceneDestoryActorsBeforeImport;
 
         bool exactPositions = ShouldUseExactWorldPositions(scene);
+        MissingThings.Clear(); // what the scene before this one missed
 
         // Put Freeze Physics back the way it was when saved. Only flip it when it
         // differs: enabling twice would lose the game's original physics code.
-        if(scene.Manifest.MetaData?.PhysicsFrozen is bool savedFrozen && savedFrozen != _physicsService.IsFreezeEnabled)
+        // (It belongs to the characters: loading only the lights leaves yours alone.)
+        if(importOptions.HasFlag(SceneImportOptions.Actors) && scene.Manifest.MetaData?.PhysicsFrozen is bool savedFrozen && savedFrozen != _physicsService.IsFreezeEnabled)
         {
             if(savedFrozen)
                 _physicsService.FreezeEnable();
@@ -565,7 +601,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
                     {
                         // One who can't come (GPose is full, for example) mustn't stop the rest of the scene.
                         Brio.Log.Warning(ex, $"Couldn't spawn {ProblemReport.Who(actorFile.Name)}.");
-                        Brio.NotifyError($"{actorFile.Name} couldn't be spawned. The rest of the scene still loads.");
+                        MissingThings.Add(new() { Kind = MissingThings.Kind.Person, Who = actorFile.Name, What = "Couldn't be spawned. GPose may be full.", Tip = "Remove someone you don't need, then load the scene again." });
                         ActorFinished();
                         return;
                     }
@@ -695,7 +731,12 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
         {
             foreach(WorldObjectDTO worldObject in scene.WorldObjects)
             {
-                _worldObjectService.SpawnFromDTO(worldObject, worldObjectAnchor, FolderFor(worldObject.ParentFolderId));
+                _worldObjectService.SpawnFromDTO(worldObject, worldObjectAnchor, FolderFor(worldObject.ParentFolderId), why =>
+                {
+                    // Pieces of another map are never here, that's normal.
+                    if(worldObject.ObjectType != global::Brio.Game.WorldObjects.WorldObjectType.MapObject || exactPositions)
+                        MissingThings.Add(new() { Kind = MissingThings.Kind.Thing, Who = string.IsNullOrEmpty(worldObject.FriendlyName) ? worldObject.GivenName ?? "Something" : worldObject.FriendlyName, What = why, Tip = worldObject.Path });
+                });
             }
         }
 
@@ -723,7 +764,10 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
             if(Volatile.Read(ref pendingActors) > 0 && waited < 3600)
                 _framework.RunOnTick(() => CheckDone(waited + 30), delayTicks: 30);
             else
+            {
                 IsLoading = false;
+                MissingThings.Show();
+            }
         }
         _framework.RunOnTick(() => CheckDone(250), delayTicks: 250);
 
@@ -757,7 +801,20 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
         }
     }
 
-    private void ApplySavedCustomizePlusProfile(ActorEntity actorEntity, ActorAppearanceCapability appearance, ActorDTO actorFile, bool quiet = false)
+    private static string Named(string? name) => string.IsNullOrEmpty(name) ? "" : $" \"{name}\"";
+
+    /// <summary>From "What's missing?": gives one person their saved look and pose again.</summary>
+    public void TryActorAgain(ActorEntity actor, ActorDTO saved, bool exactPositions)
+    {
+        if(IsLoading || actor.IsLoading)
+            return;
+        MissingThings.Forget(actor);
+        actor.IsLoading = true;
+        actor.LoadingDescription = $"Loading {saved.Name}...";
+        _ = ApplyDataToActor(actor, saved, exactPositions, () => _framework.RunOnTick(MissingThings.Show));
+    }
+
+    private void ApplySavedCustomizePlusProfile(ActorEntity actorEntity, ActorAppearanceCapability appearance, ActorDTO actorFile, bool quiet = false, bool exactPositions = false)
     {
         if(!actorFile.HasCustomizePlus || actorFile.CustomizePlusProfile is not Guid profileId || profileId == Guid.Empty)
         {
@@ -769,7 +826,10 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
         if(!_customizePlusService.IsAvailable)
         {
             if(!quiet)
+            {
                 Brio.Log.Info($"[C+] Customize+ isn't available; skipping profile for {ProblemReport.Who(actorFile.Name)}.");
+                MissingThings.Add(new() { Kind = MissingThings.Kind.Profile, Who = actorFile.Name, What = $"Their Customize+ profile{Named(actorFile.CustomizePlusProfileName)} isn't on: Customize+ isn't running, or it's turned off in BillyBrio's settings.", PluginOff = true, Actor = actorEntity, Saved = actorFile, Exact = exactPositions });
+            }
             return;
         }
 
@@ -782,7 +842,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
                     return;
 
                 Brio.Log.Warning($"[C+] Saved Customize+ profile {profileId} for {ProblemReport.Who(actorFile.Name)} wasn't found.");
-                Brio.PopToast($"The Customize+ profile saved for {actorFile.Name} couldn't be found (was it deleted or renamed?).", "Brio Scene Import", NotificationType.Warning);
+                MissingThings.Add(new() { Kind = MissingThings.Kind.Profile, Who = actorFile.Name, What = $"Their Customize+ profile{Named(actorFile.CustomizePlusProfileName)} wasn't found. It may have been deleted.", Actor = actorEntity, Saved = actorFile, Exact = exactPositions });
                 return;
             }
 
@@ -813,6 +873,9 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
     /// Clears the scene for a fresh start: removes every actor Brio spawned plus all
     /// Brio cameras, lights, props and folders. Your own GPose character stays.
     /// </summary>
+    /// <summary>The scene was emptied for a new project.</summary>
+    public event Action? Cleared;
+
     public void ClearScene()
     {
         if(IsLoading)
@@ -879,6 +942,8 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
 
             _virtualCameraManager.ApplyDefaultCameraStartMode();
 
+            MissingThings.Clear();
+            Cleared?.Invoke();
             Brio.Log.Info("[Clear] Cleared the scene for a new project.");
             Brio.PopToast("Scene cleared. Ready for a new project!", "Brio", NotificationType.Success);
         }
@@ -980,14 +1045,14 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
                     }
 
                     if(!mcdfReloaded)
-                        Brio.PopToast($"Couldn't load {actorFile.Name}'s MCDF again ({System.IO.Path.GetFileName(actorFile.McdfPath)}). Apply it yourself, then load the scene's pose.", "BillyBrio Scene Import", NotificationType.Warning);
+                        MissingThings.Add(new() { Kind = MissingThings.Kind.Mcdf, Who = actorFile.Name, What = $"Their MCDF was found but couldn't be loaded ({System.IO.Path.GetFileName(actorFile.McdfPath)}).", Tip = "It may be damaged. Pick another copy, or the same one to try again.", Actor = actorEntity, Saved = actorFile, Exact = exactPositions });
                 }
                 else if(actorFile.WasMCDF)
                 {
                     Brio.Log.Info($"Actor {ProblemReport.Who(actorFile.Name)} - m:{actorFile.WasMCDF} - s:{wasSync} was locked at the time of saving. Appearance will not be imported.");
-                    Brio.PopToast(string.IsNullOrEmpty(actorFile.McdfPath)
-                        ? $"Actor {actorFile.Name} was locked at the time of saving. Appearance will not be imported."
-                        : $"{actorFile.Name}'s MCDF file wasn't found ({actorFile.McdfPath}). Appearance will not be imported.", "Brio Scene Import", NotificationType.Warning);
+                    MissingThings.Add(string.IsNullOrEmpty(actorFile.McdfPath)
+                        ? new() { Kind = MissingThings.Kind.Mcdf, Who = actorFile.Name, What = "Their look came from mod sync, and that can't be saved in a scene.", Tip = "Have an .mcdf of them? Pick it here.", Actor = actorEntity, Saved = actorFile, Exact = exactPositions }
+                        : new() { Kind = MissingThings.Kind.Mcdf, Who = actorFile.Name, What = $"Their MCDF isn't where it was: {System.IO.Path.GetFileName(actorFile.McdfPath)}", Tip = actorFile.McdfPath, Actor = actorEntity, Saved = actorFile, Exact = exactPositions });
                 }
 
                 if(!mcdfReloaded)
@@ -1020,6 +1085,20 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
                         }
                     }
 
+                    if(!applyGlamourer && actorFile.HasGlamourer && !actorFile.WasMCDF && !_glamourerService.IsAvailable)
+                        MissingThings.Add(new() { Kind = MissingThings.Kind.Glamourer, Who = actorFile.Name, What = "Their Glamourer look isn't on: Glamourer isn't running, or it's turned off in BillyBrio's settings.", Tip = "They got the game's own version of the look.", PluginOff = true, Actor = actorEntity, Saved = actorFile, Exact = exactPositions });
+
+                    if(pem && actorFile.PenumbraCollection is Guid wanted && wanted != Guid.Empty && !actorFile.WasMCDF)
+                    {
+                        bool running = _penumbraService.IsAvailable;
+                        bool collectionHere = running && _penumbraService.GetCollections().ContainsKey(wanted);
+                        if(!collectionHere)
+                            MissingThings.Add(new() { Kind = MissingThings.Kind.Collection, Who = actorFile.Name, What = running
+                                ? $"Their Penumbra collection{Named(actorFile.PenumbraCollectionName)} wasn't found. It may have been deleted."
+                                : $"Their Penumbra collection{Named(actorFile.PenumbraCollectionName)} isn't on: Penumbra isn't running, or it's turned off in BillyBrio's settings.",
+                                PluginOff = !running, Actor = actorEntity, Saved = actorFile, Exact = exactPositions });
+                    }
+
                     if(pem && actorFile.PenumbraCollection.HasValue && _penumbraService.IsAvailable)
                     {
                         Brio.Log.Verbose($"Applying penumbra collection for actor: {ProblemReport.Who(actorEntity.FriendlyName)} - P:{actorFile.PenumbraCollection.Value}");
@@ -1031,7 +1110,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
                     // Brio used to only log the saved Customize+ profile here.
                     // Apply it for real. The draw wait above often times out before
                     // the actor is fully drawn, so apply again once it has settled.
-                    ApplySavedCustomizePlusProfile(actorEntity, appearanceCapability, actorFile);
+                    ApplySavedCustomizePlusProfile(actorEntity, appearanceCapability, actorFile, exactPositions: exactPositions);
                     _ = _framework.RunOnTick(() => ApplySavedCustomizePlusProfile(actorEntity, appearanceCapability, actorFile, quiet: true), delayTicks: 60);
                     _ = _framework.RunOnTick(() => ApplySavedCustomizePlusProfile(actorEntity, appearanceCapability, actorFile, quiet: true), delayTicks: 180);
                 }
@@ -1087,7 +1166,10 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
                         frozenPosing.ModelPosing.IsTransformFrozen = true;
 
                     if(actorEntity.TryGetCapability<SkeletonPosingCapability>(out var sliderPosing))
+                    {
                         global::Brio.Game.Posing.ExpressionSliders.SetAllWeights(sliderPosing, actorFile.ExpressionWeights);
+                        global::Brio.Game.Posing.Alive.Set(sliderPosing, actorFile.Breathing, actorFile.Blinking);
+                    }
 
                     onFinished?.Invoke();
                 }, delayTicks: 20);
@@ -1098,6 +1180,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
             catch(Exception ex)
             {
                 Brio.Log.Error(ex, "Failed applying data to actor: " + ProblemReport.Who(actorFile.Name));
+                MissingThings.Add(new() { Kind = MissingThings.Kind.Person, Who = actorFile.Name, What = "Something went wrong while they were being put together, so part of their look or pose may be missing.", Actor = actorEntity, Saved = actorFile, Exact = exactPositions });
             }
             finally
             {

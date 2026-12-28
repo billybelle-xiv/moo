@@ -426,7 +426,7 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
 
     //
 
-    public void SpawnFromDTO(WorldObjectDTO dto, Vector3? anchor = null, FolderEntity? folder = null)
+    public void SpawnFromDTO(WorldObjectDTO dto, Vector3? anchor = null, FolderEntity? folder = null, Action<string>? missing = null)
     {
         var transform = dto.Transform;
         transform.Position = anchor.HasValue ? anchor.Value + dto.RelativePosition : dto.Transform.Position;
@@ -444,12 +444,14 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                     if(found is not { } piece)
                     {
                         Brio.Log.Debug($"[Map objects] A saved map piece ({dto.Path}) isn't on this map, so it was skipped.");
+                        missing?.Invoke("This piece of the map wasn't found where it was.");
                         return;
                     }
                     var worldObj = HasMapObject(piece.Draw) ? null : AddMapObject(piece.Draw, dto.Path, hide: dto.Hidden, select: false, gameObject: piece.Game, name: piece.Name);
                     worldObj?.SetTransform(dto.Transform); // map pieces always go back to their exact spot
                     if(worldObj is not null && _worldObjectEntities.Components[worldObj.EntityIndex] is { } mapEntity && mapEntity.TryGetCapability<global::Brio.Capabilities.WorldObjects.WorldObjectTransformCapability>(out var spot))
                         spot.Snapshot(); // Reset is the map's own spot, but undo comes back here first
+                    GiveName(worldObj, dto.FriendlyName, null);
                     MoveToFolder(worldObj, folder, dto.IsTransformFrozen, dto.ColorTag);
                 });
                 break;
@@ -457,7 +459,10 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                 _framework.RunOnFrameworkThread(() =>
                 {
                     var worldObj = SpawnBgObjectInternal(dto.Path);
+                    if(worldObj is null)
+                        missing?.Invoke("The game couldn't make this object.");
                     PutAt(worldObj, transform);
+                    GiveName(worldObj, dto.FriendlyName, dto.GivenName);
                     MoveToFolder(worldObj, folder, dto.IsTransformFrozen, dto.ColorTag);
                     HideAgain(worldObj, dto);
                 });
@@ -466,7 +471,10 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                 _framework.RunOnFrameworkThread(() =>
                 {
                     var worldObj = SpawnStaticVfxInternal(dto.Path);
+                    if(worldObj is null)
+                        missing?.Invoke("The game couldn't make this effect.");
                     PutAt(worldObj, transform);
+                    GiveName(worldObj, dto.FriendlyName, dto.GivenName);
 
                     // All zeros: saved while it was wrongly blacked out (before 1.0.70). Keep its normal color.
                     if(dto.Color.HasValue && dto.Color.Value != Vector4.Zero && worldObj is { IsValid: true })
@@ -481,7 +489,10 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                 _framework.RunOnFrameworkThread(() =>
                 {
                     var worldObj = SpawnFurnitureInternal(dto.Path);
+                    if(worldObj is null)
+                        missing?.Invoke("The game couldn't make this furniture.");
                     PutAt(worldObj, transform);
+                    GiveName(worldObj, dto.FriendlyName, dto.GivenName);
 
                     _framework.RunUntilSatisfied(
                         () => worldObj?.VsualStateDirty is false,
@@ -507,7 +518,10 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                 _framework.RunOnFrameworkThread(() =>
                 {
                     var worldObj = SpawnPropInternal(dto.PropModel.ToWeaponCreateInfo());
+                    if(worldObj is null)
+                        missing?.Invoke("The game couldn't make this prop.");
                     PutAt(worldObj, transform);
+                    GiveName(worldObj, dto.FriendlyName, dto.GivenName);
                     MoveToFolder(worldObj, folder, dto.IsTransformFrozen, dto.ColorTag);
                     HideAgain(worldObj, dto);
                 });
@@ -540,6 +554,17 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
         }, delayTicks: 5);
     }
 
+    // The names were written into scenes all along, but never read back.
+    private void GiveName(IWorldObject? obj, string? called, string? given)
+    {
+        if(obj is null)
+            return;
+        if(!string.IsNullOrEmpty(given))
+            obj.SetName(given);
+        if(!string.IsNullOrEmpty(called) && _worldObjectEntities.Components[obj.EntityIndex] is { } entity)
+            entity.RawName = called;
+    }
+
     // This is where it belongs now: Reset and the first undo go here, not to where it popped up.
     private static void PutAt(IWorldObject? obj, Transform transform)
     {
@@ -569,6 +594,8 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
     public void Clone(IWorldObject obj)
     {
         var currentTransform = obj.Transform;
+        string? called = _worldObjectEntities.Components[obj.EntityIndex] is { } named && ReferenceEquals(named.GameBgObject, obj) ? named.RawName : null;
+        string? given = (obj as WorldObject)?.GivenName;
         switch(obj.ObjectType)
         {
             case WorldObjectType.BgObject:
@@ -579,6 +606,7 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                 {
                     var worldObj = SpawnBgObjectInternal(obj.Path);
                     PutAt(worldObj, currentTransform);
+                    GiveName(worldObj, called, given);
                 });
                 break;
             case WorldObjectType.StaticVfx:
@@ -586,6 +614,7 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                 {
                     var worldObj = SpawnStaticVfxInternal(obj.Path);
                     PutAt(worldObj, currentTransform);
+                    GiveName(worldObj, called, given);
                     if(obj is StaticVfxObject { IsValid: true } from && worldObj is { IsValid: true } && (Vector4)from.VFX->Color != Vector4.Zero)
                         worldObj.VFX->Color = from.VFX->Color; // the color you gave it
                     if(obj is StaticVfxObject { IsValid: true } same)
@@ -601,6 +630,7 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                 {
                     var worldObj = SpawnFurnitureInternal(obj.Path);
                     PutAt(worldObj, currentTransform);
+                    GiveName(worldObj, called, given);
 
                     if(obj is FurnitureObject furniture)
                     {
@@ -626,6 +656,7 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                     var wci = (obj as BrioPropObject)!.WeaponInfo;
                     var worldObj = SpawnPropInternal(wci);
                     PutAt(worldObj, currentTransform);
+                    GiveName(worldObj, called, given);
                 });
                 break;
         }

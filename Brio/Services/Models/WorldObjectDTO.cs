@@ -20,6 +20,7 @@ public class WorldObjectDTO
         var dto = new WorldObjectDTO
         {
             FriendlyName = entity.RawName,
+            GivenName = (gameObject as WorldObject)?.GivenName,
             ColorTag = entity.ColorTag,
             ObjectType = gameObject.ObjectType,
             Path = gameObject.Path,
@@ -63,8 +64,10 @@ public class WorldObjectDTO
     public bool HeldRight { get; set; }
     public Vector3 HeldOffset { get; set; }
     public Quaternion HeldTurn { get; set; }
+    public Vector3? HeldGrip { get; set; } // the sliders: where along it, turned how far, upside down (1)
 
-    public string FriendlyName { get; set; } = string.Empty;
+    public string FriendlyName { get; set; } = string.Empty; // the name you gave it
+    public string? GivenName { get; set; }                   // the name it has in the Catalog
     public WorldObjectType ObjectType { get; set; }
 
     public string Path { get; set; } = string.Empty;

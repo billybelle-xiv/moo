@@ -113,7 +113,15 @@ public unsafe partial class ScatterBrushWindow : Window, IDisposable
             return;
         }
         _paints.Add(new Paint { Kind = kind, Path = path, Name = name, Scale = scale ?? Vector3.One, Bounds = Task.Run(() => _catalog.BoundsOf(path)) });
+        if(_tab > 2) // sets, webs and window light don't use the mix: it would start hanging webs instead
+        {
+            StopClicking();
+            _tab = 0;
+        }
         _on = true;
+        if(MapObjectPicker.Instance is { } picker)
+            picker.Picking = false;
+        global::Brio.Game.Actor.HoverNamesService.Yoinking = false;
     }
 
     public override void OnClose()

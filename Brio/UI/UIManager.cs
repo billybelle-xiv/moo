@@ -113,6 +113,7 @@ public class UIManager : IDisposable
             CatalogWindow furnitureCatalogWindow,
             ScatterBrushWindow scatterBrushWindow,
             YoinkWindow yoinkWindow,
+            MissingWindow missingWindow,
             StudioWindow studioWindow,
             ReferenceImageService referenceImageService,
 
@@ -187,6 +188,7 @@ public class UIManager : IDisposable
         _windowSystem.AddWindow(_catalogWindow);
         _windowSystem.AddWindow(scatterBrushWindow);
         _windowSystem.AddWindow(yoinkWindow);
+        _windowSystem.AddWindow(missingWindow);
         _windowSystem.AddWindow(studioWindow);
 
         _gPoseService.OnGPoseStateChange += OnGPoseStateChange;

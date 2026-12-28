@@ -226,6 +226,7 @@ public class SpawnMenu
                         {
                             picker.Picking = !picking;
                             global::Brio.Game.Actor.HoverNamesService.Yoinking = false;
+                            global::Brio.UI.Windows.Specialized.ScatterBrushWindow.Instance?.StopClicking();
                             ImGui.CloseCurrentPopup();
                         }
                     }

@@ -177,11 +177,17 @@ public class ActionTimelineCapability : ActorCharacterCapability
 
     private unsafe void HoldAnimations()
     {
+        // Paused already (Pause all, for one): it stands still now, so the speed to go back to is the one from before.
+        var before = new Dictionary<nint, (float Time, float Speed, nint Animation)>(_held);
         _held.Clear();
         foreach(var ptr in GetAnimationControls())
         {
             var control = (FFXIVClientStructs.Havok.Animation.Playback.Control.Default.hkaDefaultAnimationControl*)ptr;
-            _held[ptr] = (SafeTime(control, control->hkaAnimationControl.LocalTime), control->PlaybackSpeed, AnimationOf(control));
+            var animation = AnimationOf(control);
+            float speed = control->PlaybackSpeed;
+            if(speed == 0f && before.TryGetValue(ptr, out var was) && was.Animation == animation)
+                speed = was.Speed;
+            _held[ptr] = (SafeTime(control, control->hkaAnimationControl.LocalTime), speed, animation);
         }
         _holding = true;
         if(!_holdHooked)

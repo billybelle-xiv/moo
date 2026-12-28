@@ -358,7 +358,7 @@ public unsafe class LightFxService : IDisposable
                 {
                     if(fx.Follow || fx.Aim || fx.Motion != 0)
                         Place(entity, light, fx, t);
-                    if(fx.Effect != 0 || fx.Motion == 4)
+                    if((fx.Effect != 0 || fx.Motion == 4) && !SwitchedOff(light, fx)) // (that one keeps what you set)
                         Animate(light, fx, t);
                     fx.Failed = false;
                 }
@@ -457,21 +457,26 @@ public unsafe class LightFxService : IDisposable
         }
     }
 
+    // The map's own lights are switched off by their brightness, and a flicker can be at zero for a moment too:
+    // only a zero that isn't from here means off.
+    private static bool SwitchedOff(IGameLight light, Fx fx)
+        => light.IsWorldLight ? fx.HasBase && light.GameLight->RenderLight->Intensity == 0f && fx.LastIntensity != 0f : !light.IsVisible;
+
     private void Animate(IGameLight light, Fx fx, double t)
     {
         var r = light.GameLight->RenderLight;
 
         // You changed the brightness or color yourself: that's the new starting point.
         Vector3 currentColor = r->Color;
-        if(!fx.HasBase || r->Intensity != fx.LastIntensity || currentColor != fx.LastColor)
-        {
+        // (Each on its own: a new color picked in a dark moment mustn't make that moment's brightness yours too.)
+        if(!fx.HasBase || r->Intensity != fx.LastIntensity)
             fx.BaseIntensity = r->Intensity;
+        if(!fx.HasBase || currentColor != fx.LastColor)
             fx.BaseColor = currentColor;
-            fx.HasBase = true;
-        }
+        fx.HasBase = true;
 
         float seed = (float)(((nint)light.GameLight).GetHashCode() % 97);
-        var (level, color) = Clips.ClipClock.Active ? ClipEffect(fx, seed) : Effect(fx, t, t * Math.Clamp(fx.Speed, 0.05f, 10f), seed, live: true);
+        var (level, color) = Clips.ClipClock.Active && !WorldStop.IsOn ? ClipEffect(fx, seed) : Effect(fx, t, t * Math.Clamp(fx.Speed, 0.05f, 10f), seed, live: true);
         level *= fx.Dim;
 
         r->Intensity = fx.BaseIntensity * MathF.Max(0f, level);

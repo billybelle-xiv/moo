@@ -64,7 +64,7 @@ public unsafe partial class ScatterBrushWindow
         }
 
         var shape = Chosen;
-        ImGui.TextWrapped(!_on || _paints.Count == 0 ? "Add something to the mix and press Paint."
+        ImGui.TextWrapped(!_on || _paints.Count == 0 ? "Add something to the mix and press Place."
             : shape == Shape.Ring ? "Click where the middle goes. Then play with the sliders."
             : _from is null ? "Click where it begins. Walls, beams and the ground all work." : "Now click where it ends.");
         if(_from is not null)

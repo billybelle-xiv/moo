@@ -294,7 +294,7 @@ public unsafe class SkeletonService : IDisposable
         ReparentPartials(skeleton);
 
         // Most characters use neither Face camera nor the expression sliders: one read of the pose is all they need.
-        if(!FaceCameraAim.HasWork(skeleton) && !ExpressionSliders.HasWork(posing))
+        if(!FaceCameraAim.HasWork(skeleton) && !ExpressionSliders.HasWork(posing) && !Alive.HasWork(posing))
         {
             skeleton.UpdateCachedTransforms();
             return;
@@ -306,6 +306,7 @@ public unsafe class SkeletonService : IDisposable
         // every time you touch a bone).
         skeleton.UpdateCachedTransforms(CacheTypes.LastRawTransform);
         FaceCameraAim.ApplyBody(skeleton);   // "Face this camera": waist, chest, head
+        Alive.ApplyBreath(skeleton, posing);
         skeleton.UpdateCachedTransforms(CacheTypes.LastTransform, bodyOnly: true);
         ReparentPartials(skeleton);          // the face follows the turned head
         ExpressionSliders.Apply(skeleton, posing); // Ktisis-style expression sliders

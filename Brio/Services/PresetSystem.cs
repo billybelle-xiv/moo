@@ -140,6 +140,8 @@ public class PresetSystem
 
                 dto.Camera.Position = translatedPosition;
                 dto.Camera.SpawnPosition += translation;
+                foreach(var point in dto.Camera.Dolly?.Points ?? []) // the views you saved for "My own points"
+                    point.Position += translation;
             }
         }
 

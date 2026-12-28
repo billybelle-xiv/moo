@@ -21,6 +21,7 @@ public static class HeldObjects
         public bool Right = true;
         public Vector3 Offset;                       // from the hand, in the hand's own directions
         public Quaternion Turn = Quaternion.Identity;
+        public Vector3? Grip;                        // the sliders: along, turn, upside down (1)
         public Transform? Last;
         public long Missing;
     }
@@ -95,11 +96,12 @@ public static class HeldObjects
         if(Get(thing) is not { } hold || (hold.Target?.FriendlyName ?? hold.TargetName) is not { } name)
             return;
         (dto.HeldBy, dto.HeldRight, dto.HeldOffset, dto.HeldTurn) = (name, hold.Right, hold.Offset, hold.Turn);
+        dto.HeldGrip = hold.Grip;
     }
 
     public static void Give(IWorldObject? thing, WorldObjectDTO dto)
     {
         if(thing is not null && dto.HeldBy is not null)
-            Set(thing, new Hold { TargetName = dto.HeldBy, Right = dto.HeldRight, Offset = dto.HeldOffset, Turn = dto.HeldTurn });
+            Set(thing, new Hold { TargetName = dto.HeldBy, Right = dto.HeldRight, Offset = dto.HeldOffset, Turn = dto.HeldTurn, Grip = dto.HeldGrip });
     }
 }

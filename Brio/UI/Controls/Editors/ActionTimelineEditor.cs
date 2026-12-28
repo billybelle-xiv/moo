@@ -93,6 +93,7 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
         DrawBaseOverride();
         DrawBlend();
         DrawOverallSpeed(drawAdvanced);
+        DrawAlive();
 
         if(!drawAdvanced)
         {
@@ -842,6 +843,27 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
             if(ImBrio.FontIconButtonRight("speed_pause", FontAwesomeIcon.PauseCircle, 2, "Pause", speed != 0f))
                 _capability.SetSlotSpeedOverride(slot, 0.0f);
         }
+    }
+
+    private void DrawAlive()
+    {
+        if(!_capability.Entity.TryGetCapability<global::Brio.Capabilities.Posing.SkeletonPosingCapability>(out var posing))
+            return;
+        var alive = Alive.Get(posing);
+        float breath = alive?.Breath ?? 0f;
+        bool blink = alive?.Blink ?? false;
+
+        ImGui.SetNextItemWidth(MaxItemWidth);
+        if(ImBrio.FillSlider("###alive_breath", ref breath, 0f, 2f, breath <= 0f ? "Off" : "%.2f"))
+            Alive.Set(posing, breath, blink);
+        ImBrio.AttachToolTip("Soft breathing on top of the pose, also when it's frozen. 1 = normal, 2 = out of breath.\nIt holds still for screenshots, and in a looping clip the breaths come out even.\nIt's never saved into your pose.");
+        ImGui.SameLine();
+        ImGui.SetCursorPosX(LabelStart);
+        ImGui.Text("Breathe");
+
+        if(ImBrio.Checkbox("Blink now and then###alive_blink", ref blink))
+            Alive.Set(posing, breath, blink);
+        ImBrio.AttachToolTip("Needs a newer (Dawntrail) face. Leave it off if the pose has its eyes closed already.\nEyes are always open in a screenshot.");
     }
 
     private void DrawOverallSpeed(bool drawAdvanced)

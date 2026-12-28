@@ -282,15 +282,15 @@ LineOut VSLine(uint v : SV_VertexID, uint id : SV_InstanceID)
     float z = min(A.z, B.z);
     float thick = t.A.w * abs(CamUp.w) * 0.5 * Screen.y / z * 0.5;
     // Thinner than a pixel: stay a pixel wide and get fainter, or it breaks up into dots.
-    float least = 0.55 * max(Screen.z, 0.6), half = max(thick, least);
-    float out1 = half + 1.0;
+    float least = 0.55 * max(Screen.z, 0.6), wide = max(thick, least);
+    float out1 = wide + 1.0;
     uint k = v % 6;
     float2 corner = float2(k == 1 || k == 2 || k == 4 ? 1.0 : 0.0, k == 2 || k == 4 || k == 5 ? 1.0 : -1.0);
     float2 at = lerp(A.xy, B.xy, corner.x) + along * (corner.x * 2.0 - 1.0) * out1 + side * corner.y * out1;
     o.pos = float4(at.x / Screen.x * 2.0, -at.y / Screen.y * 2.0, 0.5, 1);
     o.q = float2(corner.x * len + (corner.x * 2.0 - 1.0) * out1, corner.y * out1);
     o.color = float4(t.Color.rgb, t.Color.a * lerp(0.35, 1.0, saturate(thick / least)));
-    o.info = float4(half, len, t.B.w, frac(id * 0.61803));
+    o.info = float4(wide, len, t.B.w, frac(id * 0.61803));
     o.far = 1.0 / lerp(A.z, B.z, corner.x);
     return o;
 }

@@ -174,26 +174,39 @@ public class LightEditor
         ImBrio.VerticalPadding(5);
         ImBrio.SeparatorText("Color & Intensity");
 
-        var color = Vector3.SquareRoot(light->Color / 6);
+        // With an effect on, the light itself changes all the time: show and change what you set.
+        var live = LightFx.Instance is { } effects && effects.TryGet(Capability.GameLight, out var running) && running.HasBase ? running : null;
+        var color = Vector3.SquareRoot((live?.BaseColor ?? (Vector3)light->Color) / 6);
         ImBrio.CenterNextElementWithPadding(15);
         if(ImBrio.ColorEdit3("###colorEdit3"u8, ref color, ImGuiColorEditFlags.Hdr))
         {
-            light->Color = color * color * 6;
+            if(live is not null)
+                live.BaseColor = color * color * 6;
+            else
+                light->Color = color * color * 6;
         }
         ImBrio.AttachToolTip("Light Color");
 
         // BillyBrio: negative fill. The brightness slider shows the amount; the checkbox makes it take light away.
-        bool negative = float.IsNegative(light->Intensity); // stays on at zero too
-        var intensity = MathF.Abs(light->Intensity);
+        float set = live?.BaseIntensity ?? light->Intensity;
+        bool negative = float.IsNegative(set); // stays on at zero too
+        var intensity = MathF.Abs(set);
+        void SetIntensity(float value)
+        {
+            if(live is not null)
+                live.BaseIntensity = value;
+            else
+                light->Intensity = value;
+        }
         ImBrio.CenterNextElementWithPadding(15);
         if(ImGui.DragFloat("###intensity"u8, ref intensity, 0.01f, 0.0f, 100.0f))
         {
-            light->Intensity = negative ? -intensity : intensity;
+            SetIntensity(negative ? -intensity : intensity);
         }
         ImBrio.AttachToolTip("Intensity");
 
         if(ImBrio.Checkbox("Negative fill (takes light away)###light_negative", ref negative))
-            light->Intensity = negative ? -MathF.Abs(light->Intensity) : MathF.Abs(light->Intensity);
+            SetIntensity(negative ? -MathF.Abs(set) : MathF.Abs(set));
         ImBrio.AttachToolTip("A film trick: instead of adding light, this light darkens what it reaches,\nlike a black flag next to the face for more shape and contrast.\nExperimental: if the game ignores negative light, nothing changes.");
 
         //

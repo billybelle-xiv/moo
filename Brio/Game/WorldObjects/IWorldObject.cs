@@ -64,7 +64,14 @@ public abstract class WorldObject : IWorldObject
     public abstract void Destroy();
     public virtual void Recreate(string path) { }
 
-    public virtual void SetName(string name) => FriendlyName = name;
+    /// <summary>The name it got from the Catalog (null = the usual one for its file).</summary>
+    public string? GivenName { get; private set; }
+
+    public virtual void SetName(string name)
+    {
+        _ = FriendlyPath; // looks its usual name up the first time, which wrote over this one
+        GivenName = FriendlyName = name;
+    }
 
     public abstract Transform GetTransform();
     public abstract void SetTransform(Transform transform);

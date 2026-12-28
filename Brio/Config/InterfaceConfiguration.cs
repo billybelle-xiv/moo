@@ -53,6 +53,9 @@ public class InterfaceConfiguration
 
     // BillyBrio: face sliders saved from a character's current expression ("Save face as slider")
     public System.Collections.Generic.List<SavedFaceSlider> SavedFaceSliders { get; set; } = [];
+    // They have a file of their own (Data/Faces.json). A full expression library is over a megabyte, and that was
+    // written again with every setting you changed. Still read from here, for settings from before 1.0.99.
+    public bool ShouldSerializeSavedFaceSliders() => !ConfigurationService.FacesHaveOwnFile;
 
     // Emote picker: starred and recently played emotes (by name), and "play on every selected actor".
     public System.Collections.Generic.List<string> FavoriteEmotes { get; set; } = [];

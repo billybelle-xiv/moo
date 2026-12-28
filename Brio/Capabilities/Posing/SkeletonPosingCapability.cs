@@ -297,6 +297,7 @@ public class SkeletonPosingCapability : ActorCharacterCapability
 
         PoseInfo.Clear();
         ExpressionSliders.Forget(this);
+        Alive.Forget(this);
         if(_lastBody is not null)
             FaceCameraAim.Forget(_lastBody);
         base.Dispose();
