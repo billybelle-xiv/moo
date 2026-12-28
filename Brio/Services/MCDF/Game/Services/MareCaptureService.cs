@@ -92,7 +92,8 @@ public class MareCaptureService
         }
 
         var pairManager = GetService(serviceProvider, plugin, pluginKey, "PlayerData.Pairs.PairManager")
-                          ?? GetService(serviceProvider, plugin, pluginKey, "Pairs.PairManager");
+                          ?? GetService(serviceProvider, plugin, pluginKey, "Pairs.PairManager")
+                          ?? GetService(serviceProvider, plugin, pluginKey, "Pairs.SundesmoManager");
         var fileCache = GetService(serviceProvider, plugin, pluginKey, "FileCache.FileCacheManager");
 
         if(pairManager is null)
@@ -102,7 +103,7 @@ public class MareCaptureService
             return null;
         }
 
-        var pair = FindPair(pairManager, target);
+        var pair = FindPair(pairManager, target, pluginKey);
         if(pair is null)
         {
             Brio.Log.Info("[MCDF] {plugin} has no pair for target", pluginKey);
@@ -319,7 +320,7 @@ public class MareCaptureService
         // PlayerSync uses MareSynchronos namespace; others use their own.
         var pluginAssembly = plugin.GetType().Assembly;
         var normKey = pluginKey.Replace(" ", string.Empty);
-        var namespaces = new[] { "MareSynchronos", normKey, pluginKey };
+        var namespaces = new[] { "MareSynchronos", "Sundouleia.Pairs", normKey, pluginKey };
         Type? type = null;
         foreach(var ns in namespaces)
         {
@@ -349,31 +350,65 @@ public class MareCaptureService
         }
     }
 
-    private static object? FindPair(object pairManager, IGameObject target)
+    private static object? FindPair(object pairManager, IGameObject target, string pluginKey)
     {
-        var methods = pairManager.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
-            .Where(m => m.GetParameters().Length == 0 && typeof(IEnumerable).IsAssignableFrom(m.ReturnType))
-            .ToList();
-
-        foreach(var method in methods)
+        // Snappy: plugin-specific probe order.
+        var probes = pluginKey switch
         {
-            try
+            "LightlessSync" => new[] { "EnumeratePairs" },
+            "Snowcloak" => new[] { "GetOnlineUserPairs", "_allClientPairs" },
+            "Sundouleia" => new[] { "DirectPairs", "_allSundesmos" },
+            "MareSempiterne" or "PlayerSync" => new[] { "GetOnlineUserPairs", "_allClientPairs" },
+            _ => new[] { "GetOnlineUserPairs", "GetAllPairObjects", "EnumeratePairs", "DirectPairs", "_allClientPairs", "_allSundesmos" },
+        };
+
+        foreach(var probe in probes)
+        {
+            var result = probe == "_allClientPairs"
+                ? GetFieldOrProp(pairManager, "_allClientPairs")
+                : InvokeMethod(pairManager, probe);
+            if(result is null) continue;
+
+            foreach(var pair in EnumeratePairs(result))
             {
-                if(method.Invoke(pairManager, null) is not IEnumerable pairs)
-                    continue;
-                foreach(var pair in pairs)
-                {
-                    if(MatchesTarget(pair, target))
-                        return pair;
-                    var handler = GetProperty(pair, "Handler");
-                    if(handler is not null && MatchesTarget(handler, target))
-                        return handler;
-                }
+                if(MatchesTarget(pair, target))
+                    return pair;
+                var handler = GetProperty(pair, "Handler") ?? GetProperty(pair, "CachedPlayer");
+                if(handler is not null && MatchesTarget(handler, target))
+                    return handler;
             }
-            catch { /* try next method */ }
         }
 
         return null;
+    }
+
+    private static IEnumerable<object> EnumeratePairs(object container)
+    {
+        if(container is IDictionary dict)
+        {
+            foreach(var value in dict.Values)
+                if(value is not null)
+                    yield return value;
+            yield break;
+        }
+        if(container is IEnumerable list)
+        {
+            foreach(var item in list)
+            {
+                if(item is null) continue;
+                var valueProp = item.GetType().GetProperty("Value");
+                if(valueProp is not null && valueProp.GetIndexParameters().Length == 0)
+                {
+                    var value = valueProp.GetValue(item);
+                    if(value is not null)
+                    {
+                        yield return value;
+                        continue;
+                    }
+                }
+                yield return item;
+            }
+        }
     }
 
     private static bool MatchesTarget(object pair, IGameObject target)

@@ -450,6 +450,11 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.45"
+    date: "December 28th 2026"
+    tagline: "Plugin-specific pair enumeration"
+    items:
+      - "Right-click Save MCDF now uses plugin-specific pair methods (EnumeratePairs for Lightless, GetOnlineUserPairs for others)."
   - version: "1.1.44"
     date: "December 28th 2026"
     tagline: "Use LastReceivedCharacterData"
