@@ -171,7 +171,10 @@ public class MareCaptureService
                     : null;
                 if(Normalize(name) == normKey || Normalize(internalName) == normKey)
                 {
-                    // LocalPlugin has "instance"; ExposedPlugin has "<plugin>P".
+                    // Prefer the wrapper if it has serviceScope (LocalPlugin).
+                    // Otherwise unwrap to the real instance.
+                    if(GetFieldOrProp(p, "serviceScope") is not null)
+                        return p;
                     var real = GetFieldOrProp(p, "instance")
                                ?? GetProperty(p, "Plugin")
                                ?? GetFieldOrProp(p, "<plugin>P");
@@ -192,6 +195,20 @@ public class MareCaptureService
 
     private static object? GetServiceProvider(object plugin)
     {
+        // LocalPlugin.serviceScope is an IServiceScope; try it first.
+        var scope = GetFieldOrProp(plugin, "serviceScope");
+        if(scope is not null)
+        {
+            Brio.Log.Info("[MCDF] serviceScope type={type}", scope.GetType().FullName);
+            var sp = GetFieldOrProp(scope, "ServiceProvider") ?? GetProperty(scope, "ServiceProvider");
+            if(sp is not null)
+                return sp;
+            // Some scopes expose it as a field with a different name.
+            sp = GetFieldOrProp(scope, "_serviceProvider") ?? GetFieldOrProp(scope, "serviceProvider");
+            if(sp is not null)
+                return sp;
+        }
+
         // Snappy: _host.Services, or _lifecycle._host.Services for Lightless.
         var host = GetFieldOrProp(plugin, "_host");
         if(host is not null)
@@ -208,15 +225,6 @@ public class MareCaptureService
             var services = GetFieldOrProp(host, "Services");
             if(services is not null)
                 return services;
-        }
-
-        // LocalPlugin.serviceScope is an IServiceScope; its ServiceProvider is what we want.
-        var scope = GetFieldOrProp(plugin, "serviceScope");
-        if(scope is not null)
-        {
-            var sp = GetFieldOrProp(scope, "ServiceProvider") ?? GetProperty(scope, "ServiceProvider");
-            if(sp is not null)
-                return sp;
         }
 
         // Fallback to direct ServiceProvider.
