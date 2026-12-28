@@ -450,7 +450,13 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.10"
+    date: "December 28th 2026"
+    tagline: "Ahegao"
+    items:
+      - "New: Ahegao moving face (from Slappy & Grabby). Eyes rolled up, jaw open, tongue out — same capture as in ExpressionPreviews."
   - version: "1.1.9"
+
     date: "December 28th 2026"
     tagline: "Two more faces"
     items:

@@ -541,7 +541,7 @@ public static unsafe partial class MovingFace
         }
 
         // The mouth opens before the tongue comes out, and closes after it.
-        float out_ = look.Id == 220 ? 1f : 0f;
+        float out_ = look.Id is 220 or 18 ? 1f : 0f;
         if(look.Id == 219)
         {
             float since = (t - 0.32f) * look.Seconds, held = (0.49f - 0.32f) * look.Seconds;
@@ -797,6 +797,8 @@ public static unsafe partial class MovingFace
         Add(14, "Eyes rolling back", Move.Sleepy, 6.2f, null,
             Mix((Poses.Gasp, 0.85f), (Poses.EyeRoll, 1f)), 1f,
             Poses.Wince, 0.9f, Poses.Wince, 0.75f, Open(0.45f, -0.15f), 0.35f, Lip.Parted);
+        // Full ahegao from Slappy ExpressionPreviews id 18 (eyes up, jaw open, tongue out).
+        Bake(18, "Ahegao", Move.Scan, 5.8f, Poses.Ahegao, Lip.Parted, 0.55f);
         // These take each part of the face from a different one.
         Delta[] Detail(string part, float forward, float lift, float spread = 0f) =>
         [
