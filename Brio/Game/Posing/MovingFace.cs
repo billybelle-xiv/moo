@@ -791,6 +791,12 @@ public static unsafe partial class MovingFace
             Poses.Lidded, 0.86f, Poses.Relaxed, 0.85f, Poses.Relaxed, 0.75f, Lips(0.04f));
         Add(8, "Super eepy", Move.Sleepy, 5.8f, null,
             Poses.Lidded, 1f, Poses.Worried0, 0.65f, Poses.Relaxed, 0.95f, Lips(-0.1f));
+        // From Slappy ExpressionPreviews (reactive styles that were not in IdleExpressions).
+        Add(9, "Needy", Move.Squeeze, 5.4f, null,
+            Poses.Focus, 0.55f, Poses.Strain, 0.95f, Poses.Strain, 0.85f, Lips(-0.12f, 0.2f));
+        Add(14, "Eyes rolling back", Move.Sleepy, 6.2f, null,
+            Mix((Poses.Gasp, 0.85f), (Poses.EyeRoll, 1f)), 1f,
+            Poses.Wince, 0.9f, Poses.Wince, 0.75f, Open(0.45f, -0.15f), 0.35f, Lip.Parted);
         // These take each part of the face from a different one.
         Delta[] Detail(string part, float forward, float lift, float spread = 0f) =>
         [

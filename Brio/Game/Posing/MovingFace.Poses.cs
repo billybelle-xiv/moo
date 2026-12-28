@@ -2716,6 +2716,13 @@ public static unsafe partial class MovingFace
             new("j_f_mabup_03in_r", new(-0.00018f, 0, -0.00018f), new(-0.07011f, 0.00035f, -0.00794f, 0.99751f), new(1, 1, 1)),
         ];
 
+        // Eyes rolled up (from Slappy ExpressionStyles FaceAhegao eye bones).
+        public static readonly Delta[] EyeRoll =
+        [
+            new("j_f_eye_l", new(0.00003f, -0.00003f, 0.00001f), new(-0.00369f, -0.05984f, 0.06142f, 0.99631f), new(1, 1, 1)),
+            new("j_f_eye_r", new(0, -0.00002f, -0.00002f), new(0.00587f, 0.02938f, 0.08826f, 0.99565f), new(1, 1, 1)),
+        ];
+
         public static readonly Delta[] TongueOut =
         [
             new("j_f_ago", new(0, 0, 0), new(0, 0, -0.14656f, 0.9892f), new(1, 1, 1)),

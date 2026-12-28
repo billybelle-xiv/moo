@@ -450,7 +450,14 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.9"
+    date: "December 28th 2026"
+    tagline: "Two more faces"
+    items:
+      - "New: Needy and Eyes rolling back moving faces (from Slappy & Grabby ExpressionPreviews). They were the last two of that set that BillyBrio did not have yet."
+      - "Pick them next to Face in Animation Control like the other moving faces."
   - version: "1.1.8"
+
     date: "December 27th 2026"
     tagline: "Hold that face"
     items:
