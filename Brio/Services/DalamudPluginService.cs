@@ -27,6 +27,7 @@ public class DalamudPluginService
     [PluginService] public IGameConfig GameConfig { get; private set; } = null!;
     [PluginService] public INotificationManager NotificationManager { get; private set; } = null!;
     [PluginService] public IAddonLifecycle AddonLifecycle { get; private set; } = null!;
+    [PluginService] public IContextMenu ContextMenu { get; private set; } = null!;
 
     public DalamudPluginService(IDalamudPluginInterface pluginInterface)
     {

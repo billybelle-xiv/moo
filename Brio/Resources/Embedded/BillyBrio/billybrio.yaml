@@ -450,7 +450,13 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.11"
+    date: "December 28th 2026"
+    tagline: "Save a friend's look"
+    items:
+      - "Right-click a player in the world (or in GPose) and choose BillyBrio: Save MCDF... Name the file; it goes under Documents/BillyBrio/Saved MCDFs so you can load that look in GPose later."
   - version: "1.1.10"
+
     date: "December 28th 2026"
     tagline: "Ahegao"
     items:

@@ -123,6 +123,7 @@ public class Brio(IDalamudPluginInterface pluginInterface) : IAsyncDalamudPlugin
 
                         _services.GetRequiredService<Mediator>().StartAsync(CancellationToken.None);
                         _services.GetRequiredService<SpawnMenu>().Initialize(_services);
+                        _ = _services.GetRequiredService<SaveMcdfContextMenuService>();
 
                         // Trigger GPose events to ensure the plugin is in the correct state
                         Log.Debug($"Triggering initial GPose state...");
@@ -194,11 +195,13 @@ public class Brio(IDalamudPluginInterface pluginInterface) : IAsyncDalamudPlugin
         serviceCollection.AddSingleton(dalamudServices.GameConfig);
         serviceCollection.AddSingleton(dalamudServices.NotificationManager);
         serviceCollection.AddSingleton(dalamudServices.AddonLifecycle);
+        serviceCollection.AddSingleton(dalamudServices.ContextMenu);
 
         // Core / Misc
         serviceCollection.AddSingleton<SpawnMenu>();
         serviceCollection.AddSingleton<Mediator>();
         serviceCollection.AddSingleton<DalamudService>();
+        serviceCollection.AddSingleton<SaveMcdfContextMenuService>();
         serviceCollection.AddSingleton<ConfigurationService>();
         serviceCollection.AddSingleton<ResourceProvider>();
         serviceCollection.AddSingleton<GameDataProvider>();
@@ -323,6 +326,7 @@ public class Brio(IDalamudPluginInterface pluginInterface) : IAsyncDalamudPlugin
         serviceCollection.AddSingleton<ImportSceneModal>();
         serviceCollection.AddSingleton<SaveProjectModal>();
         serviceCollection.AddSingleton<MetadataModal>();
+        serviceCollection.AddSingleton<SaveMcdfNameModal>();
 
         // Windows
         serviceCollection.AddSingleton<MainWindow>();

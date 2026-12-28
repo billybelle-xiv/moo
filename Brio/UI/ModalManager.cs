@@ -20,6 +20,7 @@ public class ModalManager
     private readonly ImportSceneModal _importSceneModal;
     private readonly SaveProjectModal _saveProjectModal;
     private readonly MetadataModal _exportPoseMetadataModal;
+    private readonly SaveMcdfNameModal _saveMcdfNameModal;
     private readonly LibraryWindow _libraryWindow;
 
     private readonly List<Modal> _modals = [];
@@ -29,12 +30,13 @@ public class ModalManager
     public bool IsImportSceneModalOpen => _importSceneModal.IsOpen;
     public bool IsSaveProjectModalOpen => _saveProjectModal.IsOpen;
     public bool IsExportPoseMetadataModalOpen => _exportPoseMetadataModal.IsOpen;
+    public bool IsSaveMcdfNameModalOpen => _saveMcdfNameModal.IsOpen;
     public bool IsLibraryModalOpen => _libraryWindow.IsModal;
 
     public bool IsAnyModalOpen => _modals.Any(m => m.IsOpen) || _libraryWindow.IsModal;
 
     public ModalManager(RenameActorModal renameActorModal, ExportSceneModal exportSceneModal, ImportSceneModal importSceneModal,
-        SaveProjectModal saveProjectModal, MetadataModal exportPoseMetadataModal, LibraryWindow libraryWindow)
+        SaveProjectModal saveProjectModal, MetadataModal exportPoseMetadataModal, SaveMcdfNameModal saveMcdfNameModal, LibraryWindow libraryWindow)
     {
         Instance = this;
 
@@ -43,6 +45,7 @@ public class ModalManager
         _importSceneModal = importSceneModal;
         _saveProjectModal = saveProjectModal;
         _exportPoseMetadataModal = exportPoseMetadataModal;
+        _saveMcdfNameModal = saveMcdfNameModal;
         _libraryWindow = libraryWindow;
 
         AddModal(_renameActorModal);
@@ -50,6 +53,7 @@ public class ModalManager
         AddModal(_importSceneModal);
         AddModal(_saveProjectModal);
         AddModal(_exportPoseMetadataModal);
+        AddModal(_saveMcdfNameModal);
     }
 
     public void AddModal(Modal modal)
