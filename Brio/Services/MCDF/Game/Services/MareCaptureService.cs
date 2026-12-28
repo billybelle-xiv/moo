@@ -1,6 +1,7 @@
 using Brio.MCDF.API.Data;
 using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Plugin;
+using Dalamud.Plugin.Services;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -15,7 +16,7 @@ namespace Brio.MCDF.Game.Services;
 /// </summary>
 public class MareCaptureService
 {
-    private readonly IPluginInterface _pluginInterface;
+    private readonly IDalamudPluginInterface _pluginInterface;
 
     private static readonly string[] PluginKeys =
     [
@@ -26,7 +27,7 @@ public class MareCaptureService
         "PlayerSync",
     ];
 
-    public MareCaptureService(IPluginInterface pluginInterface)
+    public MareCaptureService(IDalamudPluginInterface pluginInterface)
     {
         _pluginInterface = pluginInterface;
     }
@@ -128,29 +129,19 @@ public class MareCaptureService
     {
         try
         {
-            // Dalamud exposes loaded plugins via the plugin interface's internal state.
-            // Try the common path: PluginInterface -> DalamudPluginInterface -> PluginManager.
-            var type = _pluginInterface.GetType();
-            var manager = type.GetProperty("PluginManager", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)?.GetValue(_pluginInterface)
-                          ?? type.GetField("_pluginManager", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(_pluginInterface);
-            if(manager is null)
+            var plugins = _pluginInterface.InstalledPlugins;
+            if(plugins is null)
                 return null;
-
-            var plugins = manager.GetType().GetProperty("InstalledPlugins", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)?.GetValue(manager)
-                          ?? manager.GetType().GetProperty("Plugins", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)?.GetValue(manager);
-            if(plugins is not IEnumerable enumerable)
-                return null;
-
-            foreach(var p in enumerable)
+            foreach(var p in plugins)
             {
-                var name = GetStringProp(p, "Name", "InternalName", "PluginName");
+                var name = GetStringProp(p, "Name", "InternalName");
                 if(string.Equals(name, key, StringComparison.OrdinalIgnoreCase))
                     return GetProperty(p, "Plugin") ?? p;
             }
         }
         catch
         {
-            // reflection path differs by Dalamud version
+            // InstalledPlugins shape differs by Dalamud version
         }
 
         return null;
