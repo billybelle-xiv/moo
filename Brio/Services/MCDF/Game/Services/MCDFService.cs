@@ -1181,38 +1181,62 @@ public class MCDFService : IDisposable
 
 
     /// <summary>JSON snapshot of gear + face when Glamourer won't give a design (sync lock).</summary>
-    private static unsafe string CaptureAppearanceSnapshot(ICharacter character)
+    private static string CaptureAppearanceSnapshot(ICharacter character)
     {
         var app = ActorAppearance.FromCharacter(character);
-        var equip = new ulong[10];
-        var equipmentCopy = app.Equipment;
-        fixed(ActorEquipment* eptr = &equipmentCopy)
-        {
-            var slots = (EquipmentModelId*)eptr;
-            for(int i = 0; i < 10; i++)
-                equip[i] = slots[i].Value;
-        }
-        var customize = new byte[ActorCustomize.Count];
-        var customizeCopy = app.Customize;
-        fixed(ActorCustomize* cptr = &customizeCopy)
-        {
-            var src = (byte*)cptr;
-            for(int i = 0; i < ActorCustomize.Count; i++)
-                customize[i] = src[i];
-        }
         var snap = new BrioAppearanceSnapshot
         {
             ModelCharaId = app.ModelCharaId,
             Facewear = app.Facewear,
-            Equipment = equip,
+            Equipment =
+            [
+                app.Equipment.Head.Value,
+                app.Equipment.Top.Value,
+                app.Equipment.Arms.Value,
+                app.Equipment.Legs.Value,
+                app.Equipment.Feet.Value,
+                app.Equipment.Ear.Value,
+                app.Equipment.Neck.Value,
+                app.Equipment.Wrist.Value,
+                app.Equipment.RFinger.Value,
+                app.Equipment.LFinger.Value,
+            ],
             MainHand = app.Weapons.MainHand.Value,
             OffHand = app.Weapons.OffHand.Value,
-            Customize = customize,
+            Customize =
+            [
+                (byte)app.Customize.Race,
+                (byte)app.Customize.Gender,
+                (byte)app.Customize.BodyType,
+                app.Customize.Height,
+                (byte)app.Customize.Tribe,
+                app.Customize.FaceType,
+                app.Customize.HairStyle,
+                app.Customize.HasHighlights,
+                app.Customize.SkinTone,
+                app.Customize.REyeColor,
+                app.Customize.HairColor,
+                app.Customize.HairHighlightColor,
+                (byte)app.Customize.FaceFeatures,
+                app.Customize.FaceFeaturesColor,
+                app.Customize.Eyebrows,
+                app.Customize.LEyeColor,
+                app.Customize.EyeShape,
+                app.Customize.NoseShape,
+                app.Customize.JawShape,
+                app.Customize.LipStyle,
+                app.Customize.LipColor,
+                app.Customize.RaceFeatureSize,
+                app.Customize.RaceFeatureType,
+                app.Customize.BustSize,
+                app.Customize.Facepaint,
+                app.Customize.FacePaintColor,
+            ],
         };
         return JsonSerializer.Serialize(snap);
     }
 
-    private static unsafe bool TryBuildAppearance(string json, ICharacter character, out ActorAppearance appearance)
+    private static bool TryBuildAppearance(string json, ICharacter character, out ActorAppearance appearance)
     {
         appearance = ActorAppearance.FromCharacter(character);
         try
@@ -1222,26 +1246,46 @@ public class MCDFService : IDisposable
                 return false;
             appearance.ModelCharaId = snap.ModelCharaId;
             appearance.Facewear = snap.Facewear;
-            var equipmentCopy = appearance.Equipment;
-            fixed(ActorEquipment* eptr = &equipmentCopy)
-            {
-                var slots = (EquipmentModelId*)eptr;
-                for(int i = 0; i < 10; i++)
-                    slots[i] = new EquipmentModelId { Value = snap.Equipment[i] };
-            }
-            appearance.Equipment = equipmentCopy;
+            appearance.Equipment.Head = new EquipmentModelId { Value = snap.Equipment[0] };
+            appearance.Equipment.Top = new EquipmentModelId { Value = snap.Equipment[1] };
+            appearance.Equipment.Arms = new EquipmentModelId { Value = snap.Equipment[2] };
+            appearance.Equipment.Legs = new EquipmentModelId { Value = snap.Equipment[3] };
+            appearance.Equipment.Feet = new EquipmentModelId { Value = snap.Equipment[4] };
+            appearance.Equipment.Ear = new EquipmentModelId { Value = snap.Equipment[5] };
+            appearance.Equipment.Neck = new EquipmentModelId { Value = snap.Equipment[6] };
+            appearance.Equipment.Wrist = new EquipmentModelId { Value = snap.Equipment[7] };
+            appearance.Equipment.RFinger = new EquipmentModelId { Value = snap.Equipment[8] };
+            appearance.Equipment.LFinger = new EquipmentModelId { Value = snap.Equipment[9] };
             appearance.Weapons.MainHand = new WeaponModelId { Value = snap.MainHand };
             appearance.Weapons.OffHand = new WeaponModelId { Value = snap.OffHand };
-            if(snap.Customize is { Length: >= ActorCustomize.Count })
+            if(snap.Customize is { Length: >= 26 })
             {
-                var customizeCopy = appearance.Customize;
-                fixed(ActorCustomize* cptr = &customizeCopy)
-                {
-                    var dst = (byte*)cptr;
-                    for(int i = 0; i < ActorCustomize.Count; i++)
-                        dst[i] = snap.Customize[i];
-                }
-                appearance.Customize = customizeCopy;
+                appearance.Customize.Race = (Races)snap.Customize[0];
+                appearance.Customize.Gender = (Genders)snap.Customize[1];
+                appearance.Customize.BodyType = (BodyTypes)snap.Customize[2];
+                appearance.Customize.Height = snap.Customize[3];
+                appearance.Customize.Tribe = (Tribes)snap.Customize[4];
+                appearance.Customize.FaceType = snap.Customize[5];
+                appearance.Customize.HairStyle = snap.Customize[6];
+                appearance.Customize.HasHighlights = snap.Customize[7];
+                appearance.Customize.SkinTone = snap.Customize[8];
+                appearance.Customize.REyeColor = snap.Customize[9];
+                appearance.Customize.HairColor = snap.Customize[10];
+                appearance.Customize.HairHighlightColor = snap.Customize[11];
+                appearance.Customize.FaceFeatures = (FacialFeature)snap.Customize[12];
+                appearance.Customize.FaceFeaturesColor = snap.Customize[13];
+                appearance.Customize.Eyebrows = snap.Customize[14];
+                appearance.Customize.LEyeColor = snap.Customize[15];
+                appearance.Customize.EyeShape = snap.Customize[16];
+                appearance.Customize.NoseShape = snap.Customize[17];
+                appearance.Customize.JawShape = snap.Customize[18];
+                appearance.Customize.LipStyle = snap.Customize[19];
+                appearance.Customize.LipColor = snap.Customize[20];
+                appearance.Customize.RaceFeatureSize = snap.Customize[21];
+                appearance.Customize.RaceFeatureType = snap.Customize[22];
+                appearance.Customize.BustSize = snap.Customize[23];
+                appearance.Customize.Facepaint = snap.Customize[24];
+                appearance.Customize.FacePaintColor = snap.Customize[25];
             }
             return true;
         }
