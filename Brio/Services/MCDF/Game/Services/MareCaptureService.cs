@@ -526,8 +526,6 @@ public class MareCaptureService
         return null;
     }
 
-}
-
 
     private static object? InvokeMethod(object target, string methodName)
     {
@@ -543,6 +541,8 @@ public class MareCaptureService
             return null;
         }
     }
+
+}
 
 public sealed class MareCaptureResult
 {
