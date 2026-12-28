@@ -5,6 +5,7 @@ using Brio.MCDF.Game.Services;
 using Brio.UI.Controls.Core;
 using Brio.UI.Controls.Stateless;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Game.ClientState.Objects.SubKinds;
 using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Plugin.Services;
@@ -155,78 +156,104 @@ public class SaveMcdfNameModal : Modal
     }
 
     /// <summary>
-    /// Captures a full MCDF. Outside GPose, briefly enters GPose, makes a linked copy
-    /// (same path as Nearby/Yoink), reads from the copy, then exits. Inside GPose it
-    /// just reads the actor directly.
+    /// Captures an MCDF without entering GPose. Creates a temporary overworld character,
+    /// assigns the source's Penumbra collection to it, copies the visible look, reads from
+    /// that temporary actor, then destroys it. Falls back to a multi-sample read of the
+    /// source if the temporary actor can't be drawn.
     /// </summary>
     private async Task<global::Brio.MCDF.API.Data.CharacterData?> CaptureFullLookAsync(IGameObject source)
     {
-        if(!Brio.TryGetService<GPoseService>(out var gpose) || !Brio.TryGetService<ActorSpawnService>(out var spawn))
+        if(!Brio.TryGetService<ActorSpawnService>(out var spawn) || !Brio.TryGetService<GPoseService>(out var gpose))
             return await _mcdfService.CreatePlayerData(source, keepAllEffects: true).ConfigureAwait(false);
 
-        bool wasInGPose = gpose.IsGPosing;
-        ICharacter? tempCopy = null;
+        // Already in GPose: just read the actor (no flash needed).
+        if(gpose.IsGPosing)
+            return await _mcdfService.CreatePlayerData(source, keepAllEffects: true).ConfigureAwait(false);
 
+        ICharacter? temp = null;
         try
         {
-            if(!wasInGPose)
-            {
-                Brio.Log.Info("[MCDF] Right-click save outside GPose — entering temporarily to capture full look.");
-                await _framework.RunOnFrameworkThread(() => gpose.EnterGPose()).ConfigureAwait(false);
-                // Give the game a moment to finish entering.
-                for(int i = 0; i < 40 && !gpose.IsGPosing; i++)
-                    await Task.Delay(50).ConfigureAwait(false);
-                if(!gpose.IsGPosing)
-                {
-                    Brio.Log.Warning("[MCDF] Couldn't enter GPose for right-click save; falling back to direct read.");
-                    return await _mcdfService.CreatePlayerData(source, keepAllEffects: true).ConfigureAwait(false);
-                }
-            }
-
-            // Clone + link the same way Nearby does.
-            bool cloned = false;
+            // Create a temporary battle character outside GPose.
+            bool made = false;
             await _framework.RunOnFrameworkThread(() =>
             {
-                cloned = source is ICharacter ic && spawn.CloneCharacter(ic, out tempCopy, SpawnFlags.CopyPosition | SpawnFlags.InFrontOfCamera, disableSpawnCompanion: true);
+                made = source is ICharacter ic && spawn.CloneCharacter(ic, out temp, SpawnFlags.CopyPosition, disableSpawnCompanion: true);
             }).ConfigureAwait(false);
 
-            if(!cloned || tempCopy is null)
+            if(!made || temp is null)
             {
-                Brio.Log.Warning("[MCDF] Couldn't spawn a temporary copy; falling back to direct read.");
+                Brio.Log.Info("[MCDF] No-flash temporary character failed; using direct source read.");
                 return await _mcdfService.CreatePlayerData(source, keepAllEffects: true).ConfigureAwait(false);
             }
 
-            await Task.Delay(250).ConfigureAwait(false);
+            // Give it a moment to exist.
+            await Task.Delay(200).ConfigureAwait(false);
 
-            try { await _mcdfService.LinkCopyToPlayerAsync(source, tempCopy).ConfigureAwait(false); }
-            catch(Exception ex) { Brio.Log.Debug(ex, "[MCDF] Temporary link failed (continuing)."); }
-
-            if(Brio.TryGetService<GlamourerService>(out var glam))
+            // Assign the source's Penumbra collection so it resolves the same mods.
+            if(Brio.TryGetService<global::Brio.IPC.PenumbraService>(out var penumbra))
             {
-                try { await _framework.RunOnFrameworkThread(() => glam.CopyTo(source, tempCopy)).ConfigureAwait(false); }
-                catch { /* locked is fine */ }
+                try
+                {
+                    var coll = await _framework.RunOnFrameworkThread(() => penumbra.GetCollectionGuidForObject(source)).ConfigureAwait(false);
+                    if(coll is { } id)
+                        await _framework.RunOnFrameworkThread(() => penumbra.SetCollectionForObject(temp, id)).ConfigureAwait(false);
+                }
+                catch(Exception ex) { Brio.Log.Debug(ex, "[MCDF] Couldn't assign collection to temporary character."); }
             }
 
-            await Task.Delay(400).ConfigureAwait(false);
-            try { await _mcdfService.LinkCopyToPlayerAsync(source, tempCopy).ConfigureAwait(false); }
-            catch { /* ignore */ }
+            // Copy visible equipment/customize so the temporary actor draws the right slots.
+            if(source is IPlayerCharacter player)
+            {
+                for(int i = 0; i < 15; i++)
+                {
+                    bool ok = await _framework.RunOnFrameworkThread(() => TryCopyVisibleLook(player, temp)).ConfigureAwait(false);
+                    if(ok) break;
+                    await Task.Delay(80).ConfigureAwait(false);
+                }
+            }
 
-            // Read from the unlocked, linked copy.
-            return await _mcdfService.CreatePlayerData(tempCopy, keepAllEffects: true).ConfigureAwait(false);
+            // Redraw and wait for resources.
+            try { await _mcdfService.Penumbra.Redraw(temp).ConfigureAwait(false); } catch { /* ignore */ }
+            await Task.Delay(500).ConfigureAwait(false);
+
+            Brio.Log.Info("[MCDF] Reading full look from temporary overworld character (no GPose).");
+            var data = await _mcdfService.CreatePlayerData(temp, keepAllEffects: true).ConfigureAwait(false);
+            if(data != null)
+                return data;
+
+            Brio.Log.Info("[MCDF] Temporary character returned no data; falling back to source.");
+            return await _mcdfService.CreatePlayerData(source, keepAllEffects: true).ConfigureAwait(false);
         }
         finally
         {
-            if(tempCopy is not null)
+            if(temp is not null)
             {
-                try { await _framework.RunOnFrameworkThread(() => spawn.DestroyObject(tempCopy)).ConfigureAwait(false); }
-                catch { /* ignore */ }
-            }
-            if(!wasInGPose && gpose.IsGPosing)
-            {
-                try { await _framework.RunOnFrameworkThread(() => gpose.ExitGPose()).ConfigureAwait(false); }
+                try { await _framework.RunOnFrameworkThread(() => spawn.DestroyObject(temp)).ConfigureAwait(false); }
                 catch { /* ignore */ }
             }
         }
+    }
+
+    private static unsafe bool TryCopyVisibleLook(IPlayerCharacter source, ICharacter copy)
+    {
+        if(source.Address == 0 || copy.Address == 0)
+            return false;
+        var src = (FFXIVClientStructs.FFXIV.Client.Game.Character.Character*)source.Address;
+        var dst = (FFXIVClientStructs.FFXIV.Client.Game.Character.Character*)copy.Address;
+        var draw = src->GameObject.DrawObject;
+        if(draw == null)
+            return false;
+        var baseChara = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.CharacterBase*)draw;
+        if(baseChara->GetModelType() != FFXIVClientStructs.FFXIV.Client.Graphics.Scene.CharacterBase.ModelType.Human)
+            return true;
+        var human = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.Human*)baseChara;
+        dst->DrawData.CustomizeData = human->Customize;
+        for(int i = 0; i < 10; i++)
+        {
+            dst->DrawData.EquipmentModelIds[i] = human->EquipmentModelIds[i];
+            dst->DrawData.EquipmentStainIds[i] = human->EquipmentStainIds[i];
+        }
+        return true;
     }
 
     private static string Sanitize(string? name)
