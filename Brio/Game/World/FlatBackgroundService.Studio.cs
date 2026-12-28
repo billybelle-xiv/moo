@@ -11,15 +11,32 @@ public partial class FlatBackgroundSettings
 
     // Soft shadows under your characters and what you spawned.
     public bool ShadowEnabled { get; set; } = false;
-    public float ShadowStrength { get; set; } = 0.6f;
+    public float ShadowStrength { get; set; } = 0.75f;
+    public Vector3 ShadowColor { get; set; } = Vector3.Zero;
+    public float ShadowSide { get; set; } = 0.8f;         // how much comes from one light (falls to one side), the rest is from everywhere
+    public float ShadowAngle { get; set; } = 35f;         // where that light is: 0 = behind the camera (when it was switched on), 90 = to the right
+    public float ShadowHeight { get; set; } = 50f;        // 90 = right above them
+    public float ShadowTurn { get; set; } = 0f;
+    public bool ShadowPlaced { get; set; } = false;
     public float ShadowReach { get; set; } = 0.5f;        // 0 = only right where they touch the floor, 1 = wide and soft
 
-    // The floor bends up into a wall behind them.
+    // A paper roll or a white room behind them. It stands in the world.
     public bool StudioEnabled { get; set; } = false;
-    public float StudioStrength { get; set; } = 0.7f;
-    public float StudioFloor { get; set; } = 0.5f;        // -1 = a darker floor, 1 = a lighter one
-    public float StudioDistance { get; set; } = 3f;       // metres behind your characters
-    public float StudioCurve { get; set; } = 2f;          // how round it is, in metres
+    public float StudioStrength { get; set; } = 0.8f;
+    public int StudioShape { get; set; } = 0;             // 0 = paper roll, 1 = room
+    public float StudioWidth { get; set; } = 3.2f;
+    public float StudioHeight { get; set; } = 3f;
+    public float StudioFront { get; set; } = 2f;          // how far the paper comes to the front
+    public float StudioAround { get; set; } = 0.45f;      // how bright it is around the paper
+    public bool StudioStand { get; set; } = true;
+    public float StudioTwist { get; set; } = 0f;          // degrees
+    public bool StudioPlaced { get; set; } = false;
+    public Vector3 StudioSpot { get; set; } = Vector3.Zero;
+    public float StudioTurn { get; set; } = 0f;
+    public float StudioSpread { get; set; } = 0f;
+    public float StudioFloor { get; set; } = 0.3f;        // -1 = a darker floor, 1 = a lighter one
+    public float StudioDistance { get; set; } = 2f;       // metres behind your characters
+    public float StudioCurve { get; set; } = 1f;          // how round it is, in metres
 
     // A light on the backdrop.
     public bool GlowEnabled { get; set; } = false;
@@ -71,12 +88,14 @@ public partial class FlatBackgroundService
         }
     }
 
+    private readonly Dictionary<string, Vector3?> _where = [];
+
     /// <summary>What casts a soft shadow: your characters as balls (xyz, radius), everything else as boxes.</summary>
     public unsafe void ShadowShapes(List<Vector4> balls, int mostBalls, List<(Vector3 Min, Vector3 Max)> boxes)
     {
         balls.Clear();
         boxes.Clear();
-        var where = new Dictionary<string, Vector3?>();
+        var where = _where;
         foreach(var actor in _entityManager.TryGetAllActors())
         {
             if(!actor.TryGetCapability<SkeletonPosingCapability>(out var posing) || posing.CharacterSkeleton is not { IsValid: true } skeleton || skeleton.CharacterBase == null)

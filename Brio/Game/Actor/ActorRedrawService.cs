@@ -90,16 +90,9 @@ public class ActorRedrawService(IFramework framework, IObjectTable objectTable)
     private Func<bool> WatchObject(IGameObject go)
     {
         var address = go.Address;
-        // Characters the game doesn't list (rare) can't be watched: those only get the basic check.
-        bool wasListed = _framework.IsInFrameworkUpdateThread && IsListed(address);
-        return () =>
-        {
-            if(address == 0 || !go.IsValid())
-                return false;
-            bool listed = IsListed(address);
-            wasListed |= listed;
-            return listed || !wasListed;
-        };
+        // Not on the list: gone. (It may have been deleted just before we started watching, like when you leave GPose in the
+        // middle of a redraw. Giving it the benefit of the doubt meant reading a character that wasn't there anymore.)
+        return () => address != 0 && go.IsValid() && IsListed(address);
     }
 
     private bool IsListed(nint address)

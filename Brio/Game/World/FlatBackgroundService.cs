@@ -76,6 +76,14 @@ public partial class FlatBackgroundSettings
     public float FloorReach { get; set; } = 0.8f;         // metres up that are mirrored before it fades
     public float FloorOffset { get; set; } = 0f;          // metres up or down from where your characters stand
 
+    // Clear water instead of a glossy floor.
+    public bool FloorWater { get; set; } = false;
+    public float FloorRipples { get; set; } = 0.35f;
+    public float FloorRippleSize { get; set; } = 1f;
+    public float FloorRippleSpeed { get; set; } = 1f;
+    public Vector3 FloorTint { get; set; } = new(0.45f, 0.75f, 0.85f);
+    public float FloorTintAmount { get; set; } = 0.18f;
+
     // Advanced: raw game fog values the friendly controls feed into.
     public float StrengthScale { get; set; } = 10f;   // Opacity 1 → game fog opacity of this much
     public float SkyCover { get; set; } = 10f;        // game sky opacity
@@ -625,7 +633,7 @@ public partial class FlatBackgroundService : IDisposable
             min = Vector3.Min(min, a);
             max = Vector3.Max(max, b);
         }
-        middle = ((min + max) * 0.5f) with { Y = _floorHeight };
+        middle = ((min + max) * 0.5f) with { Y = Settings.StudioEnabled && Settings.StudioPlaced ? Settings.StudioSpot.Y : _floorHeight };
         spread = MathF.Max(max.X - min.X, max.Z - min.Z) * 0.5f;
         return true;
     }

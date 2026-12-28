@@ -40,8 +40,18 @@ cbuffer InjectParams : register(b0)
 {
     float4 Color;   // linear, before the game's color grading
     float  Depth;   // where the triangle sits (distance mode)
-    float3 Pad;
+    float  Count;   // things you spawned
+    float2 Size;    // the part of the picture the game uses, in pixels
+    float4 Lens;    // depth -> metres
+    float4 Cam;     // the camera, and the way into the picture (1 metre deep) at the top left corner, plus what's added right and down
+    float4 Ray0;
+    float4 RayX;
+    float4 RayY;
+    float4 PropMin[48];
+    float4 PropMax[48];
 };
+
+Texture2D<float> DepthCopy : register(t0);
 
 float4 VSMain(uint id : SV_VertexID) : SV_Position
 {
@@ -52,6 +62,26 @@ float4 VSMain(uint id : SV_VertexID) : SV_Position
 float4 PSMain(float4 pos : SV_Position) : SV_Target
 {
     return float4(Color.rgb, 1);
+}
+
+// The same, but around the things you spawned: the game has no mark for those, so it's where they are that counts.
+float4 PSProps(float4 pos : SV_Position) : SV_Target
+{
+    float d = DepthCopy.Load(int3(int2(pos.xy), 0));
+    float denom = d * Lens.y - Lens.x;
+    if (d > 0.0 && d < 1.0 && abs(denom) > 1e-12)
+    {
+        float away = abs((Lens.z - d * Lens.w) / denom);
+        float2 uv = pos.xy / Size;
+        float3 p = Cam.xyz + (Ray0.xyz + RayX.xyz * uv.x + RayY.xyz * uv.y) * away;
+        float slack = 0.06 + away * 0.006; // (the camera may have moved a little since)
+        [loop] for (int i = 0; i < (int)Count; i++)
+        {
+            if (all(p >= PropMin[i].xyz - slack) && all(p <= PropMax[i].xyz + slack))
+                discard;
+        }
+    }
+    return float4(Color.rgb, 1);
 }";
 
     [StructLayout(LayoutKind.Sequential)]
@@ -59,7 +89,86 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
     {
         public Vector4 Color;
         public float Depth;
-        public Vector3 Pad;
+        public float Count;
+        public Vector2 Size;
+        public Vector4 Lens, Cam, Ray0, RayX, RayY;
+        public fixed float PropMin[MostProps * 4];
+        public fixed float PropMax[MostProps * 4];
+    }
+
+    public const int MostProps = 48;
+
+    /// <summary>The boxes around what you spawned (before Enabled is set).</summary>
+    public readonly Vector4[] PropMin = new Vector4[MostProps], PropMax = new Vector4[MostProps];
+    public int PropCount;
+
+    // The game's depth, copied: it can't be read while it's being drawn into.
+    private ID3D11PixelShader* _psProps;
+    private ID3D11Texture2D* _depthCopy;
+    private ID3D11ShaderResourceView* _depthView;
+    private D3D11_TEXTURE2D_DESC _depthLike;
+    private bool _noDepthCopy;
+
+    private bool CopyDepth(ID3D11DeviceContext* c, ID3D11DepthStencilView* dsv)
+    {
+        if(_noDepthCopy || _psProps == null)
+            return false;
+        ID3D11Resource* from = null;
+        dsv->GetResource(&from);
+        if(from == null)
+            return false;
+        try
+        {
+            D3D11_TEXTURE2D_DESC desc;
+            ((ID3D11Texture2D*)from)->GetDesc(&desc);
+            if(_depthCopy == null || desc.Width != _depthLike.Width || desc.Height != _depthLike.Height || desc.Format != _depthLike.Format)
+            {
+                ReleaseDepthCopy();
+                _depthLike = desc;
+                var view = desc.Format switch
+                {
+                    DXGI_FORMAT.DXGI_FORMAT_R24G8_TYPELESS => DXGI_FORMAT.DXGI_FORMAT_R24_UNORM_X8_TYPELESS,
+                    DXGI_FORMAT.DXGI_FORMAT_R32G8X24_TYPELESS => DXGI_FORMAT.DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS,
+                    _ => DXGI_FORMAT.DXGI_FORMAT_UNKNOWN,
+                };
+                var like = desc;
+                like.BindFlags = (uint)D3D11_BIND_FLAG.D3D11_BIND_SHADER_RESOURCE;
+                like.MiscFlags = like.CPUAccessFlags = 0;
+                like.Usage = D3D11_USAGE.D3D11_USAGE_DEFAULT;
+                var look = new D3D11_SHADER_RESOURCE_VIEW_DESC { Format = view, ViewDimension = D3D_SRV_DIMENSION.D3D11_SRV_DIMENSION_TEXTURE2D };
+                look.Texture2D.MipLevels = 1;
+                ID3D11Texture2D* t;
+                ID3D11ShaderResourceView* srv;
+                if(view == DXGI_FORMAT.DXGI_FORMAT_UNKNOWN || desc.SampleDesc.Count != 1 || desc.ArraySize != 1 || _device->CreateTexture2D(&like, null, &t).FAILED)
+                {
+                    _noDepthCopy = true;
+                    Brio.Log.Warning($"[FlatBG] Can't copy the game's depth ({desc.Format}): things you spawned are told apart by distance.");
+                    return false;
+                }
+                _depthCopy = t;
+                if(_device->CreateShaderResourceView((ID3D11Resource*)t, &look, &srv).FAILED)
+                {
+                    ReleaseDepthCopy();
+                    _noDepthCopy = true;
+                    return false;
+                }
+                _depthView = srv;
+            }
+            c->CopyResource((ID3D11Resource*)_depthCopy, from);
+            return true;
+        }
+        finally
+        {
+            from->Release();
+        }
+    }
+
+    private void ReleaseDepthCopy()
+    {
+        if(_depthView != null) _depthView->Release();
+        if(_depthCopy != null) _depthCopy->Release();
+        _depthView = null;
+        _depthCopy = null;
     }
 
     private readonly IDalamudPluginInterface _pluginInterface;
@@ -292,7 +401,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
         _pluginInterface = pluginInterface;
         _interop = interop;
         ShaderCache.Init(pluginInterface);
-        ShaderCache.Warm(ShaderSource, "BillyBrioInject", ("VSMain", "vs_5_0"), ("PSMain", "ps_5_0"));
+        ShaderCache.Warm(ShaderSource, "BillyBrioInject", ("VSMain", "vs_5_0"), ("PSMain", "ps_5_0"), ("PSProps", "ps_5_0"));
     }
 
     // ---------- Setup ----------
@@ -313,7 +422,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
         try
         {
             // Shaders are compiled in the background, never on the game's thread.
-            if(!ShaderCache.EnsureReady(ShaderSource, "BillyBrioInject", ("VSMain", "vs_5_0"), ("PSMain", "ps_5_0")))
+            if(!ShaderCache.EnsureReady(ShaderSource, "BillyBrioInject", ("VSMain", "vs_5_0"), ("PSMain", "ps_5_0"), ("PSProps", "ps_5_0")))
                 return false;
 
             var kernel = FFXIVClientStructs.FFXIV.Client.Graphics.Kernel.Device.Instance();
@@ -424,6 +533,14 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
             return false;
         _vs = vs;
         _ps = ps;
+        var propsCode = Compile("PSProps", "ps_5_0");
+        if(propsCode != null)
+        {
+            ID3D11PixelShader* props;
+            if(_device->CreatePixelShader(propsCode->GetBufferPointer(), propsCode->GetBufferSize(), null, &props).SUCCEEDED)
+                _psProps = props;
+            propsCode->Release();
+        }
 
         var cbDesc = new D3D11_BUFFER_DESC
         {
@@ -703,6 +820,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
         ID3D11DomainShader* oldDs; c->DSGetShader(&oldDs, null, null);
         ID3D11Buffer* oldVsCb; c->VSGetConstantBuffers(0, 1, &oldVsCb);
         ID3D11Buffer* oldPsCb; c->PSGetConstantBuffers(0, 1, &oldPsCb);
+        ID3D11ShaderResourceView* oldSrv; c->PSGetShaderResources(0, 1, &oldSrv);
 
         // The picture we're painting into, for its size.
         ID3D11RenderTargetView* rtv = null; ID3D11DepthStencilView* dsv = null;
@@ -719,26 +837,51 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
             ((ID3D11Texture2D*)res)->GetDesc(&desc);
             res->Release();
 
+            // With things you spawned: paint around them, just like around your characters. (Can't: by distance, like it used to be.)
+            var values = new InjectParams { Color = new Vector4(LinearColor, 1f), Depth = DepthValue };
+            bool around = StencilMode && PropCount > 0;
+            bool byDistance = !StencilMode;
+            if(around)
+            {
+                var depth = *(KernelTexture**)((byte*)RenderTargetManager.Instance() + 0x70);
+                if(depth != null && depth->ActualWidth > 0 && FlatBackgroundRenderer.LensNow(out values.Lens, out values.Cam, out values.Ray0, out values.RayX, out values.RayY) && CopyDepth(c, dsv))
+                {
+                    values.Size = new(depth->ActualWidth, depth->ActualHeight);
+                    values.Count = Math.Min(PropCount, MostProps);
+                    for(int i = 0; i < (int)values.Count; i++)
+                    {
+                        *(Vector4*)(values.PropMin + (i * 4)) = PropMin[i];
+                        *(Vector4*)(values.PropMax + (i * 4)) = PropMax[i];
+                    }
+                }
+                else
+                {
+                    around = false;
+                    byDistance = true;
+                }
+            }
+
             // Constants
             D3D11_MAPPED_SUBRESOURCE mapped;
             if(c->Map((ID3D11Resource*)_cb, 0, D3D11_MAP.D3D11_MAP_WRITE_DISCARD, 0, &mapped).FAILED)
                 return;
-            *(InjectParams*)mapped.pData = new InjectParams
-            {
-                Color = new Vector4(LinearColor, 1f),
-                Depth = DepthValue,
-            };
+            *(InjectParams*)mapped.pData = values;
             c->Unmap((ID3D11Resource*)_cb, 0);
 
             var viewport = new D3D11_VIEWPORT(0, 0, desc.Width, desc.Height, 0, 1);
             c->RSSetViewports(1, &viewport);
             c->RSSetState(_rasterizer);
             c->OMSetBlendState(null, null, 0xffffffff);
-            c->OMSetDepthStencilState(StencilMode ? _stencilMode : _depthMode, 0);
+            c->OMSetDepthStencilState(byDistance ? _depthMode : _stencilMode, 0);
             c->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY.D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             c->IASetInputLayout(null);
             c->VSSetShader(_vs, null, 0);
-            c->PSSetShader(_ps, null, 0);
+            c->PSSetShader(around ? _psProps : _ps, null, 0);
+            if(around)
+            {
+                var view = _depthView;
+                c->PSSetShaderResources(0, 1, &view);
+            }
             c->GSSetShader(null, null, 0);
             c->HSSetShader(null, null, 0);
             c->DSSetShader(null, null, 0);
@@ -748,7 +891,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 
             c->Draw(3, 0);
 
-            if(StencilMode && _charFarMode != null)
+            if(!byDistance && _charFarMode != null)
             {
                 c->OMSetDepthStencilState(_charFarMode, CharacterBit);
                 c->Draw(3, 0);
@@ -770,7 +913,9 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
             c->DSSetShader(oldDs, null, 0);
             c->VSSetConstantBuffers(0, 1, &oldVsCb);
             c->PSSetConstantBuffers(0, 1, &oldPsCb);
+            c->PSSetShaderResources(0, 1, &oldSrv);
 
+            if(oldSrv != null) oldSrv->Release();
             if(oldBlend != null) oldBlend->Release();
             if(oldDss != null) oldDss->Release();
             if(oldRs != null) oldRs->Release();
@@ -805,6 +950,9 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
     {
         Enabled = false;
         RemoveHooks();
+        ReleaseDepthCopy();
+        if(_psProps != null) _psProps->Release();
+        _psProps = null;
         if(_depthMode != null) _depthMode->Release();
         if(_charFarMode != null) _charFarMode->Release();
         _charFarMode = null;

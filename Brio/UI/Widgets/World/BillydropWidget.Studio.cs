@@ -84,44 +84,123 @@ public partial class BillydropWidget
                 s.PictureEnabled = false;
         });
 
+    private static readonly string[] s_studioShapes = ["Paper roll", "White room"], s_floorKinds = ["Glossy", "Clear water"];
+
     private static void DrawStudioWall(FlatBackgroundSettings s)
     {
         bool on = s.StudioEnabled;
-        if(ImBrio.Checkbox("Curved studio wall###flatbg_studio", ref on))
+        if(ImBrio.Checkbox("Photo studio set###flatbg_studio", ref on))
+        {
             s.StudioEnabled = on;
-        ImBrio.AttachToolTip("The floor bends up into the wall without a line, like the paper roll in a photo studio.\nTransparent screenshots leave it out.");
+            s.StudioPlaced = false;
+        }
+        ImBrio.AttachToolTip("A real studio backdrop that stands behind your characters, in your backdrop color.\nIt stays where it is, so you can walk around it with the camera.\nTransparent screenshots leave it out.");
         if(!s.StudioEnabled)
             return;
         ImGui.Indent();
-        if(Slider("Strength###flatbg_studio_strength", s.StudioStrength, 0f, 1f, "%.2f", "How much you see of it.", out var strength))
-            s.StudioStrength = strength;
-        if(Slider("Floor light###flatbg_studio_floor", s.StudioFloor, -1f, 1f, "%.2f", "Below 0 the floor is darker than the wall, above 0 it's lighter.", out var floor))
-            s.StudioFloor = floor;
-        if(Slider("Distance###flatbg_studio_distance", s.StudioDistance, 0.5f, 12f, "%.1f m", "How far behind your characters the wall is.", out var distance))
+        int shape = Math.Clamp(s.StudioShape, 0, 1);
+        if(ImBrio.ButtonSelectorStrip("flatbg_studio_shape", Vector2.Zero, ref shape, s_studioShapes))
+        {
+            s.StudioShape = shape;
+            (s.StudioWidth, s.StudioDistance, s.StudioCurve) = shape == 0 ? (3.2f, 2f, 1f) : (8f, 3f, 1.2f);
+        }
+        ImBrio.AttachToolTip("Paper roll: hangs from a stand and rolls out under their feet.\nWhite room: walls on three sides with no corners, as far as you can see.");
+        if(ImGui.Button("Put it behind them###flatbg_studio_place"))
+        {
+            s.StudioPlaced = false;
+            s.StudioTwist = 0f;
+        }
+        ImBrio.AttachToolTip("Puts it down again: behind your characters, the way you're looking now.");
+
+        if(Slider("Turn###flatbg_studio_twist", s.StudioTwist, -180f, 180f, "%.0f\u00b0", "Turns it around your characters.", out var twist))
+            s.StudioTwist = twist;
+        if(Slider("Width###flatbg_studio_width", s.StudioWidth, 1f, 20f, "%.1f m", "How wide it is.", out var width))
+            s.StudioWidth = width;
+        if(Slider("Distance###flatbg_studio_distance", s.StudioDistance, 0.3f, 12f, "%.1f m", "How far behind your characters the wall is.", out var distance))
             s.StudioDistance = distance;
-        if(Slider("Curve###flatbg_studio_curve", s.StudioCurve, 0.1f, 6f, "%.1f m", "Low = a corner, high = one long bend.", out var curve))
+        if(Slider("Curve###flatbg_studio_curve", s.StudioCurve, 0.05f, 6f, "%.2f m", "How round the floor bends up. Low = nearly a corner.", out var curve))
             s.StudioCurve = curve;
-        if(ImGui.SmallButton("Reset wall###flatbg_studio_reset"))
-            (s.StudioStrength, s.StudioFloor, s.StudioDistance, s.StudioCurve) = (0.7f, 0.5f, 3f, 2f);
+        if(s.StudioShape == 0)
+        {
+            if(Slider("Height###flatbg_studio_height", s.StudioHeight, 1f, 10f, "%.1f m", "How high the roll hangs.", out var height))
+                s.StudioHeight = height;
+            if(Slider("Front###flatbg_studio_front", s.StudioFront, 0f, 10f, "%.1f m", "How far the paper comes to the front.", out var front))
+                s.StudioFront = front;
+            if(Slider("Around it###flatbg_studio_around", s.StudioAround, 0f, 1f, "%.2f", "How bright it is next to the paper. 0 = black.", out var around))
+                s.StudioAround = around;
+            bool stand = s.StudioStand;
+            if(ImBrio.Checkbox("Show the stand###flatbg_studio_stand", ref stand))
+                s.StudioStand = stand;
+        }
+        if(Slider("Depth###flatbg_studio_strength", s.StudioStrength, 0f, 1f, "%.2f", "How strong the light and dark on it is. 0 = just the flat color.", out var strength))
+            s.StudioStrength = strength;
+        if(Slider("Floor light###flatbg_studio_floor", s.StudioFloor, -1f, 1f, "%.2f", "Below 0 the floor is darker, above 0 it's lighter.", out var floor))
+            s.StudioFloor = floor;
+        if(ImGui.SmallButton("Reset set###flatbg_studio_reset"))
+        {
+            var fresh = new FlatBackgroundSettings();
+            (s.StudioStrength, s.StudioFloor, s.StudioTwist, s.StudioHeight, s.StudioFront, s.StudioAround, s.StudioStand) = (fresh.StudioStrength, fresh.StudioFloor, 0f, fresh.StudioHeight, fresh.StudioFront, fresh.StudioAround, true);
+            (s.StudioWidth, s.StudioDistance, s.StudioCurve) = s.StudioShape == 0 ? (3.2f, 2f, 1f) : (8f, 3f, 1.2f);
+        }
         ImGui.Unindent();
     }
 
     private static void DrawShadow(FlatBackgroundSettings s)
     {
         bool on = s.ShadowEnabled;
-        if(ImBrio.Checkbox("Soft shadow###flatbg_shadow", ref on))
+        if(ImBrio.Checkbox("Shadow###flatbg_shadow", ref on))
+        {
             s.ShadowEnabled = on;
-        ImBrio.AttachToolTip("A soft shadow on the floor under your characters and the things you spawned, so they stand instead of float.\nIt follows the pose. You don't see it on a black backdrop, and transparent screenshots leave it out.");
+            s.ShadowPlaced = false;
+        }
+        ImBrio.AttachToolTip("A shadow under your characters and the things you spawned, on the floor and up the studio wall.\nIt follows the pose. On a black backdrop, pick a lighter color for it. Transparent screenshots leave it out.");
         if(!s.ShadowEnabled)
             return;
         ImGui.Indent();
-        if(Slider("Darkness###flatbg_shadow_strength", s.ShadowStrength, 0f, 1f, "%.2f", "How dark it gets.", out var strength))
+        var color = s.ShadowColor;
+        ImGui.SetNextItemWidth(SliderWidth);
+        if(ImBrio.ColorEdit3("Color###flatbg_shadow_color", ref color))
+            s.ShadowColor = color;
+        ImBrio.AttachToolTip("A dark version of your backdrop color looks the most real. Bright ones look like a glow.");
+        if(Slider("Strength###flatbg_shadow_strength", s.ShadowStrength, 0f, 1f, "%.2f", "How dark it gets.", out var strength))
             s.ShadowStrength = strength;
-        if(Slider("Spread###flatbg_shadow_reach", s.ShadowReach, 0f, 1f, "%.2f", "Low = only where they touch the floor, high = wide and soft.", out var reach))
+        if(Slider("Softness###flatbg_shadow_reach", s.ShadowReach, 0f, 1f, "%.2f", "Low = sharp and close to their feet, high = wide and soft.", out var reach))
             s.ShadowReach = reach;
+        if(Slider("To one side###flatbg_shadow_side", s.ShadowSide, 0f, 1f, "%.2f", "0 = only under them, like on a cloudy day. 1 = falls to one side, like from a lamp.", out var one))
+            s.ShadowSide = one;
+        if(s.ShadowSide > 0f)
+        {
+            if(Slider("Light from###flatbg_shadow_angle", s.ShadowAngle, -180f, 180f, "%.0f\u00b0", "Where the lamp is. The shadow falls the other way.", out var angle))
+                s.ShadowAngle = angle;
+            if(Slider("Light height###flatbg_shadow_height", s.ShadowHeight, 10f, 90f, "%.0f\u00b0", "Low = a long shadow, 90 = right above them.", out var height))
+                s.ShadowHeight = height;
+        }
         if(ImGui.SmallButton("Reset shadow###flatbg_shadow_reset"))
-            (s.ShadowStrength, s.ShadowReach) = (0.6f, 0.5f);
+            (s.ShadowStrength, s.ShadowReach, s.ShadowSide, s.ShadowAngle, s.ShadowHeight, s.ShadowColor) = (0.75f, 0.5f, 0.8f, 35f, 50f, Vector3.Zero);
         ImGui.Unindent();
+    }
+
+    private static void DrawWater(FlatBackgroundSettings s)
+    {
+        if(Slider("Mirror###flatbg_floor_strength", s.FloorStrength, 0f, 1f, "%.2f", "How clearly it mirrors. From low down it always does more than from above, like real water.", out var strength))
+            s.FloorStrength = strength;
+        if(Slider("Ripples###flatbg_water_ripples", s.FloorRipples, 0f, 1f, "%.2f", "0 = perfectly still.", out var ripples))
+            s.FloorRipples = ripples;
+        if(s.FloorRipples > 0f)
+        {
+            if(Slider("Ripple size###flatbg_water_size", s.FloorRippleSize, 0.2f, 4f, "%.2f", "Small = a pond, big = open water.", out var size))
+                s.FloorRippleSize = size;
+            if(Slider("Ripple speed###flatbg_water_speed", s.FloorRippleSpeed, 0f, 3f, "%.2f", "0 = frozen. They hold still for a screenshot by themselves.", out var speed))
+                s.FloorRippleSpeed = speed;
+        }
+        var color = s.FloorTint;
+        ImGui.SetNextItemWidth(SliderWidth);
+        if(ImBrio.ColorEdit3("Water color###flatbg_water_color", ref color))
+            s.FloorTint = color;
+        if(Slider("Color strength###flatbg_water_tint", s.FloorTintAmount, 0f, 1f, "%.2f", "0 = completely clear.", out var tint))
+            s.FloorTintAmount = tint;
+        if(ImGui.SmallButton("Reset water###flatbg_water_reset"))
+            (s.FloorStrength, s.FloorRipples, s.FloorRippleSize, s.FloorRippleSpeed, s.FloorTint, s.FloorTintAmount) = (0.6f, 0.35f, 1f, 1f, new Vector3(0.45f, 0.75f, 0.85f), 0.18f);
     }
 
     private static void DrawGlow(FlatBackgroundSettings s)

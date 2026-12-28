@@ -132,7 +132,9 @@ public unsafe class VFXService : MediatorSubscriberBase
             Brio.Log.Verbose($"HandledVFX contains :: {path}");
             try
             {
-                UnbindAllTimelineItems(avfxData, (int)dataSize);
+                global::Brio.Resources.Extra.EffectSense.Free(new Span<byte>(avfxData, (int)dataSize));
+                lock(_handledVfxLock)
+                    _freed.Add(ObjectPath.HashPath(path));
             }
             catch(Exception ex)
             {
@@ -147,79 +149,16 @@ public unsafe class VFXService : MediatorSubscriberBase
 
     //
 
-    private static uint Tag(string s) =>
-        (uint)(((byte)s[0] << 24) | ((byte)s[1] << 16) | ((byte)s[2] << 8) | (byte)s[3]);
-    private static int ChunkLen(byte* data, int payloadStart) =>
-        (int)*(uint*)(data + payloadStart - 4);
-    private static int FindChunk(byte* data, int start, int len, uint tag)
+    // BillyBrio: Brio let go of the first part only when a timeline has more of them. The others kept hanging on a caster that isn't there,
+    // so they were nowhere to be seen. EffectSense.Free does them all.
+    private readonly HashSet<ulong> _freed = [];
+
+    /// <summary>False when the game had this one open already (someone near you is using it): it still wants to hang on a caster.</summary>
+    public bool IsFree(string path)
     {
-        int consumed = 0;
-
-        while(consumed + 8 <= len)
-        {
-            uint t = *(uint*)(data + start + consumed);
-            uint pl = *(uint*)(data + start + consumed + 4);
-            if(t == tag) return start + consumed + 8;
-            consumed += 8 + (int)((pl + 3u) & ~3u);
-        }
-
-        return -1;
+        lock(_handledVfxLock)
+            return _freed.Contains(ObjectPath.HashPath(path));
     }
-
-    // Null every BdNo in every Item of every TmLn. Returns how many were patched.
-    private static int UnbindAllTimelineItems(byte* data, int len)
-    {
-        int avfx = FindChunk(data, 0, len, Tag("AVFX"));
-        if(avfx < 0) return 0;
-        int avfxLen = ChunkLen(data, avfx);
-
-        int patched = 0;
-        int consumed = 0;
-        while(consumed + 8 <= avfxLen)
-        {
-            int childStart = avfx + consumed;
-            uint tag = *(uint*)(data + childStart);
-            uint payLen = *(uint*)(data + childStart + 4);
-            int payStart = childStart + 8;
-
-            if(payStart + (int)payLen > avfx + avfxLen) break;
-
-            if(tag == Tag("TmLn"))
-                patched += UnbindTimeline(data, payStart, (int)payLen, len);
-
-            consumed += 8 + (int)((payLen + 3u) & ~3u);
-        }
-        return patched;
-    }
-    private static unsafe int UnbindTimeline(byte* data, int tmlnStart, int tmlnLen, int totalLen)
-    {
-        int patched = 0;
-        int consumed = 0;
-        while(consumed + 8 <= tmlnLen)
-        {
-            int childStart = tmlnStart + consumed;
-            uint tag = *(uint*)(data + childStart);
-            uint payLen = *(uint*)(data + childStart + 4);
-            int payStart = childStart + 8;
-
-            if(payStart + (int)payLen > tmlnStart + tmlnLen) break;
-
-            if(tag == Tag("Item"))
-            {
-                int bd = FindChunk(data, payStart, (int)payLen, Tag("BdNo"));
-                if(bd >= 0 && bd + 4 <= totalLen)
-                {
-                    *(uint*)(data + bd) = 0xFFFFFFFF;
-                    patched++;
-                }
-            }
-
-            consumed += 8 + (int)((payLen + 3u) & ~3u);
-        }
-        return patched;
-    }
-
-    //
 
     public void AddHandledVFX(string path)
     {
@@ -288,11 +227,12 @@ public unsafe class VFXService : MediatorSubscriberBase
         }
     }
 
-    public void PlayStaticVFX(VfxObject* vfxInstance)
+    /// <param name="trigger">Some don't start by themselves: this says which of their starts to use.</param>
+    public void PlayStaticVFX(VfxObject* vfxInstance, int trigger = -1)
     {
         if(vfxInstance is not null)
         {
-            _vxfPlayStatic((IntPtr)vfxInstance, 0f, 0xFFFFFFFF);
+            _vxfPlayStatic((IntPtr)vfxInstance, 0f, unchecked((uint)trigger));
         }
     }
     public bool IsActiveStatic(VfxObject* vfxInstance)

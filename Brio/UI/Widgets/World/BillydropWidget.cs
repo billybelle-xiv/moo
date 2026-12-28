@@ -418,13 +418,22 @@ public partial class BillydropWidget(BillydropCapability capability) : Widget<Bi
     private static void DrawFloorControls(FlatBackgroundSettings s)
     {
         bool on = s.FloorEnabled;
-        if(ImBrio.Checkbox("Glossy floor###flatbg_floor", ref on))
+        if(ImBrio.Checkbox("Glossy floor or water###flatbg_floor", ref on))
             s.FloorEnabled = on;
         ImBrio.AttachToolTip("Your characters are mirrored softly in the floor under them, like in a photo studio.\nIt's in normal screenshots and clips; transparent screenshots leave it out.\nIt can only mirror what the camera sees, so keep some floor under their feet in the picture.");
         if(!s.FloorEnabled)
             return;
 
         ImGui.Indent();
+        int kind = s.FloorWater ? 1 : 0;
+        if(ImBrio.ButtonSelectorStrip("flatbg_floor_kind", Vector2.Zero, ref kind, s_floorKinds))
+            s.FloorWater = kind == 1;
+        if(s.FloorWater)
+        {
+            DrawWater(s);
+            ImGui.Unindent();
+            return;
+        }
         float width = ImBrio.GetRemainingWidth() - (90 * ImGuiHelpers.GlobalScale);
 
         float strength = s.FloorStrength;

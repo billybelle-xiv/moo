@@ -309,12 +309,8 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
         var ground = spot.Position;
         var whole = size.Size * spot.Scale;
         float half = MathF.Max(MathF.Abs(whole.X), MathF.Abs(whole.Z)) * 0.5f;
-        var cameras = FFXIVClientStructs.FFXIV.Client.Game.Control.CameraManager.Instance();
-        var camera = cameras == null ? null : cameras->GetActiveCamera();
-        if(half > 1f && MathF.Abs(whole.Y) >= 0.8f && camera != null)
+        if(half > 1f && MathF.Abs(whole.Y) >= 0.8f && global::Brio.Game.Camera.CameraView.TryGet(out _, out var way, out _))
         {
-            var viewport = Dalamud.Bindings.ImGui.ImGui.GetMainViewport();
-            Vector3 way = camera->CameraBase.SceneCamera.ScreenPointToRay(viewport.Pos + (viewport.Size / 2)).Direction;
             way.Y = 0f;
             if(way.LengthSquared() > 1e-4f && float.IsFinite(way.X))
                 ground += Vector3.Normalize(way) * (half - 1f);

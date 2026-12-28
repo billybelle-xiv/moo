@@ -122,8 +122,10 @@ guide:
       - "Gradient: blend your color into a second one, as a straight fade at any angle or a circle (spotlight) with its own center and size. Midpoint, Softness and Balance shape the blend; Swap and Reset are one click. Normal screenshots include it; transparent ones aren't affected."
       - "Wall textures: give the backdrop some surface (Paper, Canvas, Venetian plaster, Orange peel, Knockdown, Sponged, Rag rolled, Brushed, Concrete, Film grain) with Strength, Size and Shuffle. Works with the gradient; transparent screenshots ignore it."
       - "Glossy floor (with Solid color on): your characters are mirrored softly in the floor, like in a photo studio. Shoes float above their reflection, or sink into it? Drag Floor height until they touch. It can only mirror what the camera sees, and transparent screenshots leave it out."
+      - "Clear water: the other kind of floor. It mirrors your characters and the backdrop, with ripples and a water color you can change."
       - "Your own picture: any picture from your PC as the backdrop, with zoom, blur and brightness. A little blur makes your character stand out."
-      - "Curved studio wall: the floor bends up into the wall without a line, like in a photo studio. Soft shadow puts a shadow under your characters and props that follows the pose. Backdrop light is a glow behind them: drag the little sun on the screen while the settings are open."
+      - "Photo studio set: a paper roll on a stand, or a white room with no corners, in your backdrop color. It stands behind your characters and stays there, so you can walk around it with the camera. Put it behind them puts it down again."
+      - "Shadow: under your characters and props, and up the studio wall. Pick its color, how strong and soft it is, and where the light comes from. Backdrop light puts a soft light behind them; drag the little sun to move it."
       - "Your hair, tails and see-through clothes render exactly like the game draws them, because the color is painted inside the game's own drawing."
       - "Every actor gets a fitting area from its own skeleton, so long flyaway strands, tall characters and Lalafells are all kept whole."
       - "Solid color (no gradient): every background pixel is exactly your color, perfect for Photoshop. Turn it off for a soft sky gradient from the game instead."
@@ -446,6 +448,32 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.7"
+    date: "December 27th 2026"
+    tagline: "Step into the studio"
+    testing: true
+    items:
+      - "Fixed: spawning things from the catalog broke BillyDrop. It paints around each thing now, like it does around your characters."
+      - "Fixed: many effects didn't show. Parts of them kept waiting for a caster that isn't there, some never got the signal to start, and some appeared far away from where you spawned them."
+      - "New: effects that are only a sound or a shaking camera are hidden in the catalog. There's a box to show them."
+      - "New: Photo studio set instead of the curved wall. A paper roll on a stand or a white room that really stands in the world: walk around it, turn it, change its size."
+      - "New: a real Shadow. Much easier to see, with its own color, and it falls to one side and up the studio wall. You choose where the light comes from."
+      - "New: Clear water for the floor. It mirrors your characters and the backdrop, with ripples and a water color."
+      - "Better: the glossy floor is smooth and fades out from above instead of breaking up."
+      - "Big things from the catalog appear in front of a free cam too, not where the normal camera was left behind."
+      - "Test this: turn on Solid color, the studio set, Shadow and Clear water, spawn a few things, and fly around them. Then try some effects that didn't show before."
+
+  - version: "1.1.6"
+    date: "December 27th 2026"
+    tagline: "Everything gets a name"
+    testing: true
+    items:
+      - "Over 21,000 more things in From Another Place have a name that says what you see, like Broken gothic wall or Golden round table."
+      - "Fixed wrong names: thousands of floors, poles and small bits were called something they are not (grass was called Dark brown floor, for example)."
+      - "Fixed a possible crash when you leave GPose while a character is still being redrawn."
+      - "BillyDrop's curved wall and backdrop light no longer shake along when someone dances or moves their arms."
+      - "Your own BillyDrop picture no longer takes up video memory while BillyDrop is off."
+      - "BillyDrop does a little less work every frame."
   - version: "1.1.5"
     date: "December 27th 2026"
     tagline: "Take me there"

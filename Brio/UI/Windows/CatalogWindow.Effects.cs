@@ -23,7 +23,10 @@ public partial class CatalogWindow
     private Task<List<EffectCatalog.Effect>>? _effectsTask;
     private float _effectsRead;
     private List<EffectCatalog.Effect> _effectsShown = [];
-    private (object? From, int Group, string Search) _effectsShownFor;
+    private (object? From, int Group, string Search, bool Hide) _effectsShownFor;
+    private Task? _effectsChecked;
+    private int _effectsCheckedCount, _effectsHidden;
+    private bool _hideEmptyEffects = true;
     private int _effectKind; // 0: the ones from the world
     private string _effectSearch = string.Empty;
     private bool _oneEffect = true;
@@ -56,15 +59,27 @@ public partial class CatalogWindow
         ImGui.SetNextItemWidth(-1);
         ImGui.InputTextWithHint("###effect_search", group == EffectCatalog.Skills ? "Search a skill or a job, like Holy or black mage..." : "Search...", ref _effectSearch, 128);
 
-        var wanted = (all, group, _effectSearch);
+        // Which of them have anything to see: reads every file once, on the side.
+        _effectsChecked ??= Task.Run(() => Parallel.ForEach(all, new ParallelOptions { MaxDegreeOfParallelism = 2, CancellationToken = _placesStop.Token }, e =>
+        {
+            EffectSense.Of(e.Path);
+            System.Threading.Interlocked.Increment(ref _effectsCheckedCount);
+        }));
+        bool known = _effectsChecked.IsCompletedSuccessfully;
+        ImBrio.Checkbox("Hide the ones with nothing to see###effect_hide", ref _hideEmptyEffects);
+        ImBrio.AttachToolTip("Some are only a sound or a shaking camera." + (known ? "" : $"\nStill checking them: {_effectsCheckedCount / (float)Math.Max(1, all.Count):P0}."));
+
+        var wanted = (all, group, _effectSearch, known && _hideEmptyEffects);
         if(!wanted.Equals(_effectsShownFor))
         {
             _effectsShownFor = wanted;
             var words = _effectSearch.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            _effectsShown = [.. all.Where(e => e.Group == group && Array.TrueForAll(words, w => e.Name.Contains(w, StringComparison.OrdinalIgnoreCase) || e.Also.Contains(w, StringComparison.OrdinalIgnoreCase)))];
+            var fitting = all.Where(e => e.Group == group && Array.TrueForAll(words, w => e.Name.Contains(w, StringComparison.OrdinalIgnoreCase) || e.Also.Contains(w, StringComparison.OrdinalIgnoreCase))).ToList();
+            _effectsShown = wanted.Item4 ? [.. fitting.Where(e => EffectSense.Of(e.Path).Shows)] : fitting;
+            _effectsHidden = fitting.Count - _effectsShown.Count;
         }
 
-        ImGui.TextDisabled($"{_effectsShown.Count:N0} effects. The pictures show what they're made of.");
+        ImGui.TextDisabled($"{_effectsShown.Count:N0} effects{(_effectsHidden > 0 ? $" ({_effectsHidden:N0} hidden)" : "")}. The pictures show what they're made of.");
 
         using var list = ImRaii.Child("###effect_list");
         if(!list.Success)

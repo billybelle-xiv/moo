@@ -65,6 +65,15 @@ public class WorldObjectWidget(WorldObjectTransformCapability worldcap) : Widget
 
         if(Capability.GameBgObject is StaticVfxObject staticVfxObject)
         {
+            string? trouble = !staticVfxObject.Sense.Shows ? "There's nothing to see in this effect: it's only a sound or a shaking camera."
+                : staticVfxObject.StillBound ? "Someone near you is using this effect too, so the game may keep it with them. Not showing? Try it again when they're gone." : null;
+            if(trouble is not null)
+            {
+                ImGui.SameLine();
+                using(global::Dalamud.Interface.Utility.Raii.ImRaii.PushFont(global::Dalamud.Interface.UiBuilder.IconFont))
+                    ImGui.TextColored(new Vector4(1f, 0.8f, 0.3f, 1f), FontAwesomeIcon.ExclamationTriangle.ToIconString());
+                ImBrio.AttachToolTip(trouble);
+            }
             ImBrio.VerticalSeparator(24);
 
             var speed = staticVfxObject.Speed;

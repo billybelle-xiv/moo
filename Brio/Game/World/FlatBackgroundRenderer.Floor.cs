@@ -20,6 +20,9 @@ public unsafe partial class FlatBackgroundRenderer
         public Vector4 Col3;
         public Vector4 Look;  // strength, how high it reaches, blur (pixels per metre up at 1 metre away)
         public Vector4 Spot;  // middle of your characters (x, z), how far they spread, how far the floor goes on around them
+        public Vector4 Water; // 1 = water, how strong the ripples are, the time, how big they are
+        public Vector4 Tint;  // the water's color, how much of it
+        public Vector4 Size;  // how many pixels of the screen one of the first pass is
     }
 
     private ID3D11PixelShader* _psFloorTrace;
@@ -64,9 +67,34 @@ public unsafe partial class FlatBackgroundRenderer
         v.Col0 = new Vector4(across, -Vector3.Dot(cam, across));
         v.Col1 = new Vector4(along, -Vector3.Dot(cam, along));
         v.Col3 = new Vector4(forward, -Vector3.Dot(cam, forward));
-        v.Look = new Vector4(Math.Clamp(s.FloorStrength, 0f, 1f), Math.Clamp(s.FloorReach, 0.1f, 3f),
-            Math.Clamp(s.FloorBlur, 0f, 1f) * 0.06f * MathF.Abs(proj.M22) * 0.5f * height, 0f);
-        v.Spot = new Vector4(spot.X, spot.Z, spread, 4f);
+        // How far from the middle there's something to mirror.
+        float reach = 0.3f;
+        var middle = new Vector2(spot.X, spot.Z);
+        void Around(Vector3 min, Vector3 max) => reach = MathF.Max(reach, Vector2.Max(Vector2.Abs(new Vector2(min.X, min.Z) - middle), Vector2.Abs(new Vector2(max.X, max.Z) - middle)).Length());
+        foreach(var (min, max) in flat.MyActorBounds())
+            Around(min, max);
+        foreach(var box in flat.SolidBoxes)
+            if(box.Size.Length() < 25f)
+                Around(box.Min, box.Max);
+
+        bool water = s.FloorWater;
+        v.Look = new Vector4(Math.Clamp(s.FloorStrength, 0f, 1f), water ? 2.5f : Math.Clamp(s.FloorReach, 0.1f, 3f),
+            (water ? 0.02f : Math.Clamp(s.FloorBlur, 0f, 1f)) * 0.06f * MathF.Abs(proj.M22) * 0.5f * height, MathF.Min(reach, 25f));
+        v.Spot = new Vector4(spot.X, spot.Z, spread, water ? 60f : 4f);
+        v.Water = new Vector4(water ? 1f : 0f, Math.Clamp(s.FloorRipples, 0f, 1f), WaterTime(s), Math.Clamp(s.FloorRippleSize, 0.1f, 5f));
+        v.Tint = new Vector4(Vector3.Clamp(s.FloorTint, Vector3.Zero, Vector3.One), Math.Clamp(s.FloorTintAmount, 0f, 1f));
+        v.Size = new Vector4(water ? 1f : 2f, 0f, 0f, 0f);
+        return true;
+    }
+
+    /// <summary>What turns the game's depth into a place in the world.</summary>
+    internal static bool LensNow(out Vector4 lens, out Vector4 from, out Vector4 ray0, out Vector4 rayX, out Vector4 rayY)
+    {
+        lens = default;
+        if(!CameraRays(out from, out ray0, out rayX, out rayY))
+            return false;
+        var p = FFXIVClientStructs.FFXIV.Client.Graphics.Scene.CameraManager.Instance()->CurrentCamera->RenderCamera->ProjectionMatrix;
+        lens = new(p.M33, p.M34, p.M43, p.M44);
         return true;
     }
 
@@ -95,7 +123,23 @@ public unsafe partial class FlatBackgroundRenderer
         return true;
     }
 
-    private bool EnsureFloor(uint width, uint height)
+    private static float s_waterTime;
+    private static long s_waterAt;
+
+    // The waves hold still for a screenshot, and go with the clip's own clock while one is being made.
+    private static float WaterTime(FlatBackgroundSettings s)
+    {
+        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+        float passed = Math.Clamp((float)System.Diagnostics.Stopwatch.GetElapsedTime(s_waterAt, now).TotalSeconds, 0f, 0.1f), speed = Math.Clamp(s.FloorRippleSpeed, 0f, 3f);
+        s_waterAt = now;
+        if(s_clip)
+            return s_waterTime + (global::Brio.Game.World.Clips.ClipClock.Time * speed);
+        if(!IsCapturing)
+            s_waterTime = (s_waterTime + (passed * speed)) % 3600f;
+        return s_waterTime;
+    }
+
+    private bool EnsureFloor(uint width, uint height, bool whole)
     {
         if(_floorBroken)
             return false;
@@ -123,11 +167,11 @@ public unsafe partial class FlatBackgroundRenderer
             }
         }
 
-        uint w = Math.Max(1, width / 2), h = Math.Max(1, height / 2);
+        uint w = whole ? width : Math.Max(1, width / 2), h = whole ? height : Math.Max(1, height / 2); // (water is a sharper mirror)
         if(_floorPic.Tex != null && _floorW == w && _floorH == h)
             return true;
         ReleasePic(ref _floorPic);
-        if(!CreatePic(w, h, DXGI_FORMAT.DXGI_FORMAT_R16G16B16A16_FLOAT, out _floorPic))
+        if(!CreatePic(w, h, DXGI_FORMAT.DXGI_FORMAT_R32G32B32A32_FLOAT, out _floorPic))
             return false; // out of video memory: tried again next time
         _floorW = w;
         _floorH = h;

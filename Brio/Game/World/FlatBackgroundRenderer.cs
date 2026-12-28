@@ -572,7 +572,7 @@ float3 ReplaceBackground(int2 px)
         if (!hit)
         {
             int2 q = px + int2(round(dirs[k] * (reach + 4)));
-            if (!CloseCharFast(q))
+            if (!CloseCharFast(q) && !IsProp(q))
             {
                 backSum += SceneAt(q);
                 backCount += 1;
@@ -688,7 +688,7 @@ float3 InjectedBackground(int2 px)
     [unroll] for (int k = 0; k < 8; k++)
     {
         int2 q = px + int2(round(dirs[k] * (reach + 6)));
-        ok[k] = OnScreen(q) && !CloseCharFast(q) && !InGameWindow(q);
+        ok[k] = OnScreen(q) && !CloseCharFast(q) && !IsProp(q) && !InGameWindow(q);
         v[k] = ok[k] ? SceneAt(q) : 0;
     }
     float3 back = RobustMean(v, ok, globalBack);
@@ -1025,8 +1025,11 @@ cbuffer FloorParams : register(b1)
     float4 FCol0;   // world -> picture
     float4 FCol1;
     float4 FCol3;
-    float4 FLook;   // strength, how high it reaches, blur (pixels per metre up at 1 metre away), 0
+    float4 FLook;   // strength, how high it reaches, blur (pixels per metre up at 1 metre away), how far everything that's mirrored is around the middle
     float4 FSpot;   // middle of your characters (x, z), how far they spread, how far the floor goes on around them
+    float4 FWater;  // 1 = water, how strong the ripples are, the time, how big they are
+    float4 FTint;   // the water's color, how much of it
+    float4 FSize;   // how many pixels of the screen one of the first pass is
 };
 
 float3 FloorClip(float3 p)
@@ -1040,7 +1043,10 @@ float2 FloorPixel(float3 c)
     return float2(c.x / c.z * 0.5 + 0.5, 0.5 - c.y / c.z * 0.5) * ScreenSize;
 }
 
-Texture2D FloorTex : register(t14); // the first pass: color, and how high up it is (+1; 0 = nothing there)
+// The first pass: color, and in one number how high up it is (centimetres, the whole part, +1; 0 = nothing there) and how sure that is (the rest).
+Texture2D FloorTex : register(t14);
+
+float FloorHigh(float a) { return (floor(a) - 1.0) * 0.01; }
 
 // Something that shows in the floor? Your characters and the things you spawned.
 bool FloorSolid(int2 p)
@@ -1056,24 +1062,76 @@ float FloorDepth(int2 p)
     return ViewDistance(DepthTex.SampleLevel(PointSampler, uv * DepthUvScale, 0).r);
 }
 
-// Step 1, at half size: what does this spot of the floor mirror?
-float4 PSFloorTrace(VSOut i) : SV_Target
+// Which way the water leans here: long slow waves with small ones on top. The small ones disappear in the distance.
+float2 WaterSlope(float2 p, float away)
 {
-    float2 at = i.pos.xy * 2.0 / ScreenSize;
+    float2 s = float2(0, 0);
+    float t = FWater.z;
+    float grow = 1.0;
+    float size = 2.2 / max(FWater.w, 0.05);
+    float seen = away * 0.0025;
+    [loop] for (int w = 0; w < 9; w++)
+    {
+        float turn = w * 2.4 + 0.7;
+        float2 way = float2(cos(turn), sin(turn));
+        float a = dot(p, way) * size + t * sqrt(size) * 1.3 + sin(dot(p, float2(-way.y, way.x)) * size * 0.37 + w * 1.7 + t * 0.21) * 1.5;
+        s += way * cos(a) * grow * exp(-seen * size);
+        size *= 1.42;
+        grow *= 0.84;
+    }
+    return s * FWater.y * 0.03;
+}
+
+// The spot on the floor at this place on the screen, and the way the light came from that you see in it.
+bool FloorAt(float2 at, out float3 f, out float ahead, out float3 up, out float cosv, out float2 slope)
+{
+    f = float3(0, 0, 0);
+    up = float3(0, 1, 0);
+    cosv = 1.0;
+    ahead = 0.0;
+    slope = float2(0, 0);
     float3 dir = FRay0.xyz + FRayX.xyz * at.x + FRayY.xyz * at.y;
     if (dir.y > -0.0001)
-        return 0;
-    float ahead = (FCam.w - FCam.y) / dir.y;
+        return false;
+    ahead = (FCam.w - FCam.y) / dir.y;
     if (ahead <= 0.05)
-        return 0; // the camera is under the floor
-    float3 f = FCam.xyz + dir * ahead;
-    float away = length(float2(f.x, f.z) - FSpot.xy) - FSpot.z;
-    if (away >= FSpot.w)
+        return false; // the camera is under the floor
+    f = FCam.xyz + dir * ahead;
+    float size = length(dir);
+    cosv = -dir.y / size;
+    up = float3(dir.x, -dir.y, dir.z);
+    if (FWater.x > 0.5 && FWater.y > 0.0)
+    {
+        // (as seen from low down the waves hide their own backs, so they lean less)
+        slope = WaterSlope(f.xz, ahead * size) * (0.25 + 0.75 * saturate(cosv * 2.5));
+        float3 n = normalize(float3(-slope.x, 1.0, -slope.y));
+        up = dir - n * 2.0 * dot(dir, n);
+        up.y = max(up.y, 0.02 * size);
+    }
+    return true;
+}
+
+// Step 1: what does this spot of the floor mirror?
+float4 PSFloorTrace(VSOut i) : SV_Target
+{
+    float3 f, up;
+    float ahead, cosv;
+    float2 slope;
+    if (!FloorAt(i.pos.xy * FSize.x / ScreenSize, f, ahead, up, cosv, slope))
         return 0;
 
-    // The mirrored way: the same, but up.
-    float3 up = float3(dir.x, -dir.y, dir.z);
-    float len = min(FLook.y * 4.0 / up.y, (FSpot.z * 2.0 + FSpot.w * 2.0) / max(length(float2(up.x, up.z)), 0.0001));
+    // Only where it can meet something at all: a ring around your characters and things.
+    float2 rel = f.xz - FSpot.xy, side = up.xz;
+    float sideLong = length(side);
+    float A = max(dot(side, side), 1e-8), B = dot(rel, side), C = dot(rel, rel) - FLook.w * FLook.w;
+    float root = B * B - A * C;
+    if (root <= 0.0)
+        return 0;
+    float far1 = (-B + sqrt(root)) / A;
+    if (far1 <= 0.0)
+        return 0;
+    float len = min(FLook.y * 4.0 / up.y, far1);
+
     float3 a = FloorClip(f);
     float3 b = FloorClip(f + up * len);
     if (b.z < 0.05)
@@ -1081,6 +1139,8 @@ float4 PSFloorTrace(VSOut i) : SV_Target
         len *= saturate((a.z - 0.05) / max(a.z - b.z, 0.0001));
         b = FloorClip(f + up * len);
     }
+    if (a.z < 0.05 || b.z < 0.04)
+        return 0;
     float2 pa = FloorPixel(a), pb = FloorPixel(b);
 
     // Only as far as the edge of the picture.
@@ -1094,7 +1154,7 @@ float4 PSFloorTrace(VSOut i) : SV_Target
     if (pixels < 1.0)
         return 0;
 
-    int steps = (int)clamp(pixels / (ScreenSize.y / 180.0), 8.0, 96.0);
+    int steps = (int)clamp(pixels / (ScreenSize.y / 220.0), 8.0, 110.0);
     float lo = 0, hi = 0, w0 = a.z;
     bool hit = false;
     [loop] for (int n = 1; n <= steps; n++)
@@ -1117,7 +1177,7 @@ float4 PSFloorTrace(VSOut i) : SV_Target
     }
     if (!hit)
         return 0;
-    [loop] for (int m = 0; m < 5; m++)
+    [loop] for (int m = 0; m < 6; m++)
     {
         float k2 = (lo + hi) * 0.5;
         float w2 = 1.0 / lerp(1.0 / a.z, 1.0 / b.z, k2);
@@ -1131,10 +1191,13 @@ float4 PSFloorTrace(VSOut i) : SV_Target
     float height = up.y * len * (hi * a.z) / ((1.0 - hi) * b.z + hi * a.z);
     float2 spot = pa + way * hi;
     float2 rim = min(spot, ScreenSize - spot) / (ScreenSize * 0.04);
-    // (near the picture's edge it stops being mirrored, so it fades out instead of ending in a line)
-    if (min(rim.x, rim.y) < frac(sin(dot(i.pos.xy, float2(12.9898, 78.233))) * 43758.5453))
+    float sure = min(rim.x, rim.y); // (near the picture's edge it fades out instead of ending in a line)
+    // Passing behind an arm or a skirt: what would be mirrored there isn't in the picture. From high up that's nearly everything.
+    float behind = 1.0 / lerp(1.0 / a.z, 1.0 / b.z, hi) - FloorDepth(int2(spot));
+    sure = saturate(min(sure, 1.0 - smoothstep(0.12, 0.5, behind)));
+    if (sure < 0.01)
         return 0;
-    return float4(SceneAt(int2(spot)), height + 1.0);
+    return float4(SceneAt(int2(spot)), 1.0 + floor(clamp(height, 0.0, 50.0) * 100.0) + sure * 0.96875);
 }
 
 // Step 2: blurrier the further things are from the floor, like a real shiny one, and laid over the backdrop.
@@ -1142,22 +1205,21 @@ float4 PSFloorOver(VSOut i) : SV_Target
 {
     int2 px = int2(i.pos.xy);
     float2 at = (float2(px) + 0.5) / ScreenSize;
-    float3 dir = FRay0.xyz + FRayX.xyz * at.x + FRayY.xyz * at.y;
-    if (dir.y > -0.0001)
+    float3 f, up;
+    float ahead, cosv;
+    float2 slope;
+    if (!FloorAt(at, f, ahead, up, cosv, slope))
         discard;
-    float ahead = (FCam.w - FCam.y) / dir.y;
-    if (ahead <= 0.05)
-        discard;
-    float3 f = FCam.xyz + dir * ahead;
-    float away = length(float2(f.x, f.z) - FSpot.xy) - FSpot.z;
+    bool water = FWater.x > 0.5;
+    float away = length(f.xz - FSpot.xy) - FSpot.z;
     if (away >= FSpot.w)
         discard;
 
     // How high up are the things mirrored around here?
-    float2 mid = (float2(px) + 0.5) * 0.5;
-    int2 last = int2(ScreenSize * 0.5) - 1;
-    float unit = FLook.z * 0.5 / ahead;
-    float high = FloorTex.Load(int3(clamp(int2(mid), int2(0, 0), last), 0)).a - 1.0;
+    float2 mid = (float2(px) + 0.5) / FSize.x;
+    int2 last = int2(ScreenSize / FSize.x) - 1;
+    float unit = FLook.z / (FSize.x * ahead);
+    float high = FloorHigh(FloorTex.Load(int3(clamp(int2(mid), int2(0, 0), last), 0)).a);
     if (high < 0)
     {
         float sumH = 0, countH = 0;
@@ -1165,19 +1227,30 @@ float4 PSFloorOver(VSOut i) : SV_Target
         {
             float turnG = g * 2.39996;
             float farG = unit * FLook.y * 2.0 * sqrt((g + 0.5) / 12.0) + 1.0;
-            float hG = FloorTex.Load(int3(clamp(int2(mid + float2(cos(turnG), sin(turnG)) * farG), int2(0, 0), last), 0)).a - 1.0;
+            float hG = FloorHigh(FloorTex.Load(int3(clamp(int2(mid + float2(cos(turnG), sin(turnG)) * farG), int2(0, 0), last), 0)).a);
             if (hG >= 0)
             {
                 sumH += hG;
                 countH += 1;
             }
         }
-        if (countH < 1)
+        if (countH < 1 && !water)
             discard;
-        high = sumH / countH;
+        high = countH < 1 ? 0.0 : sumH / countH;
     }
     if (!IsBackground(px) || InGameWindow(px))
         discard;
+
+    // With a set there: only its flat part.
+    float level = 1.0;
+    if (StSetAt.w > 0.0)
+    {
+        g_NoShadow = true;
+        StudioAt(at);
+        level = g_Level;
+        if (level <= 0.0)
+            discard;
+    }
 
     float blur = clamp(unit * high, 0.7, 40.0);
     float3 sum = 0;
@@ -1188,17 +1261,48 @@ float4 PSFloorOver(VSOut i) : SV_Target
         float4 c = FloorTex.Load(int3(clamp(int2(mid + float2(cos(turn), sin(turn)) * (blur * sqrt((t + 0.5) / 24.0))), int2(0, 0), last), 0));
         if (c.a > 0)
         {
-            sum += c.rgb;
-            found += 1;
+            float sure = frac(c.a) / 0.96875;
+            sum += c.rgb * sure;
+            found += sure;
         }
     }
-    if (found < 1)
-        discard;
+    float rest = saturate(1.0 - max(away, 0.0) / FSpot.w);
+    float fade = exp(-pow(high / max(FLook.y, 0.05), 1.5) * (water ? 0.35 : 1.4));
+    float cover = found / 24.0 * fade;
+    if (!water)
+    {
+        if (found < 0.05)
+            discard;
+        float shine = 0.12 + 0.88 * pow(saturate(1.0 - cosv), 1.3); // from above you look into a floor, from low down it shines
+        return float4(sum / found, saturate(FLook.x * cover * shine * rest * level));
+    }
 
-    float fade = exp(-high * 1.6 / max(FLook.y, 0.05));
-    float steep = lerp(1.0, 0.55, saturate(-dir.y / length(dir))); // shinier at a low angle
-    float rest = saturate(1.0 - away / FSpot.w);
-    return float4(sum / found, saturate(FLook.x * (found / 24.0) * fade * steep * rest));
+    // Water: from low down it's a mirror for everything, from above you look through it.
+    float mirror = saturate((0.03 + 0.97 * pow(saturate(1.0 - cosv), 2.2)) * (0.35 + 0.65 * FLook.x) * 1.15) * level;
+    float3 toUp = normalize(up);
+    float3 sky;
+    float3 ends = float3(dot(toUp, FCol0.xyz), dot(toUp, FCol1.xyz), dot(toUp, FCol3.xyz));
+    float2 at2 = ends.z > 0.02 ? float2(ends.x / ends.z * 0.5 + 0.5, 0.5 - ends.y / ends.z * 0.5) : float2(0.5, -0.5);
+    at2 = clamp(at2, float2(-0.5, -1.0), float2(1.5, 1.0));
+    g_NoShadow = true;
+    StudioRay(at2, f + float3(0, 0.0005, 0), up);
+    g_Level = 0.0;
+    sky = Paint(int2(at2 * ScreenSize));
+    float3 seen = found > 0.05 ? lerp(sky, sum / found, saturate(cover * 1.1)) : sky;
+
+    // The waves catch the light.
+    float3 l = length(StKey.xyz) > 0.1 ? StKey.xyz : float3(0.4, 0.8, -0.45);
+    float glint = pow(saturate(dot(toUp, l)), 260.0) * 0.8;
+    seen = saturate(seen * (1.0 + dot(slope, float2(2.2, 1.6))) + glint);
+
+    // Its own color, a little uneven like light on the bottom of a pool.
+    float2 bed = f.xz * 1.1 + slope * 3.0;
+    float web = WtCells(bed + float2(WtNoise(bed * 0.8 + FWater.z * 0.15), WtNoise(bed * 0.8 - FWater.z * 0.12)) * 1.2);
+    float lines = smoothstep(0.45, 0.95, web) * saturate(FWater.y * 2.0) * exp(-ahead * 0.06);
+    float tint = FTint.w * level * (1.0 - 0.55 * lines) * (0.55 + 0.45 * cosv);
+    float all = 1.0 - (1.0 - tint) * (1.0 - mirror);
+    float3 color = (FTint.rgb * tint * (1.0 - mirror) + seen * mirror) / max(all, 0.0001);
+    return float4(color, saturate(all * smoothstep(0.0, 0.35, rest)));
 }
 
 // Measures what color the game itself is drawing as the background right now
@@ -1609,6 +1713,7 @@ float4 PSMain(VSOut i) : SV_Target
         {
             if(injector is not null)
                 injector.Enabled = false;
+            LetGoOfPicture();
 
             // A normal screenshot works without the BillyDrop: just run the capture steps.
             if(IsCapturing && s_normalShot && !_initFailed && (_device != null || Initialize()))
@@ -1648,8 +1753,12 @@ float4 PSMain(VSOut i) : SV_Target
         if(injector is not null && UseInGamePainting && injector.EnsureReady())
         {
             injector.MainPicture = BackgroundInjector.FindMainPicture();
-            // With things you spawned out, everything farther than all of them: the game has no mark for those.
-            injector.StencilMode = StencilKeepMask != 0 && flat.SolidBoxes.Count == 0;
+            // Around the things you spawned too. (It used to go by distance as soon as there was one, and then everything closer
+            // than the farthest of them was left as the game drew it.)
+            injector.StencilMode = StencilKeepMask != 0;
+            for(int i = 0; i < _propCount; i++)
+                (injector.PropMin[i], injector.PropMax[i]) = (_propMin[i], _propMax[i]);
+            injector.PropCount = _propCount;
             // Just behind your farthest character (the same distance the background fits to).
             injector.DepthValue = DepthForDistance(BeyondDistance > 0 ? BeyondDistance : flat.CurrentDistance);
             injector.LinearColor = CaptureOverrideLinear ?? TunedInjectColor(PaintColor);
@@ -2969,7 +3078,7 @@ float4 PSMain(VSOut i) : SV_Target
             // only that part is copied (the whole screen when the meter or a screenshot needs it).
             // The glossy floor (not in a transparent shot: that has no floor to lie on).
             var floorValues = default(FloorParams);
-            bool floor = !_captureOnly && DebugView == 0 && !(IsCapturing && !s_normalShot) && FloorValues(rtDesc.Height, out floorValues) && EnsureFloor(rtDesc.Width, rtDesc.Height);
+            bool floor = !_captureOnly && DebugView == 0 && !(IsCapturing && !s_normalShot) && FloorValues(rtDesc.Height, out floorValues) && EnsureFloor(rtDesc.Width, rtDesc.Height, floorValues.Water.X > 0.5f);
 
             bool hasScene = false;
             if(EnsureSceneCopy(rtDesc))
@@ -3164,10 +3273,10 @@ float4 PSMain(VSOut i) : SV_Target
             {
                 BindStudio(studio);
                 _context->Draw(3, 0);
-                UnbindStudio();
             }
             if(floor && hasScene && !skipScreenPass)
                 DrawFloor(floorValues, rtv, viewport);
+            UnbindStudio(); // (the floor mirrors the studio too)
 
             // Measure the background the game drew (reads the screen copy, not what we painted).
             // (Every 4th frame is plenty: the background color barely changes. Every frame

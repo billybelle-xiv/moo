@@ -193,8 +193,23 @@ public unsafe class StaticVfxObject : WorldObject
         }
         Played = 0f;
         ((VFXObject*)VFX)->StartAt = 0f;
-        _vFXService.PlayStaticVFX(VFX);
+        Start();
     }
+
+    private nint _startedWithTrigger;
+
+    private void Start()
+    {
+        int trigger = Sense.Trigger;
+        _startedWithTrigger = (nint)(HasResource ? VfxResource : null);
+        _vFXService.PlayStaticVFX(VFX, trigger);
+    }
+
+    /// <summary>What its file says about it.</summary>
+    public EffectSense.Sense Sense => EffectSense.Of(Path);
+
+    /// <summary>The game had it open already for someone near you, so it may still hang on a caster and not show.</summary>
+    public bool StillBound => HasResource && !_vFXService.IsFree(Path);
 
     private const int MostWhileMoving = 300; // the game works through every one of these steps again, each time it moves
 
@@ -210,7 +225,7 @@ public unsafe class StaticVfxObject : WorldObject
         _keptRandom = (nint)VfxResource;
         _vFXService.KeepRandom(VfxResource, Seed);
         ((VFXObject*)VFX)->StartAt = Math.Min((int)Played, MostWhileMoving);
-        _vFXService.PlayStaticVFX(VFX);
+        Start();
     }
 
     // ---------- BillyBrio: the scrubber ----------
@@ -256,7 +271,7 @@ public unsafe class StaticVfxObject : WorldObject
             _keptRandom = (nint)VfxResource;
             _vFXService.KeepRandom(VfxResource, Seed);
         }
-        _vFXService.PlayStaticVFX(VFX);
+        Start();
     }
 
     /// <summary>It goes on from the moment it's held at.</summary>
@@ -288,6 +303,9 @@ public unsafe class StaticVfxObject : WorldObject
     {
         if(!HasResource)
             return;
+        // It only just loaded, and the game started it without the trigger it needs.
+        if(_startedWithTrigger != (nint)VfxResource && Sense.Trigger >= 0 && HeldAt is null)
+            Start();
         if(HeldAt is { } moment)
         {
             if(_keptRandom != (nint)VfxResource)
@@ -341,13 +359,19 @@ public unsafe class StaticVfxObject : WorldObject
     public override Transform GetTransform()
     {
         if(!IsValid) return Transform.Identity;
-        return new Transform { Position = VFX->Position, Rotation = VFX->Rotation, Scale = VFX->Scale };
+        return new Transform { Position = (Vector3)VFX->Position + Away(VFX->Rotation, VFX->Scale), Rotation = VFX->Rotation, Scale = VFX->Scale };
     }
+    // Some were made for one place on the map: everything in them is far away from their own spot. Then that spot goes the other way,
+    // so you see them right where you put them.
+    private Vector3 Away(Quaternion rotation, Vector3 scale)
+        => Sense.Away is var away && away == Vector3.Zero ? Vector3.Zero : Vector3.Transform(away * scale, rotation);
+
     public override void SetTransform(Transform transform)
     {
         Transform = transform;
 
         if(!IsValid) return;
+        transform.Position -= Away(transform.Rotation, transform.Scale);
         // A clip or a hand says every frame where it is, also while it stays where it was: no reason to start it again.
         bool same = Vector3.DistanceSquared(VFX->Position, transform.Position) < 1e-10f
             && Vector3.DistanceSquared(VFX->Scale, transform.Scale) < 1e-10f

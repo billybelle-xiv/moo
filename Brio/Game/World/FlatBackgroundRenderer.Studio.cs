@@ -10,7 +10,7 @@ using TerraFX.Interop.DirectX;
 
 namespace Brio.Game.World;
 
-/// <summary>The studio on BillyDrop: your own picture, a wall the floor bends into, soft shadows, and a light on the backdrop.</summary>
+/// <summary>The studio on BillyDrop: your own picture, a paper roll or a white room that stands in the world, shadows, and a light on the backdrop.</summary>
 public unsafe partial class FlatBackgroundRenderer
 {
     private const int MostBalls = 160, MostShadowBoxes = 16;
@@ -18,7 +18,7 @@ public unsafe partial class FlatBackgroundRenderer
     [StructLayout(LayoutKind.Sequential)]
     private struct StudioParams
     {
-        public Vector4 Cam, Ray0, RayX, RayY, Spot, Wall, Glow, GlowAt, Pic, PicLook, Shadow;
+        public Vector4 Cam, Ray0, RayX, RayY, SetAt, SetWay, SetSize, SetLook, SetRig, Key, Glow, GlowAt, Pic, PicLook, Shadow, ShadowCol;
         public fixed float Balls[MostBalls * 4];
         public fixed float BoxMin[MostShadowBoxes * 4];
         public fixed float BoxMax[MostShadowBoxes * 4];
@@ -55,6 +55,7 @@ public unsafe partial class FlatBackgroundRenderer
         }
 
         bool ground = flat.FloorSpot(out var spot, out float spread);
+        CalmDown(flat, ground, ref spot, ref spread);
         if(s.GlowEnabled && s.GlowStrength > 0f)
         {
             var at = GlowSpot(flat);
@@ -66,18 +67,40 @@ public unsafe partial class FlatBackgroundRenderer
         bool shadow = s.ShadowEnabled && s.ShadowStrength > 0f, wall = s.StudioEnabled && s.StudioStrength > 0f;
         if(ground && (shadow || wall) && CameraRays(out v.Cam, out v.Ray0, out v.RayX, out v.RayY))
         {
-            v.Cam.W = spot.Y + Math.Clamp(s.FloorOffset, -3f, 3f);
             var way = v.Ray0 + (v.RayX * 0.5f) + (v.RayY * 0.5f);
             var along = new Vector2(way.X, way.Z);
-            // (looking straight down there's only floor)
-            if(wall && along.Length() > 0.05f * new Vector3(way.X, way.Y, way.Z).Length())
+            // (looking straight down you can't tell where "behind them" is)
+            float? facing = along.Length() > 0.05f * new Vector3(way.X, way.Y, way.Z).Length() ? MathF.Atan2(along.X, along.Y) : null;
+
+            // Like a real one it's put down once, behind them, and then it stays: you walk around it with the camera.
+            if(wall && (!s.StudioPlaced || Vector3.DistanceSquared(s.StudioSpot, spot) > 20f * 20f))
             {
-                along = Vector2.Normalize(along);
-                float curve = Math.Clamp(s.StudioCurve, 0.1f, 6f);
-                v.Wall = new(Math.Clamp(s.StudioStrength, 0f, 1f), spread + Math.Clamp(s.StudioDistance, 0.5f, 20f) + (curve * 0.5f), curve, Math.Clamp(s.StudioFloor, -1f, 1f));
+                s.StudioPlaced = facing is not null;
+                if(facing is { } turn)
+                    (s.StudioSpot, s.StudioTurn, s.StudioSpread) = (spot, turn, spread);
+            }
+            wall &= s.StudioPlaced;
+            if(shadow && !s.ShadowPlaced && facing is { } from)
+                (s.ShadowTurn, s.ShadowPlaced) = (from, true);
+            v.Cam.W = (wall ? s.StudioSpot.Y : spot.Y) + Math.Clamp(s.FloorOffset, -3f, 3f);
+
+            float toWall = wall ? s.StudioTurn + (s.StudioTwist * MathF.PI / 180f) : s.ShadowTurn;
+            Vector2 forward = new(MathF.Sin(toWall), MathF.Cos(toWall)), side = new(MathF.Cos(toWall), -MathF.Sin(toWall));
+            if(wall)
+            {
+                bool room = s.StudioShape == 1;
+                float half = Math.Clamp(s.StudioWidth, 0.5f, 40f) * 0.5f, behind = s.StudioSpread + Math.Clamp(s.StudioDistance, 0.3f, 20f), tall = Math.Clamp(s.StudioHeight, 0.5f, 20f);
+                float curve = Math.Clamp(s.StudioCurve, 0.02f, MathF.Min(behind, room ? half : tall) * 0.95f);
+                v.SetAt = new(s.StudioSpot with { Y = v.Cam.W }, Math.Clamp(s.StudioStrength, 0f, 1f));
+                v.SetWay = new(forward.X, forward.Y, side.X, side.Y);
+                v.SetSize = new(half, behind, s.StudioSpread + Math.Clamp(s.StudioFront, 0f, 20f), tall);
+                v.SetLook = new(curve, Math.Clamp(s.StudioFloor, -1f, 1f), Math.Clamp(s.StudioAround, 0f, 1f), room ? 2f : 1f);
+                v.SetRig = new(s.StudioStand ? 1f : 0f, 0f, 0f, 0f);
                 any = true;
             }
-            v.Spot = new(spot.X, spot.Z, along.X, along.Y);
+            float low = Math.Clamp(s.ShadowHeight, 10f, 90f) * MathF.PI / 180f, around = s.ShadowAngle * MathF.PI / 180f;
+            var level = (side * MathF.Sin(around)) - (forward * MathF.Cos(around));
+            v.Key = new(level.X * MathF.Cos(low), MathF.Sin(low), level.Y * MathF.Cos(low), 0.02f + (Math.Clamp(s.ShadowReach, 0f, 1f) * 0.22f));
             if(shadow)
             {
                 flat.ShadowShapes(_balls, MostBalls, _shadowBoxes);
@@ -91,6 +114,7 @@ public unsafe partial class FlatBackgroundRenderer
                 }
                 if(balls + boxes > 0)
                 {
+                    v.ShadowCol = new(Vector3.Clamp(s.ShadowColor, Vector3.Zero, Vector3.One), Math.Clamp(s.ShadowSide, 0f, 1f));
                     v.Shadow = new(Math.Clamp(s.ShadowStrength, 0f, 1f), 0.12f + (Math.Clamp(s.ShadowReach, 0f, 1f) * 1.7f), balls, boxes);
                     any = true;
                 }
@@ -98,6 +122,36 @@ public unsafe partial class FlatBackgroundRenderer
         }
         _studio = v;
         _studioOn = any;
+    }
+
+    private Vector3? _calmSpot, _calmChest;
+    private float _calmSpread;
+    private long _calmAt;
+
+    // Someone who dances throws their arms around, and that moves the middle of them: the wall and the light would shake along.
+    private void CalmDown(FlatBackgroundService flat, bool ground, ref Vector3 spot, ref float spread)
+    {
+        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+        float follow = 1f - MathF.Exp(-Math.Clamp((float)System.Diagnostics.Stopwatch.GetElapsedTime(_calmAt, now).TotalSeconds, 0f, 1f) * 2.5f);
+        _calmAt = now;
+
+        Vector3 low = new(float.MaxValue), high = new(float.MinValue);
+        foreach(var (min, max) in flat.MyActorBounds())
+            (low, high) = (Vector3.Min(low, min), Vector3.Max(high, max));
+        _calmChest = low.X > high.X ? null : Ease(_calmChest, Vector3.Lerp(low, high, 0.5f) with { Y = low.Y + ((high.Y - low.Y) * 0.65f) });
+
+        if(!ground)
+        {
+            _calmSpot = null;
+            return;
+        }
+        _calmSpread = _calmSpot is null ? spread : _calmSpread + ((spread - _calmSpread) * follow);
+        _calmSpot = Ease(_calmSpot, spot);
+        spot = _calmSpot.Value with { Y = spot.Y };
+        spread = _calmSpread;
+
+        // (someone who's moved somewhere else: right there)
+        Vector3 Ease(Vector3? kept, Vector3 to) => kept is { } from && Vector3.DistanceSquared(from, to) < 4f ? Vector3.Lerp(from, to, follow) : to;
     }
 
     /// <summary>Where the light is on the screen, from 0 to 1.</summary>
@@ -108,10 +162,7 @@ public unsafe partial class FlatBackgroundRenderer
         var at = new Vector2(0.5f, 0.42f);
         if(s.GlowFollow && screen.X > 0 && screen.Y > 0)
         {
-            Vector3 low = new(float.MaxValue), high = new(float.MinValue);
-            foreach(var (min, max) in flat.MyActorBounds())
-                (low, high) = (Vector3.Min(low, min), Vector3.Max(high, max));
-            if(low.X <= high.X && _gameGui.WorldToScreen(Vector3.Lerp(low, high, 0.5f) with { Y = low.Y + ((high.Y - low.Y) * 0.65f) }, out var p, out _))
+            if(_calmChest is { } chest && _gameGui.WorldToScreen(chest, out var p, out _))
                 at = p / screen;
         }
         return at + new Vector2(s.GlowX * (screen.X > 0 ? screen.Y / screen.X : 1f), s.GlowY);
@@ -216,6 +267,17 @@ public unsafe partial class FlatBackgroundRenderer
         _pictureLoading = null;
     }
 
+    /// <summary>BillyDrop is off: a big picture would only fill up your video memory.</summary>
+    private void LetGoOfPicture()
+    {
+        if(_pictureWanted.Length == 0 && _picture.Tex == null)
+            return;
+        DropLoading();
+        _pictureWanted = _pictureShown = "";
+        PictureColor = null;
+        ReleasePic(ref _picture);
+    }
+
     private void DropLoading()
     {
         _pictureLoading?.ContinueWith(static t => t.Result.Dispose(), TaskContinuationOptions.OnlyOnRanToCompletion);
@@ -313,20 +375,25 @@ public unsafe partial class FlatBackgroundRenderer
     }
 
     private const string StudioShader = @"
-// ---------- The studio: a picture, a curved wall, soft shadows and a light on the backdrop ----------
+// ---------- The studio: a picture, a paper roll or a white room, soft shadows and a light on the backdrop ----------
 cbuffer StudioParams : register(b2)
 {
     float4 StCam;      // camera, and the floor's height
     float4 StRay0;     // the way into the picture at the top left corner (1 metre deep), and what's added right and down
     float4 StRayX;
     float4 StRayY;
-    float4 StSpot;     // middle of your characters (x, z), and which way the wall is (x, z)
-    float4 StWall;     // strength (0 = off), how far behind them, how round the curve is, lighter or darker floor
-    float4 StGlow;     // the light: color, strength
+    float4 StSetAt;    // the set: the spot on its floor in front of the wall, and how much you see of it (0 = off)
+    float4 StSetWay;   // to the wall (x, z), to its right side (x, z)
+    float4 StSetSize;  // half as wide, how far the wall is, how far the paper comes to the front, how high it goes
+    float4 StSetLook;  // how round the bend is, lighter or darker floor, how bright it is around it, 1 = paper roll 2 = room
+    float4 StSetRig;   // 1 = with its stand
+    float4 StKey;      // to the light, how soft its shadows get
+    float4 StGlow;     // the light on the backdrop: color, strength
     float4 StGlowAt;   // where on the screen (0..1), how big (1 = screen height)
     float4 StPic;      // the picture: scale and offset on the screen
     float4 StPicLook;  // 1 = on, its height in pixels over the whole screen, blur (1 = screen height), brightness
     float4 StShadow;   // strength, how high up something still casts one, balls, boxes
+    float4 StShadowCol; // its color, how much of a light from one side it has
     float4 StBalls[160];
     float4 StBoxMin[16];
     float4 StBoxMax[16];
@@ -340,35 +407,96 @@ static float4 g_Pic = float4(0, 0, 0, 0);
 static float g_Shade = 1.0;
 static float g_Lift = 0.0;
 static float g_Glow = 0.0;
+static float g_Dark = 0.0;
+static float g_Level = 1.0;  // 1 = this is the flat floor
+static float4 g_Rig = float4(0, 0, 0, 0);
+static bool g_NoShadow = false;
 
-// How much of the light from above doesn't reach this spot on the floor.
-float StudioShadow(float3 p)
+// How much of the light doesn't reach this spot, which faces n.
+float StudioShadow(float3 p, float3 n)
 {
-    float lit = 1.0;
+    float lit = 1.0, sun = 1.0;
+    float3 l = StKey.xyz;
     int balls = (int)StShadow.z, boxes = (int)StShadow.w;
     [loop] for (int i = 0; i < balls; i++)
     {
         float3 v = StBalls[i].xyz - p;
         float r = StBalls[i].w;
-        float up = max(v.y, r * 0.5);
-        float d2 = max(v.x * v.x + v.z * v.z + up * up, r * r);
-        float high = max(v.y - r, 0.0);
+        float up = max(dot(v, n), r * 0.5);
+        float3 flatWay = v - n * dot(v, n);
+        float d2 = max(dot(flatWay, flatWay) + up * up, r * r);
+        float high = max(up - r, 0.0);
         // (a ball over an open floor, light coming evenly from the whole sky)
-        lit *= 1.0 - min(2.4 * up * r * r / (d2 * sqrt(d2)) * exp(-high / StShadow.y), 0.96);
+        lit *= 1.0 - min(2.8 * up * r * r / (d2 * sqrt(d2)) * exp(-high / StShadow.y), 0.96);
+        // (and the one light that comes from a side: a soft edge that gets softer with the distance)
+        float along = dot(v, l);
+        if (along > 0.0)
+        {
+            float soft = 0.02 + along * StKey.w;
+            float reach = r * 1.12 + soft;
+            float k = saturate((reach - length(v - l * along)) / (2.0 * soft));
+            sun *= 1.0 - 0.97 * k * k * (3.0 - 2.0 * k) * saturate(r * 1.6 / (r * 0.6 + soft));
+        }
     }
     [loop] for (int b = 0; b < boxes; b++)
     {
-        float2 out2 = max(max(StBoxMin[b].xz - p.xz, p.xz - StBoxMax[b].xz), float2(0, 0));
-        float tall = StBoxMax[b].y - StBoxMin[b].y;
+        // Most things aren't boxes: the rounded shape that fits in.
+        float3 h = max((StBoxMax[b].xyz - StBoxMin[b].xyz) * 0.5, float3(0.02, 0.02, 0.02));
+        float3 c = (StBoxMax[b].xyz + StBoxMin[b].xyz) * 0.5;
+        float tall = h.y * 2.0;
         float gap = max(StBoxMin[b].y - p.y, 0.0);
-        float wide = 0.05 + min(tall, 1.5) * 0.3 * min(StShadow.y, 1.5);
-        lit *= 1.0 - 0.8 * saturate(tall / 0.5) * exp(-gap * 3.0 / StShadow.y) * exp(-length(out2) / wide);
+        float wide = 0.08 + min(tall, 1.5) * 0.25 * min(StShadow.y, 1.5);
+        float2 e = (p.xz - c.xz) / h.xz;
+        float beside = max(length(e) - 1.0, 0.0) * min(h.x, h.z);
+        lit *= 1.0 - 0.75 * saturate(tall / 0.4) * exp(-gap * 3.0 / StShadow.y) * exp(-beside / wide) * max(n.y, 0.0);
+        float3 v2 = (c - p) / h;
+        float3 l2 = l / h;
+        float stretch = length(l2);
+        l2 /= stretch;
+        float along2 = dot(v2, l2);
+        if (along2 > 0.0)
+        {
+            float soft2 = 0.06 + along2 * StKey.w;
+            float k2 = saturate((1.05 + soft2 - length(v2 - l2 * along2)) / (2.0 * soft2));
+            sun *= 1.0 - 0.9 * k2 * k2 * (3.0 - 2.0 * k2) * saturate(tall / 0.2);
+        }
     }
-    return 1.0 - lit;
+    sun = lerp(1.0, sun, StShadowCol.w * saturate(dot(n, l) * 4.0));
+    return 1.0 - pow(max(lit, 0.0001), 1.25) * sun;
 }
 
-void StudioAt(float2 at)
+// How bright a spot of the set is: one big soft light in front of it and above, and light from everywhere. 1 = on the floor in the middle.
+float StudioLit(float3 q, float3 n, float bend)
 {
+    float3 lamp = float3(1.4, 4.6, -3.2) - q;
+    float d2 = dot(lamp, lamp);
+    float straight = saturate(dot(n, lamp / sqrt(d2)) * 0.85 + 0.15);
+    float fall = 33.4 / (d2 + 6.0);
+    float wide = 0.62 + 0.38 * n.y;
+    return (0.42 * wide + 0.62 * straight * fall * 1.18) * (1.0 - 0.10 * bend) * 0.985;
+}
+
+// Outside of a pipe: how much of the pixel it covers and where it's hit.
+float StudioPipe(float2 o, float2 d, float2 mid, float r, float pixel, out float t)
+{
+    float2 m = o - mid;
+    float a = max(dot(d, d), 1e-8);
+    t = -dot(m, d) / a;
+    float miss = length(m + d * t);
+    float cover = saturate((r - miss) / max(pixel * t, 1e-5) + 0.5);
+    t -= sqrt(max(r * r - miss * miss, 0.0) / a);
+    return t > 0.0 ? cover : 0.0;
+}
+
+// What's at this place on the screen, or (in the water) where this ray goes.
+void StudioRay(float2 at, float3 from, float3 dir)
+{
+    g_Shade = 1.0;
+    g_Lift = 0.0;
+    g_Glow = 0.0;
+    g_Dark = 0.0;
+    g_Level = 1.0;
+    g_Rig = float4(0, 0, 0, 0);
     if (StPicLook.x > 0.5)
     {
         float2 uv = 0.5 + StPic.zw + (at - 0.5) * StPic.xy;
@@ -396,68 +524,152 @@ void StudioAt(float2 at)
         g_Glow = StGlow.w * (exp(-gone * 2.2) * 0.75 + 0.25 / (1.0 + gone * 3.0));
     }
 
-    if (StWall.x <= 0.0 && StShadow.x <= 0.0)
+    bool set = StSetAt.w > 0.0;
+    bool shadows = StShadow.x > 0.0 && !g_NoShadow;
+    if (!set && !shadows)
         return;
-    float3 dir = StRay0.xyz + StRayX.xyz * at.x + StRayY.xyz * at.y;
-    float high = StCam.y - StCam.w;
-    float level = 0.0;       // 1 = floor, 0 = wall
-    float t = -1.0;
-    if (dir.y < -0.0001 && high > 0.0)
+    float pixel = length(StRayY.xyz) / ScreenSize.y; // how wide a pixel is, 1 metre away
+
+    // The open floor.
+    float high = from.y - StCam.w;
+    float tFloor = dir.y < -0.0001 && high > 0.0 ? high / -dir.y : -1.0;
+    if (!set)
     {
-        t = high / -dir.y;
-        level = 1.0;
+        if (tFloor > 0.0)
+            g_Dark = StShadow.x * StudioShadow(from + dir * tFloor, float3(0, 1, 0));
+        return;
     }
-    if (StWall.x > 0.0)
+
+    // Seen from the set: x = to its side, y = up, z = to the wall.
+    float2 fw = StSetWay.xy, sd = StSetWay.zw;
+    float3 o = float3(dot(from.xz - StSetAt.xz, sd), high, dot(from.xz - StSetAt.xz, fw));
+    float3 d = float3(dot(dir.xz, sd), dir.y, dot(dir.xz, fw));
+    float W = StSetSize.x, D = StSetSize.y, F = StSetSize.z, H = StSetSize.w, r = StSetLook.x;
+    bool room = StSetLook.w > 1.5;
+
+    // What's around it.
+    float bright = StSetLook.z;
+    g_Level = 0.0;
+    float shade = room ? 1.0 : bright * 0.8;
+    float dark = 0.0;
+    if (tFloor > 0.0)
     {
-        // From the side: the floor, a quarter of a circle, and the wall.
-        float s0 = dot(StCam.xz - StSpot.xy, StSpot.zw);
-        float ds = dot(dir.xz, StSpot.zw);
-        float r = StWall.z;
-        float tw = ds > 0.0001 ? (StWall.y - s0) / ds : 1e6;
-        if (tw > 0.0 && (t < 0.0 || s0 + ds * t > StWall.y - r))
+        float3 q0 = o + d * tFloor;
+        float2 e0 = max(float2(abs(q0.x) - W, max(-F - q0.z, q0.z - D)), float2(0, 0));
+        shade = bright * lerp(StudioLit(q0, float3(0, 1, 0), 0.0), 0.8, saturate(length(q0.xz) / 14.0)) * (1.0 - 0.3 * exp(-length(e0) / 0.06));
+        g_Level = 1.0;
+        if (shadows)
+            dark = StShadow.x * StudioShadow(from + dir * tFloor, float3(0, 1, 0));
+    }
+
+    // The set is a floor, a wall (and side walls), with everything between them round. From inside you always see where the ray leaves it:
+    // from beyond the sharp corner back to the round one.
+    float t1 = 1e9;
+    if (-d.y > 1e-6) t1 = min(t1, o.y / -d.y);
+    if (d.z > 1e-6) t1 = min(t1, (D - o.z) / d.z);
+    if (room && abs(d.x) > 1e-6) t1 = min(t1, (d.x > 0.0 ? W - o.x : W + o.x) / abs(d.x));
+    float3 n = float3(0, 1, 0);
+    float3 bendy = float3(0, 0, 0);
+    bool hit = t1 < 1e8 && t1 > 0.0;
+    if (hit)
+    {
+        [loop] for (int s = 0; s < 10; s++)
         {
-            float y = high + dir.y * tw;
-            if (y >= r)
+            float3 q = o + d * t1;
+            float3 v = max(float3(room ? abs(q.x) - W + r : 0.0, r - q.y, q.z - D + r), float3(0, 0, 0));
+            float len = length(v);
+            if (len < 1e-5)
+                break;
+            bendy = v / len;
+            n = -float3(bendy.x * (q.x < 0.0 ? -1.0 : 1.0), -bendy.y, bendy.z);
+            float slope = -dot(n, d);
+            if (slope < 1e-5)
             {
-                t = tw;
-                level = 0.0;
+                hit = false;
+                break;
             }
-            else
+            float by = (len - r) / slope;
+            t1 -= by;
+            if (abs(by) < 0.0002 * t1)
+                break;
+        }
+        hit = hit && t1 > 0.0;
+    }
+    if (hit)
+    {
+        float3 q1 = o + d * t1;
+        float cover = 1.0;
+        if (!room)
+        {
+            float edge = min(min(W - abs(q1.x), H - q1.y), q1.z + F);
+            cover = saturate(edge / max(pixel * t1, 1e-5) + 0.5);
+        }
+        if (cover > 0.0)
+        {
+            float level = saturate(n.y);
+            float bend = 4.0 * bendy.y * bendy.y * max(bendy.x * bendy.x, bendy.z * bendy.z);
+            float lit = StudioLit(q1, n, bend) * (1.0 + StSetLook.y * 0.35 * (level - 0.5));
+            float dark1 = shadows ? StShadow.x * StudioShadow(from + dir * t1, float3(n.x * sd.x + n.z * fw.x, n.y, n.x * sd.y + n.z * fw.y)) : 0.0;
+            shade = lerp(shade, lit, cover);
+            dark = lerp(dark, dark1, cover);
+            g_Level = lerp(g_Level, smoothstep(0.93, 1.0, level), cover);
+        }
+    }
+
+    // The roll the paper hangs from, and the stand.
+    if (!room && StSetRig.x > 0.5)
+    {
+        float front = hit ? t1 : 1e9;
+        float tp;
+        [loop] for (int side = -1; side <= 1; side += 2)
+        {
+            float c1 = StudioPipe(o.xz, d.xz, float2(side * (W + 0.17), D + 0.02), 0.022, pixel, tp);
+            float y1 = o.y + d.y * tp;
+            if (y1 > 0.0 && y1 < H + 0.16)
             {
-                float2 c = float2(StWall.y - r, r);
-                float2 o = float2(s0, high) - c;
-                float2 d = float2(ds, dir.y);
-                float A = dot(d, d), B = dot(o, d), C = dot(o, o) - r * r;
-                float root = B * B - A * C;
-                t = root > 0.0 ? (-B + sqrt(root)) / A : tw;
-                level = saturate((r - (high + dir.y * t)) / r);
+                float across = saturate(0.5 + 0.5 * sin((o.x + d.x * tp - side * (W + 0.17)) / 0.022));
+                g_Rig = lerp(g_Rig, float4(lerp(float3(0.07, 0.07, 0.08), float3(0.42, 0.42, 0.45), across * across), 1), c1);
             }
         }
-        float3 q = StCam.xyz + dir * max(t, 0.0);
-        float2 around = q.xz - StSpot.xy;
-        float pool = 0.35 + 0.65 * exp(-dot(around, around) / 12.0);
-        float upTheWall = 1.0 - exp(-max(q.y - StCam.w, 0.0) / 3.5);
-        float bend = level * (1.0 - level) * 4.0;
-        g_Shade = 1.0 + StWall.x * (level * StWall.w * 0.4 * pool - (1.0 - level) * 0.3 * upTheWall - bend * 0.05);
-        g_Lift = StWall.x * level * max(StWall.w, 0.0) * 0.05 * pool;
+        float c2 = StudioPipe(o.yz, d.yz, float2(H + 0.05, D + 0.02), 0.075, pixel, tp);
+        float x2 = o.x + d.x * tp;
+        float ends = saturate((W + 0.03 - abs(x2)) / max(pixel * tp, 1e-5) + 0.5);
+        if (c2 * ends > 0.0)
+        {
+            float up = (o.y + d.y * tp - H - 0.05) / 0.075;
+            shade = lerp(shade, 0.62 + 0.36 * up, c2 * ends);
+            dark = lerp(dark, 0.0, c2 * ends);
+            g_Rig.a *= 1.0 - c2 * ends;
+            g_Level *= 1.0 - c2 * ends;
+        }
+        float c3 = StudioPipe(o.yz, d.yz, float2(H + 0.05, D + 0.02), 0.018, pixel, tp);
+        float x3 = abs(o.x + d.x * tp);
+        if (x3 > W + 0.03 && x3 < W + 0.22)
+            g_Rig = lerp(g_Rig, float4(0.2, 0.2, 0.22, 1), c3);
     }
-    if (StShadow.x > 0.0 && level > 0.01 && t > 0.0)
-    {
-        float dark = 1.0 - StShadow.x * StudioShadow(StCam.xyz + dir * t) * level;
-        g_Shade *= dark;
-        g_Lift *= dark;
-    }
+
+    float much = StSetAt.w;
+    g_Shade = lerp(1.0, shade, much);
+    g_Lift = much * 0.045 * shade;
+    g_Dark = dark;
+}
+
+void StudioAt(float2 at)
+{
+    StudioRay(at, StCam.xyz, StRay0.xyz + StRayX.xyz * at.x + StRayY.xyz * at.y);
 }
 
 float3 StudioColor(float3 c, int2 px)
 {
     if (g_Pic.a > 0.5)
         c = g_Pic.rgb;
-    c = saturate(c * g_Shade + g_Lift);
+    c = saturate(c * g_Shade + g_Lift * (1.0 - c));
     c = 1.0 - (1.0 - c) * (1.0 - saturate(StGlow.rgb * g_Glow));
+    c = lerp(c, StShadowCol.rgb, saturate(g_Dark));
+    c = lerp(c, g_Rig.rgb, g_Rig.a);
     // (a little noise: soft fades would show steps otherwise)
     float noise = frac(sin(dot(float2(px), float2(12.9898, 78.233))) * 43758.5453) - 0.5;
-    return StPicLook.x > 0.5 || g_Glow > 0.0 || g_Shade != 1.0 ? saturate(c + noise / 255.0) : c;
+    return StPicLook.x > 0.5 || g_Glow > 0.0 || g_Shade != 1.0 || g_Dark > 0.0 ? saturate(c + noise / 255.0) : c;
 }
 
 ";
