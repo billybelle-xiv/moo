@@ -1179,6 +1179,80 @@ public class MCDFService : IDisposable
         return output;
     }
 
+
+    /// <summary>JSON snapshot of gear + face when Glamourer won't give a design (sync lock).</summary>
+    private static unsafe string CaptureAppearanceSnapshot(ICharacter character)
+    {
+        var app = ActorAppearance.FromCharacter(character);
+        var equip = new ulong[10];
+        fixed(EquipmentModelId* slot = &app.Equipment.Head)
+        {
+            for(int i = 0; i < 10; i++)
+                equip[i] = slot[i].Value;
+        }
+        var customize = new byte[ActorCustomize.Count];
+        fixed(ActorCustomize* cptr = &app.Customize)
+        {
+            var src = (byte*)cptr;
+            for(int i = 0; i < ActorCustomize.Count; i++)
+                customize[i] = src[i];
+        }
+        var snap = new BrioAppearanceSnapshot
+        {
+            ModelCharaId = app.ModelCharaId,
+            Facewear = app.Facewear,
+            Equipment = equip,
+            MainHand = app.Weapons.MainHand.Value,
+            OffHand = app.Weapons.OffHand.Value,
+            Customize = customize,
+        };
+        return JsonSerializer.Serialize(snap);
+    }
+
+    private static unsafe bool TryBuildAppearance(string json, ICharacter character, out ActorAppearance appearance)
+    {
+        appearance = ActorAppearance.FromCharacter(character);
+        try
+        {
+            var snap = JsonSerializer.Deserialize<BrioAppearanceSnapshot>(json);
+            if(snap is null || snap.Equipment is null || snap.Equipment.Length < 10)
+                return false;
+            appearance.ModelCharaId = snap.ModelCharaId;
+            appearance.Facewear = snap.Facewear;
+            fixed(EquipmentModelId* slot = &appearance.Equipment.Head)
+            {
+                for(int i = 0; i < 10; i++)
+                    slot[i] = new EquipmentModelId { Value = snap.Equipment[i] };
+            }
+            appearance.Weapons.MainHand = new WeaponModelId { Value = snap.MainHand };
+            appearance.Weapons.OffHand = new WeaponModelId { Value = snap.OffHand };
+            if(snap.Customize is { Length: >= ActorCustomize.Count })
+            {
+                fixed(ActorCustomize* cptr = &appearance.Customize)
+                {
+                    var dst = (byte*)cptr;
+                    for(int i = 0; i < ActorCustomize.Count; i++)
+                        dst[i] = snap.Customize[i];
+                }
+            }
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private sealed class BrioAppearanceSnapshot
+    {
+        public int ModelCharaId { get; set; }
+        public ushort Facewear { get; set; }
+        public ulong[] Equipment { get; set; } = [];
+        public ulong MainHand { get; set; }
+        public ulong OffHand { get; set; }
+        public byte[] Customize { get; set; } = [];
+    }
+
     public void Dispose()
     {
         _gPoseService.OnGPoseStateChange -= OnGPoseStateChange;
