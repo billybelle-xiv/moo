@@ -555,9 +555,6 @@ public class MareCaptureService
         }
     }
 
-}
-
-
     private static string? GetDataAsString(object target, params string[] props)
     {
         foreach(var prop in props)
@@ -652,6 +649,7 @@ public class MareCaptureService
         }
         catch { return null; }
     }
+}
 
 public sealed class MareCaptureResult
 {
