@@ -233,6 +233,7 @@ guide:
       - "The mouse wheel changes how fast you fly."
       - "Press the eye button on a camera to make your characters look at it."
     items:
+      - "Fly to: the paper plane next to anything in the list takes your camera there and looks at it. A folder shows everything in it. Move the camera yourself to stop on the way. There's a key for it too, for whatever is selected (Settings > Input > BillyBrio)."
       - "Jump between your cameras with the number keys 1 to 5, in the order of the list. Change or remove the keys in Settings > Input > BillyBrio."
       - "Face this camera (the eye button on a camera): actors turn to look at it, easing in like the game's own Face Camera: eyes first, then the head, then the body. Right-click it to choose who, which parts (eyes, head, chest, waist) and how strongly."
       - "Keep following (on by default): they smoothly keep looking at the camera as it moves. Turn it off to aim once and hold still, so you can tweak the head afterwards."
@@ -445,6 +446,16 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.5"
+    date: "December 27th 2026"
+    tagline: "Take me there"
+    testing: true
+    items:
+      - "New: Fly to. The little paper plane next to everything in the list (characters, creatures, objects, effects, lights, folders and other free cams): click it and your camera flies there and looks at it. Move the camera yourself to stop on the way."
+      - "New: a key for it, for whatever is selected. Pick one in Settings > Input > BillyBrio."
+      - "Fixed: new characters, creatures and objects didn't appear in front of a free cam, but in front of the spot where the normal camera was left behind. They're right in the picture now, also when you look down from high up."
+      - "Test this: fly somewhere else with a free cam and spawn a few things. Then fly far away and click a paper plane."
+
   - version: "1.1.4"
     date: "December 27th 2026"
     tagline: "Everything has a name"

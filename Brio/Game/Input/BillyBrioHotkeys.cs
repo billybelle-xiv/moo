@@ -67,6 +67,10 @@ public class BillyBrioHotkeys : IDisposable
             if(InputManagerService.ActionKeysPressedLastFrame(InputAction.BillyBrio_SnapToGround))
                 SnapSelection();
 
+            if(InputManagerService.ActionKeysPressedLastFrame(InputAction.BillyBrio_FlyTo) && !IsTyping() && !global::Brio.Game.World.FlatBackgroundRenderer.IsCapturing
+                && _entityManager.SelectedEntity is { } selected && global::Brio.Game.Camera.CameraView.CanFlyTo(selected))
+                global::Brio.Game.Camera.VirtualCameraManager.Instance?.FlyTo(selected);
+
             // Your cameras, in the order of the list. Not while you're typing a number, or in the middle of a shot.
             for(int i = 0; i < 5; i++)
                 if(InputManagerService.ActionKeysPressedLastFrame(InputAction.BillyBrio_Camera1 + i) && !IsTyping() && !global::Brio.Game.World.FlatBackgroundRenderer.IsCapturing)

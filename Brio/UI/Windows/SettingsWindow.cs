@@ -1903,6 +1903,7 @@ public class SettingsWindow : Window
                 DrawKeyBind(InputAction.BillyBrio_StopTime);
                 DrawKeyBind(InputAction.BillyBrio_Screenshot);
                 DrawKeyBind(InputAction.BillyBrio_SnapToGround);
+                DrawKeyBind(InputAction.BillyBrio_FlyTo);
                 DrawKeyBind(InputAction.BillyBrio_PauseParticles);
                 DrawKeyBind(InputAction.BillyBrio_RecordClip);
                 for(int i = 0; i < 5; i++)
@@ -1933,6 +1934,7 @@ public class SettingsWindow : Window
             InputAction.BillyBrio_StopTime => "Stop time / let it go on",
             InputAction.BillyBrio_Screenshot => "Take screenshot (transparent or normal, as picked)",
             InputAction.BillyBrio_SnapToGround => "Snap selection to the ground",
+            InputAction.BillyBrio_FlyTo => "Fly to what's selected",
             InputAction.BillyBrio_PauseParticles => "Pause / play PixieDot",
             InputAction.BillyBrio_RecordClip => "Start / stop recording a clip",
             >= InputAction.BillyBrio_Camera1 and <= InputAction.BillyBrio_Camera5 => $"Jump to camera {(int)(keyAction - InputAction.BillyBrio_Camera1) + 1} (in the order of the list)",

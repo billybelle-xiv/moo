@@ -15,7 +15,7 @@ using System.Numerics;
 
 namespace Brio.Game.Camera;
 
-public class VirtualCameraManager : IDisposable
+public partial class VirtualCameraManager : IDisposable
 {
     public VirtualCamera? CurrentCamera { get; private set; }
     public FreeCamValues FreeCamValues => CurrentCamera?.FreeCamValues!;
@@ -99,6 +99,7 @@ public class VirtualCameraManager : IDisposable
         _configurationService = configurationService;
 
         _gPoseService.OnGPoseStateChange += OnGPoseStateChange;
+        _framework.Update += OnFlightUpdate;
         _moveSpeed = configurationService.Configuration.Interface.DefaultFreeCameraMovementSpeed;
     }
 
@@ -561,6 +562,9 @@ public class VirtualCameraManager : IDisposable
             throw new NullReferenceException("CurrentCamera can not be null");
         }
 
+        if(_flight is not null && (_forward != Vector3.Zero || _lastMousePosition.LengthSquared() > 9f))
+            StopFlying();
+
         _lastMousePosition *= CurrentCamera.FreeCamValues.MouseSensitivity * MathHelpers.DegreesToRadians;
 
         // See Update(): skip the sideways remap when the image is shown upright.
@@ -743,6 +747,7 @@ public class VirtualCameraManager : IDisposable
 
     public void Dispose()
     {
+        _framework.Update -= OnFlightUpdate;
         _gPoseService.OnGPoseStateChange -= OnGPoseStateChange;
     }
 }

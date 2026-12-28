@@ -184,7 +184,7 @@ public class ActorSpawnService : MediatorSubscriberBase
     /// About 3 m in front of the current GPose camera, dropped onto the floor below, turned to
     /// face the camera. False if there's no camera (or the option is off).
     /// </summary>
-    internal static unsafe bool TryInFrontOfCamera(System.Numerics.Vector3 fallback, out System.Numerics.Vector3 position, out float rotation)
+    internal static bool TryInFrontOfCamera(System.Numerics.Vector3 fallback, out System.Numerics.Vector3 position, out float rotation)
     {
         position = fallback;
         rotation = 0;
@@ -192,31 +192,10 @@ public class ActorSpawnService : MediatorSubscriberBase
         {
             if(global::Brio.Config.ConfigurationService.Instance?.Configuration.Interface.SpawnInFrontOfCamera != true)
                 return false;
-            if(!global::Brio.Brio.TryGetService<global::Brio.Game.Camera.CameraService>(out var cameraService))
+            // (What you really look through: a free camera flies on its own, and the game's camera stays behind where you left it.)
+            if(!global::Brio.Game.Camera.CameraView.TryStandInFront(out var spot, out rotation))
                 return false;
-            var camera = cameraService.GetCurrentCamera();
-            if(camera == null)
-                return false;
-
-            var scene = &camera->Camera.CameraBase.SceneCamera;
-            System.Numerics.Vector3 camPos = new(scene->Position.X, scene->Position.Y, scene->Position.Z);
-            System.Numerics.Vector3 lookAt = new(scene->LookAtVector.X, scene->LookAtVector.Y, scene->LookAtVector.Z);
-            var forward = lookAt - camPos;
-            forward.Y = 0;
-            if(forward.LengthSquared() < 1e-6f)
-                return false;
-            forward = System.Numerics.Vector3.Normalize(forward);
-
-            var spot = camPos + forward * 3f;
-            // Stand on whatever is below (floor, stairs, a table top); else at the camera's
-            // height minus a typical eye height, but never under the old spot's floor level.
-            if(global::Brio.Game.Posing.GroundSnap.FloorBelow(spot, lookFromAbove: 1.0f, maxDrop: 20f) is float floor)
-                spot.Y = floor;
-            else
-                spot.Y = MathF.Max(camPos.Y - 1.5f, fallback.Y);
-
             position = spot;
-            rotation = MathF.Atan2(-forward.X, -forward.Z); // face back toward the camera
             return true;
         }
         catch(Exception ex)

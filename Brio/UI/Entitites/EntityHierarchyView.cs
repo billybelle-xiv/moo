@@ -191,8 +191,8 @@ public class EntityHierarchyView(EntityManager entityManager, GPoseService gPose
             var invsButtonPos = ImGui.GetCursorPos();
             float width = ButtonWidth;
 
-            if(entity.ContextButtonCount >= 1)
-                width -= (33 * ImGuiHelpers.GlobalScale * entity.ContextButtonCount);
+            if(ButtonsOf(entity) is > 0 and var buttons)
+                width -= (33 * ImGuiHelpers.GlobalScale * buttons);
             else
                 width -= 5;
 
@@ -297,6 +297,7 @@ public class EntityHierarchyView(EntityManager entityManager, GPoseService gPose
         }
 
         DrawNode(entity, highlighted);
+        DrawFlyButton(entity);
 
         if(entity.Flags.HasFlag(EntityFlags.HasContextButton))
         {
@@ -338,8 +339,8 @@ public class EntityHierarchyView(EntityManager entityManager, GPoseService gPose
         using(ImRaii.PushColor(ImGuiCol.ButtonHovered, 0))
         using(ImRaii.PushColor(ImGuiCol.Button, 0))
         {
-            float folderBtnWidth = entity.ContextButtonCount >= 1
-                ? ButtonWidth - (33 * ImGuiHelpers.GlobalScale * entity.ContextButtonCount)
+            float folderBtnWidth = ButtonsOf(entity) >= 1
+                ? ButtonWidth - (33 * ImGuiHelpers.GlobalScale * ButtonsOf(entity))
                 : ButtonWidth - 5;
             if(ImGui.Button($"###{entity.Id}_invs_button", new(folderBtnWidth, rowHeight)))
             {
@@ -394,6 +395,7 @@ public class EntityHierarchyView(EntityManager entityManager, GPoseService gPose
             ImGui.Button($"{arrow}###{entity.Id}_folder_toggle", new Vector2(24 * ImGuiHelpers.GlobalScale, rowHeight));
 
         DrawNode(entity);
+        DrawFlyButton(entity);
 
         if(entity.Flags.HasFlag(EntityFlags.HasContextButton))
         {
@@ -541,8 +543,8 @@ public class EntityHierarchyView(EntityManager entityManager, GPoseService gPose
 
         ImGui.SameLine();
 
-        float contextButtonsWidth = entity.ContextButtonCount >= 1
-            ? 33f * ImGuiHelpers.GlobalScale * entity.ContextButtonCount
+        float contextButtonsWidth = ButtonsOf(entity) >= 1
+            ? 33f * ImGuiHelpers.GlobalScale * ButtonsOf(entity)
             : 0f;
 
         ImBrio.DrawTruncateTextToWidth(entity.FriendlyName, ImGui.GetContentRegionAvail().X - contextButtonsWidth);
@@ -551,6 +553,21 @@ public class EntityHierarchyView(EntityManager entityManager, GPoseService gPose
             ImGui.SetTooltip(entity.FriendlyName);
 
         ImGui.SetCursorPos(nodeStartPos);
+    }
+
+    // ---------- Fly to ----------
+    private static bool CanFly(Entity entity) => global::Brio.Game.Camera.CameraView.CanFlyTo(entity);
+    private static int ButtonsOf(Entity entity) => entity.ContextButtonCount + (CanFly(entity) ? 1 : 0);
+
+    private static void DrawFlyButton(Entity entity)
+    {
+        if(!CanFly(entity) || global::Brio.Game.Camera.VirtualCameraManager.Instance is not { } cameras)
+            return;
+        ImGui.SameLine();
+        using(ImRaii.PushColor(ImGuiCol.Text, ThemeManager.CurrentTheme.Text.TextDisabled))
+            if(ImBrio.FontIconButtonRight($"###{entity.Id}_fly", FontAwesomeIcon.PaperPlane, ButtonsOf(entity),
+                entity is global::Brio.Entities.Camera.CameraEntity ? "Fly to where this camera is" : $"Fly to {entity.FriendlyName}", bordered: false))
+                cameras.FlyTo(entity);
     }
 
     private EntityId? _rangeStart; // the last one you clicked without Shift
