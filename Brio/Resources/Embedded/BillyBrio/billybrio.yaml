@@ -450,7 +450,13 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.23"
+    date: "December 28th 2026"
+    tagline: "Full look via brief GPose"
+    items:
+      - "Right-click Save MCDF outside GPose again uses a brief GPose enter, linked temporary copy, and unlock attempt so the full modded look is captured. The no-flash path only kept 1 file."
   - version: "1.1.22"
+
     date: "December 28th 2026"
     tagline: "No-flash right-click save"
     items:

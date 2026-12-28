@@ -156,79 +156,80 @@ public class SaveMcdfNameModal : Modal
     }
 
     /// <summary>
-    /// Captures an MCDF without entering GPose. Creates a temporary overworld character,
-    /// assigns the source's Penumbra collection to it, copies the visible look, reads from
-    /// that temporary actor, then destroys it. Falls back to a multi-sample read of the
-    /// source if the temporary actor can't be drawn.
+    /// Captures a full MCDF. Outside GPose, briefly enters GPose, clones and links
+    /// the target (same as Nearby/Yoink), reads from the unlocked copy, then leaves.
+    /// Also tries unlocking Glamourer first so the design is available.
     /// </summary>
     private async Task<global::Brio.MCDF.API.Data.CharacterData?> CaptureFullLookAsync(IGameObject source)
     {
-        if(!Brio.TryGetService<ActorSpawnService>(out var spawn) || !Brio.TryGetService<GPoseService>(out var gpose))
+        if(!Brio.TryGetService<GPoseService>(out var gpose) || !Brio.TryGetService<ActorSpawnService>(out var spawn))
             return await _mcdfService.CreatePlayerData(source, keepAllEffects: true).ConfigureAwait(false);
 
-        // Already in GPose: just read the actor (no flash needed).
-        if(gpose.IsGPosing)
-            return await _mcdfService.CreatePlayerData(source, keepAllEffects: true).ConfigureAwait(false);
+        // Try unlocking Glamourer so GetState returns the design.
+        if(Brio.TryGetService<GlamourerService>(out var glam))
+        {
+            try { await _framework.RunOnFrameworkThread(() => glam.UnlockOnly(source)).ConfigureAwait(false); }
+            catch { /* locked by another key is fine */ }
+        }
 
-        ICharacter? temp = null;
+        bool wasInGPose = gpose.IsGPosing;
+        ICharacter? tempCopy = null;
+
         try
         {
-            // Create a temporary battle character outside GPose.
-            bool made = false;
+            if(!wasInGPose)
+            {
+                Brio.Log.Info("[MCDF] Right-click outside GPose — brief enter to capture full look.");
+                await _framework.RunOnFrameworkThread(() => gpose.EnterGPose()).ConfigureAwait(false);
+                for(int i = 0; i < 40 && !gpose.IsGPosing; i++)
+                    await Task.Delay(50).ConfigureAwait(false);
+                if(!gpose.IsGPosing)
+                {
+                    Brio.Log.Warning("[MCDF] Couldn't enter GPose; falling back to direct read.");
+                    return await _mcdfService.CreatePlayerData(source, keepAllEffects: true).ConfigureAwait(false);
+                }
+            }
+
+            bool cloned = false;
             await _framework.RunOnFrameworkThread(() =>
             {
-                made = source is ICharacter ic && spawn.CloneCharacter(ic, out temp, SpawnFlags.CopyPosition, disableSpawnCompanion: true);
+                cloned = source is ICharacter ic && spawn.CloneCharacter(ic, out tempCopy, SpawnFlags.CopyPosition | SpawnFlags.InFrontOfCamera, disableSpawnCompanion: true);
             }).ConfigureAwait(false);
 
-            if(!made || temp is null)
+            if(!cloned || tempCopy is null)
             {
-                Brio.Log.Info("[MCDF] No-flash temporary character failed; using direct source read.");
+                Brio.Log.Warning("[MCDF] Couldn't spawn temporary copy; falling back to direct read.");
                 return await _mcdfService.CreatePlayerData(source, keepAllEffects: true).ConfigureAwait(false);
             }
 
-            // Give it a moment to exist.
-            await Task.Delay(200).ConfigureAwait(false);
+            await Task.Delay(250).ConfigureAwait(false);
 
-            // Assign the source's Penumbra collection so it resolves the same mods.
-            if(Brio.TryGetService<global::Brio.IPC.PenumbraService>(out var penumbra))
+            try { await _mcdfService.LinkCopyToPlayerAsync(source, tempCopy).ConfigureAwait(false); }
+            catch(Exception ex) { Brio.Log.Debug(ex, "[MCDF] Temporary link failed."); }
+
+            if(Brio.TryGetService<GlamourerService>(out var glam2))
             {
-                try
-                {
-                    var coll = await _framework.RunOnFrameworkThread(() => penumbra.GetCollectionGuidForObject(source)).ConfigureAwait(false);
-                    if(coll is { } id)
-                        await _framework.RunOnFrameworkThread(() => penumbra.SetCollectionForObject(temp, id)).ConfigureAwait(false);
-                }
-                catch(Exception ex) { Brio.Log.Debug(ex, "[MCDF] Couldn't assign collection to temporary character."); }
+                try { await _framework.RunOnFrameworkThread(() => glam2.CopyTo(source, tempCopy)).ConfigureAwait(false); }
+                catch { /* locked is fine */ }
             }
 
-            // Copy visible equipment/customize so the temporary actor draws the right slots.
-            if(source is IPlayerCharacter player)
-            {
-                for(int i = 0; i < 15; i++)
-                {
-                    bool ok = await _framework.RunOnFrameworkThread(() => TryCopyVisibleLook(player, temp)).ConfigureAwait(false);
-                    if(ok) break;
-                    await Task.Delay(80).ConfigureAwait(false);
-                }
-            }
+            await Task.Delay(400).ConfigureAwait(false);
+            try { await _mcdfService.LinkCopyToPlayerAsync(source, tempCopy).ConfigureAwait(false); }
+            catch { /* ignore */ }
 
-            // Redraw and wait for resources.
-            try { await _mcdfService.Penumbra.Redraw(temp).ConfigureAwait(false); } catch { /* ignore */ }
-            await Task.Delay(500).ConfigureAwait(false);
-
-            Brio.Log.Info("[MCDF] Reading full look from temporary overworld character (no GPose).");
-            var data = await _mcdfService.CreatePlayerData(temp, keepAllEffects: true).ConfigureAwait(false);
-            if(data != null)
-                return data;
-
-            Brio.Log.Info("[MCDF] Temporary character returned no data; falling back to source.");
-            return await _mcdfService.CreatePlayerData(source, keepAllEffects: true).ConfigureAwait(false);
+            Brio.Log.Info("[MCDF] Reading full look from temporary GPose copy.");
+            return await _mcdfService.CreatePlayerData(tempCopy, keepAllEffects: true).ConfigureAwait(false);
         }
         finally
         {
-            if(temp is not null)
+            if(tempCopy is not null)
             {
-                try { await _framework.RunOnFrameworkThread(() => spawn.DestroyObject(temp)).ConfigureAwait(false); }
+                try { await _framework.RunOnFrameworkThread(() => spawn.DestroyObject(tempCopy)).ConfigureAwait(false); }
+                catch { /* ignore */ }
+            }
+            if(!wasInGPose && gpose.IsGPosing)
+            {
+                try { await _framework.RunOnFrameworkThread(() => gpose.ExitGPose()).ConfigureAwait(false); }
                 catch { /* ignore */ }
             }
         }

@@ -160,6 +160,22 @@ public class GlamourerService : BrioIPC
         return true;
     }
 
+    /// <summary>BillyBrio: unlock without reverting, so we can read the design.</summary>
+    public bool UnlockOnly(IGameObject? character)
+    {
+        if(IsAvailable == false || character is null)
+            return false;
+        try
+        {
+            var success = _glamourerUnlock.Invoke(character.ObjectIndex, LockCode);
+            return success == GlamourerApiEc.Success;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     public bool UnlockAndRevertCharacterByName(string name)
     {
         if(IsAvailable == false || name.IsNullOrEmpty())
