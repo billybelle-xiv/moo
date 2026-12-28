@@ -34,6 +34,7 @@ public unsafe partial class SkeletonService
     private sealed class Together
     {
         public long MovedAt = long.MinValue / 2;
+        public bool Told;
         public bool Before;                    // is this frame's pose from before your edits in here?
         public readonly List<Saved> Parts = [];
     }
@@ -85,8 +86,8 @@ public unsafe partial class SkeletonService
     private bool GoesLast(Skeleton skeleton)
         => _afterOthersHook is not null && LetGo.IsRunning && _together.TryGetValue(skeleton, out var t) && Environment.TickCount64 - t.MovedAt < KeepGoing;
 
-    private static bool HasEdits(Skeleton skeleton, SkeletonPosingCapability posing)
-        => posing.HasTransitiveActions || posing.PoseInfo.HasAnyStacks || HasExtras(skeleton, posing);
+    private static bool HasEdits(SkeletonPosingCapability posing)
+        => posing.HasTransitiveActions || posing.PoseInfo.HasAnyStacks;
 
     private static bool HasExtras(Skeleton skeleton, SkeletonPosingCapability posing)
         => FaceCameraAim.HasWork(skeleton) || ExpressionSliders.HasWork(posing) || Alive.HasWork(posing);
@@ -159,7 +160,6 @@ public unsafe partial class SkeletonService
         using var speed = SpeedMeter.Measure(SpeedMeter.Part.Posing);
 
         long now = Environment.TickCount64;
-        bool any = false;
         foreach(var skeleton in _skeletonsToUpdate)
         {
             if(!skeleton.IsValid || skeleton.CharacterBase is null || !_skeletonToPosingCapability.TryGetValue(skeleton, out var posing) || !ReferenceEquals(posing.CharacterSkeleton, skeleton))
@@ -178,8 +178,13 @@ public unsafe partial class SkeletonService
                 if(t is not { Before: true })
                     continue;
                 t.Before = false;
+                bool first = !t.Told;
+                t.Told = true;
+                if(first) // should the game ever stop right here, the log says so
+                    Brio.Log.Info($"[Together] Putting a pose on top of another plugin's ({skeleton.Partials.Count} parts)...");
                 PutOnTop(skeleton, posing);
-                any = true;
+                if(first)
+                    Brio.Log.Info("[Together] ...done.");
             }
             catch(Exception ex)
             {
@@ -188,12 +193,6 @@ public unsafe partial class SkeletonService
                 LogProblem(ex, "putting a pose on top of another plugin's");
             }
         }
-
-        // Weapons and props follow the hands to where they are now.
-        if(any)
-            foreach(var skeleton in _skeletonsToUpdate)
-                if(skeleton.IsValid && skeleton.CharacterBase is not null && skeleton.AttachedTo is not null)
-                    skeleton.CharacterBase->Attach.Task.Execute(null);
     }
 
     private static bool MovedByOthers(Skeleton skeleton, Together? t, out bool carried)

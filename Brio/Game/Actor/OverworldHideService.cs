@@ -216,6 +216,8 @@ public class OverworldHideService : IDisposable
     }
 
     public int ClearedOthersCount => _clearedOthers.Count;
+    /// <summary>Did Clear Scene take this one out of sight?</summary>
+    public bool IsCleared(IGameObject obj) => _clearedOthers.TryGetValue(obj.ObjectIndex, out var id) && id == obj.GameObjectId;
 
     private unsafe void KeepClearedHidden(bool extras = true)
     {

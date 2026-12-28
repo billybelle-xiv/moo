@@ -443,6 +443,15 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.3"
+    date: "December 27th 2026"
+    tagline: "Look at me"
+    testing: true
+    items:
+      - "Fixed: pressing Face camera could close the game. It also turned the heads of people who were hidden, like everyone Clear Scene takes out of sight. Now only people you can see face the camera, and hidden ones aren't in its list anymore."
+      - "Safer: putting your pose on top of Slappy & Grabby's no longer touches weapons while the game is getting ready to draw. While Slappy & Grabby moves someone you also posed, their weapon can sit a little next to the hand."
+      - "Test this: open GPose where other people are around, press Clear Scene, then Face camera. Your head should turn, and the game should keep running."
+
   - version: "1.1.2"
     date: "December 27th 2026"
     tagline: "Sit, sleep, stand"

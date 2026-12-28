@@ -95,17 +95,23 @@ public class FaceCameraService : IDisposable
     }
 
     /// <summary>Actors that can use Face Control (player-type characters).</summary>
-    public IEnumerable<(ActorEntity Actor, ActorDynamicPoseCapability Face)> GetActors()
+    public IEnumerable<(ActorEntity Actor, ActorDynamicPoseCapability Face)> GetActors(bool hiddenToo = false)
     {
         foreach(var actor in _entityManager.TryGetAllActors())
         {
-            if(actor.GameObject.ObjectKind != ObjectKind.Pc)
+            if(actor.GameObject.ObjectKind != ObjectKind.Pc || (!hiddenToo && IsAway(actor.GameObject)))
                 continue;
 
             if(actor.TryGetCapability<ActorDynamicPoseCapability>(out var face))
                 yield return (actor, face);
         }
     }
+
+    // Hidden, or not there to be drawn: the game has nothing to turn on them.
+    private static unsafe bool IsAway(Dalamud.Game.ClientState.Objects.Types.IGameObject who)
+        => who.Address == 0
+            || ((FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject*)who.Address)->DrawObject == null
+            || (Brio.TryGetService<OverworldHideService>(out var hidden) && (hidden.IsHiddenIndex(who.ObjectIndex) || hidden.IsCleared(who)));
 
     public bool IsIncluded(ActorEntity actor) => !_excluded.Contains(actor.GameObject.GameObjectId);
 
@@ -245,7 +251,7 @@ public class FaceCameraService : IDisposable
     private bool AimOne(ActorEntity actor, ActorDynamicPoseCapability face, Vector3 position, Func<Vector3?>? provider)
     {
         {
-            if(!actor.TryGetCapability<SkeletonPosingCapability>(out var posing) || posing.CharacterSkeleton is null)
+            if(!actor.TryGetCapability<SkeletonPosingCapability>(out var posing) || posing.CharacterSkeleton is not { IsValid: true })
                 return false;
 
             // The game's own look-at keeps turning heads toward the GAME camera, which with a
@@ -273,7 +279,7 @@ public class FaceCameraService : IDisposable
     public void StopFacing()
     {
         var released = new List<(ulong Id, ActorDynamicPoseCapability Face)>();
-        foreach(var (actor, face) in GetActors())
+        foreach(var (actor, face) in GetActors(hiddenToo: true))
         {
             if(IsIncluded(actor) && actor.TryGetCapability<SkeletonPosingCapability>(out var posing) && posing.CharacterSkeleton is not null)
                 FaceCameraAim.Clear(posing.CharacterSkeleton);

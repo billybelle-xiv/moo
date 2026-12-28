@@ -63,6 +63,7 @@ public unsafe class ActorLookAtService : IDisposable
         {
             var targetActor = _objectTable.CreateObjectReference((nint)args->OwnerObject);
             if(targetActor is not null && targetActor.IsValid() && targetActor.IsGPose()
+                && ((Character*)targetActor.Address)->GameObject.DrawObject != null // hidden, or still loading
                 && _lookAtHandles.TryGetValue(targetActor.GameObjectId, out LookAtDataHolder lookAtDataHolder))
             {
                 LookAtSource lookAt = lookAtDataHolder.Target;

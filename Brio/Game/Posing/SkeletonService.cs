@@ -291,7 +291,8 @@ public unsafe partial class SkeletonService : IDisposable
     private void UpdateSkeleton(Skeleton skeleton, SkeletonPosingCapability posing)
     {
         // Someone else moves them after us: this time only for the menus, it goes on for real later (see AfterOthers).
-        bool last = GoesLast(skeleton) && HasEdits(skeleton, posing);
+        // Only for bones you moved yourself: facing the camera, the sliders and breathing go on right here, like they always did.
+        bool last = GoesLast(skeleton) && HasEdits(posing);
         if(last)
             SaveBefore(skeleton);
 
