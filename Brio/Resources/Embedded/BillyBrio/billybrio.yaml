@@ -450,6 +450,11 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.31"
+    date: "December 28th 2026"
+    tagline: "Longer GPose fallback wait"
+    items:
+      - "GPose fallback now waits longer and forces a redraw so Penumbra can finish applying the full mod set before the snapshot."
   - version: "1.1.30"
     date: "December 28th 2026"
     tagline: "Snappy-style service lookup"

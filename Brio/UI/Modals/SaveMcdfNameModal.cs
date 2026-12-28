@@ -213,7 +213,7 @@ public class SaveMcdfNameModal : Modal
                 return await _mcdfService.CreatePlayerData(source, keepAllEffects: true).ConfigureAwait(false);
             }
 
-            await Task.Delay(250).ConfigureAwait(false);
+            await Task.Delay(500).ConfigureAwait(false);
 
             try { await _mcdfService.LinkCopyToPlayerAsync(source, tempCopy).ConfigureAwait(false); }
             catch(Exception ex) { Brio.Log.Debug(ex, "[MCDF] Temporary link failed."); }
@@ -224,11 +224,22 @@ public class SaveMcdfNameModal : Modal
                 catch { /* locked is fine */ }
             }
 
-            await Task.Delay(400).ConfigureAwait(false);
+            // Give Penumbra time to finish applying the full mod set to the temporary copy.
+            await Task.Delay(1500).ConfigureAwait(false);
             try { await _mcdfService.LinkCopyToPlayerAsync(source, tempCopy).ConfigureAwait(false); }
             catch { /* ignore */ }
 
-            Brio.Log.Info("[MCDF] Reading full look from temporary GPose copy.");
+            // Force a redraw so resources fully resolve, then wait again.
+            try
+            {
+                if(Brio.TryGetService<PenumbraService>(out var pen))
+                    await _framework.RunOnFrameworkThread(() => pen.Redraw(tempCopy)).ConfigureAwait(false);
+            }
+            catch { /* redraw optional */ }
+
+            await Task.Delay(2000).ConfigureAwait(false);
+
+            Brio.Log.Info("[MCDF] Reading full look from temporary GPose copy (after extended wait).");
             return await _mcdfService.CreatePlayerData(tempCopy, keepAllEffects: true).ConfigureAwait(false);
         }
         finally
