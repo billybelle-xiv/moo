@@ -18,6 +18,7 @@ namespace Brio.MCDF.Game.Services;
 public class MareCaptureService
 {
     private readonly IDalamudPluginInterface _pluginInterface;
+    private bool _dumpedNames;
 
     // Most popular first (user preference).
     private static readonly string[] PluginKeys =
@@ -181,6 +182,20 @@ public class MareCaptureService
                 return FindLoadedPluginFallback(key);
 
             var normKey = Normalize(key);
+            // Dump InternalNames once to see actual values.
+            if(!_dumpedNames)
+            {
+                _dumpedNames = true;
+                var names = new List<string>();
+                foreach(var item in installed)
+                {
+                    if(item is null) continue;
+                    var n = GetStringProp(item, "InternalName");
+                    if(!string.IsNullOrEmpty(n))
+                        names.Add(n);
+                }
+                Brio.Log.Info("[MCDF] PluginManager InternalNames: {names}", string.Join(", ", names.Take(40)));
+            }
             foreach(var t in installed)
             {
                 if(t is null) continue;

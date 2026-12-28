@@ -450,6 +450,11 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.41"
+    date: "December 28th 2026"
+    tagline: "Dump PluginManager InternalNames"
+    items:
+      - "Right-click Save MCDF now logs the InternalNames from PluginManager so we can match PlayerSync correctly."
   - version: "1.1.40"
     date: "December 28th 2026"
     tagline: "Log resolved type and GetService result"
