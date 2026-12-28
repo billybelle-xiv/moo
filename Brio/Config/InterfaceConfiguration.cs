@@ -1,3 +1,5 @@
+using System;
+using System.IO;
 namespace Brio.Config;
 
 public class InterfaceConfiguration
@@ -49,13 +51,36 @@ public class InterfaceConfiguration
     public int PosingQualitySavedDynamic { get; set; } = -1; // your own dynamic resolution while BillyBrio has it off (-1 = not changed)
     public bool CleanUpAfterGPose { get; set; } = true; // tidy leftovers and free memory after GPose / destroying actors
     public bool SpawnInFrontOfCamera { get; set; } = true; // new actors and copies appear in front of the camera, facing it
-    public bool SaveNearbyPlayerMcdfs { get; set; } = true; // Nearby Player copies: keep an MCDF so scenes can bring them back
+    public bool SaveNearbyPlayerMcdfs { get; set; } = true; // Nearby Player / Yoink: keep an MCDF so scenes can bring them back
+    /// <summary>
+    /// Folder for all BillyBrio-saved MCDFs (Nearby Player, Yoink, and right-click Save MCDF).
+    /// Empty = Documents/BillyBrio/Saved MCDFs.
+    /// </summary>
+    public string McdfSaveFolder { get; set; } = string.Empty;
 
     // BillyBrio: face sliders saved from a character's current expression ("Save face as slider")
     public System.Collections.Generic.List<SavedFaceSlider> SavedFaceSliders { get; set; } = [];
     // They have a file of their own (Data/Faces.json). A full expression library is over a megabyte, and that was
     // written again with every setting you changed. Still read from here, for settings from before 1.0.99.
     public bool ShouldSerializeSavedFaceSliders() => !ConfigurationService.FacesHaveOwnFile;
+
+    /// <summary>Default: Documents/BillyBrio/Saved MCDFs. Uses <see cref="McdfSaveFolder"/> when set.</summary>
+    public static string ResolveMcdfSaveFolder()
+    {
+        var configured = ConfigurationService.Instance?.Configuration.Interface.McdfSaveFolder;
+        if(!string.IsNullOrWhiteSpace(configured))
+        {
+            try
+            {
+                return Path.GetFullPath(configured.Trim());
+            }
+            catch
+            {
+                // fall through to default
+            }
+        }
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "BillyBrio", "Saved MCDFs");
+    }
 
     // Emote picker: starred and recently played emotes (by name), and "play on every selected actor".
     public System.Collections.Generic.List<string> FavoriteEmotes { get; set; } = [];

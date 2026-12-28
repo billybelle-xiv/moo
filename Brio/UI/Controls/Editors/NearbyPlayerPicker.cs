@@ -233,7 +233,7 @@ public static class NearbyPlayerPicker
     private static readonly System.Threading.SemaphoreSlim _exportGate = new(1, 1);
 
     public static string NearbyMcdfFolder =>
-        System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "BillyBrio", "Nearby Player MCDFs");
+        global::Brio.Config.InterfaceConfiguration.ResolveMcdfSaveFolder();
 
     /// <summary>The MCDF saved for this GPose copy, if any (checked against its name, since actor slots get reused).</summary>
     public static string? GetMcdfFor(Dalamud.Game.ClientState.Objects.Types.IGameObject? copy)

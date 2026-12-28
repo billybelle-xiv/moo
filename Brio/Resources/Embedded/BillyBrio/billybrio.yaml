@@ -450,7 +450,13 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.12"
+    date: "December 28th 2026"
+    tagline: "One MCDF folder"
+    items:
+      - "Settings: MCDF save folder — Nearby Player, Yoink, and right-click Save MCDF all write to the same place. Default is Documents/BillyBrio/Saved MCDFs; Browse to pick another."
   - version: "1.1.11"
+
     date: "December 28th 2026"
     tagline: "Save a friend's look"
     items:

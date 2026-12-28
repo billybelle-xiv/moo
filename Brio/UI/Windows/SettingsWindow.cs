@@ -4,6 +4,7 @@ using Brio.Input;
 using Brio.IPC;
 using Brio.Resources;
 using Brio.UI.Controls.Core;
+using Brio.UI;
 using Brio.UI.Controls.Editors;
 using Brio.UI.Controls.Stateless;
 using Brio.UI.Theming;
@@ -24,6 +25,7 @@ using System.Text;
 using static Brio.Game.Posing.BoneCategories;
 
 namespace Brio.UI.Windows;
+// UIManager is Brio.UI.UIManager
 
 public class SettingsWindow : Window
 {
@@ -314,6 +316,8 @@ public class SettingsWindow : Window
         new("Clean up now", "Clean up now###cleanup_now", 1, null, ""),
         new("Spawn in front of the camera", "Spawn in front of the camera", 1, null, ""),
         new("Save an MCDF of Nearby Player copies", "Save an MCDF of Nearby Player copies", 1, null, ""),
+        new("MCDF save folder", "###mcdf_save_folder", 1, null, ""),
+        new("Browse MCDF folder", "Browse###mcdf_browse_folder", 1, null, ""),
         new("Open MCDF folder", "Open MCDF folder###nearby_mcdf_folder", 1, null, ""),
         new("Show names when I hover people (GPose)", "Show names when I hover people (GPose)", 1, null, ""),
         new("Mouse wheel changes free camera speed", "Mouse wheel changes free camera speed", 1, null, ""),
@@ -1617,19 +1621,51 @@ public class SettingsWindow : Window
             _configurationService.Configuration.Interface.SaveNearbyPlayerMcdfs = nearbyMcdf;
             _configurationService.ApplyChange();
         }
-        ImBrio.AttachToolTip("When you copy someone with Nearby Player, BillyBrio saves an MCDF of them to\nDocuments\\BillyBrio\\Nearby Player MCDFs. Scenes then bring them back exactly,\neven after they've left. MCDFs can be big (tens to hundreds of MB each).");
+        ImBrio.AttachToolTip("When you copy someone with Nearby Player or Yoink, BillyBrio also saves an MCDF of them
+into the MCDF save folder below. Scenes can bring them back after they've left.
+MCDFs can be big (tens to hundreds of MB each). Right-click Save MCDF always saves there too.");
+
+        FindHere("###mcdf_save_folder");
+        ImGui.TextUnformatted("MCDF save folder");
+        ImBrio.AttachToolTip("Nearby Player, Yoink, and right-click Save MCDF all write here.
+Leave empty for Documents\BillyBrio\Saved MCDFs.");
+        var mcdfFolder = _configurationService.Configuration.Interface.McdfSaveFolder ?? string.Empty;
+        ImGui.SetNextItemWidth(-120 * ImGuiHelpers.GlobalScale);
+        if(ImGui.InputTextWithHint("###mcdf_save_folder", global::Brio.Config.InterfaceConfiguration.ResolveMcdfSaveFolder(), ref mcdfFolder, 500))
+        {
+            _configurationService.Configuration.Interface.McdfSaveFolder = mcdfFolder.Trim();
+            _configurationService.ApplyChange();
+        }
+        ImGui.SameLine();
+        FindHere("Browse###mcdf_browse_folder");
+        if(ImGui.Button("Browse###mcdf_browse_folder"))
+        {
+            var start = global::Brio.Config.InterfaceConfiguration.ResolveMcdfSaveFolder();
+            global::Brio.UI.UIManager.Instance.FileDialogManager.OpenFolderDialog(
+                "MCDF save folder",
+                (success, path) =>
+                {
+                    if(success && !string.IsNullOrEmpty(path))
+                    {
+                        _configurationService.Configuration.Interface.McdfSaveFolder = path;
+                        _configurationService.ApplyChange();
+                    }
+                },
+                start,
+                true);
+        }
         FindHere("Open MCDF folder###nearby_mcdf_folder");
         if(ImGui.Button("Open MCDF folder###nearby_mcdf_folder"))
         {
             try
             {
-                var folder = global::Brio.UI.Controls.Editors.NearbyPlayerPicker.NearbyMcdfFolder;
+                var folder = global::Brio.Config.InterfaceConfiguration.ResolveMcdfSaveFolder();
                 System.IO.Directory.CreateDirectory(folder);
                 System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo { FileName = folder, UseShellExecute = true });
             }
             catch(System.Exception ex)
             {
-                Brio.Log.Warning(ex, "Couldn't open the Nearby Player MCDF folder.");
+                Brio.Log.Warning(ex, "Couldn't open the MCDF save folder.");
             }
         }
 

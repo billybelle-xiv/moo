@@ -530,12 +530,10 @@ public class MCDFService : IDisposable
         }
     }
 
-    /// <summary>Writes an already-built CharacterData to Documents/BillyBrio/Nearby Player MCDFs.</summary>
+    /// <summary>Writes an already-built CharacterData to the configured MCDF save folder.</summary>
     public async Task<string?> WriteSnapshotFromDataAsync(API.Data.CharacterData data, string displayName)
     {
-        var folder = System.IO.Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
-            "BillyBrio", "Nearby Player MCDFs");
+        var folder = global::Brio.Config.InterfaceConfiguration.ResolveMcdfSaveFolder();
         Directory.CreateDirectory(folder);
 
         var safe = string.Concat((displayName ?? "Player").Select(c =>

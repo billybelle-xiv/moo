@@ -15,7 +15,7 @@ namespace Brio.UI.Modals;
 
 /// <summary>
 /// Name an .mcdf saved from a world (or GPose) player via the right-click menu.
-/// Files go under Documents/BillyBrio/Saved MCDFs.
+/// Files go under the folder set in Settings (default Documents/BillyBrio/Saved MCDFs).
 /// </summary>
 public class SaveMcdfNameModal : Modal
 {
@@ -30,7 +30,7 @@ public class SaveMcdfNameModal : Modal
     private bool _busy;
 
     public static string SavedMcdfFolder =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "BillyBrio", "Saved MCDFs");
+        global::Brio.Config.InterfaceConfiguration.ResolveMcdfSaveFolder();
 
     public SaveMcdfNameModal(MCDFService mcdfService, IFramework framework, IToastGui toastGui)
         : base("Save MCDF##brio_save_mcdf_modal", new(420, 130), ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoDecoration)
@@ -63,7 +63,7 @@ public class SaveMcdfNameModal : Modal
         ImBrio.SeparatorText($"Save MCDF: {_playerName}");
         ImBrio.VerticalPadding(5);
 
-        ImGui.TextUnformatted("File name (saved under Documents/BillyBrio/Saved MCDFs)");
+        ImGui.TextUnformatted($"File name (saved under {SavedMcdfFolder})");
         ImGui.SetNextItemWidth(-float.Epsilon);
         if(_focusInput)
         {
