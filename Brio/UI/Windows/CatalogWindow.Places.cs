@@ -310,7 +310,7 @@ public partial class CatalogWindow
     {
         using var tip = ImRaii.Tooltip();
         var size = Vector3.Zero;
-        if(piece.Kind != ObjectPathKind.VFX && _worldCatalog.Picture(piece.Path, out _, out size) is { } picture)
+        if(_worldCatalog.Picture(piece.Path, out _, out size) is { } picture)
             ImGui.Image(picture.Handle, new Vector2(200 * ImGuiHelpers.GlobalScale));
         ImGui.TextUnformatted(piece.Name);
         if(size != Vector3.Zero)
@@ -348,7 +348,7 @@ public partial class CatalogWindow
                         bool hovered = ImGui.IsItemHovered();
                         var draw = ImGui.GetWindowDrawList();
                         bool ready = true;
-                        if(piece.Kind != ObjectPathKind.VFX && _worldCatalog.Picture(piece.Path, out ready, out _) is { } picture)
+                        if(_worldCatalog.Picture(piece.Path, out ready, out _) is { } picture)
                         {
                             draw.AddImage(picture.Handle, at, at + new Vector2(tile));
                         }
@@ -410,7 +410,7 @@ public partial class CatalogWindow
         if(count == 0)
             return;
         ImGui.Spacing();
-        ImGui.TextDisabled($"{count:N0} things so far{(_worldCatalog.WithoutPicture > 0 ? $", {_worldCatalog.WithoutPicture:N0} without a picture" : "")}.");
+        ImGui.TextDisabled($"{count:N0} things so far{(_worldCatalog.WithoutPicture > 0 ? $", {_worldCatalog.WithoutPicture:N0} without a picture (invisible things and effects, mostly)" : "")}.");
         if(ImGui.Button("Open the folder###catalog_folder"))
         {
             try

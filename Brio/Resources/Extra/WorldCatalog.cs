@@ -50,6 +50,7 @@ public sealed class WorldCatalog : IDisposable
     }
 
     private readonly PlaceCatalog _places;
+    private readonly IDataManager _data;
     private readonly ModelReader _reader;
     private readonly ITextureProvider _textures;
     private readonly ITextureReadbackProvider _readback;
@@ -90,6 +91,7 @@ public sealed class WorldCatalog : IDisposable
     public WorldCatalog(IDalamudPluginInterface plugin, IDataManager data, PlaceCatalog places, ITextureProvider textures, ITextureReadbackProvider readback)
     {
         _places = places;
+        _data = data;
         _textures = textures;
         _readback = readback;
         _reader = new ModelReader(data);
@@ -520,7 +522,12 @@ public sealed class WorldCatalog : IDisposable
             var size = Vector3.Zero;
             try
             {
-                if(ModelPicture.Draw(_reader.Read(path)) is { } picture)
+                if(path.EndsWith(".avfx", StringComparison.OrdinalIgnoreCase))
+                {
+                    if(EffectPicture.Draw(_data, path) is { } effect)
+                        texture = await _textures.CreateFromRawAsync(RawImageSpecification.Rgba32(ModelPicture.Size, ModelPicture.Size), effect.AsMemory(), "BillyBrio effect picture");
+                }
+                else if(ModelPicture.Draw(_reader.Read(path)) is { } picture)
                 {
                     size = picture.Max - picture.Min;
                     texture = await _textures.CreateFromRawAsync(RawImageSpecification.Rgba32(ModelPicture.Size, ModelPicture.Size), picture.Rgba.AsMemory(), "BillyBrio object picture");

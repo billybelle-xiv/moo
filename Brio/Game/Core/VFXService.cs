@@ -78,6 +78,41 @@ public unsafe class VFXService : MediatorSubscriberBase
         var passVFXAddr = scanner.ScanText("E8 ?? ?? ?? ?? 48 8B 5C 24 ?? 48 85 C0 48 8B 6C 24");
         _vfxResourceLoadDetour = hooking.HookFromAddress<VfxResourceLoadDelegate>(passVFXAddr, VfxResourceLoadDetour);
         _vfxResourceLoadDetour.Enable();
+
+        // BillyBrio: for the scrubber. Without these it still works, but sparks land somewhere else each time.
+        if(scanner.TryScanText("40 53 48 81 EC ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 84 24 ?? ?? ?? ?? F6 81 C4 00 00 00 01", out var startAddr)
+            && scanner.TryScanText("E8 ?? ?? ?? ?? 83 3D ?? ?? ?? ?? 0F F3 0F 10 35 ?? ?? ?? ?? 77", out var engineAddr))
+        {
+            _vfxEngine = (delegate* unmanaged<nint>)engineAddr;
+            _vfxStartHook = hooking.HookFromAddress<VfxStartDelegate>(startAddr, VfxStartDetour);
+            _vfxStartHook.Enable();
+        }
+        else
+            Brio.Log.Warning("[Effects] The scrubber can't keep the sparks in place with this version of the game.");
+    }
+
+    // BillyBrio: every effect in the game takes its random numbers from the same place, one after another. A scrubbed one starts over
+    // for each moment you look at, so it gets the same numbers every time. Everyone else goes on where they were.
+    private delegate nint VfxStartDelegate(VfxResourceInstance* instance);
+    private readonly Hook<VfxStartDelegate>? _vfxStartHook;
+    private readonly delegate* unmanaged<nint> _vfxEngine;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<nint, uint> _sameEveryTime = [];
+    private const int RandomPlace = 0x2D68;
+
+    public void KeepRandom(VfxResourceInstance* instance, uint seed) => _sameEveryTime[(nint)instance] = seed;
+    public void FreeRandom(nint instance) => _sameEveryTime.TryRemove(instance, out _);
+
+    private nint VfxStartDetour(VfxResourceInstance* instance)
+    {
+        if(_sameEveryTime.IsEmpty || !_sameEveryTime.TryGetValue((nint)instance, out var seed) || _vfxEngine() is not (not 0 and var engine))
+            return _vfxStartHook!.Original(instance);
+
+        var random = (uint*)(engine + RandomPlace);
+        var (a, b, c, d) = (random[0], random[1], random[2], random[3]);
+        (random[0], random[1], random[2], random[3]) = (123456789, 362436069, 521288629, seed | 1);
+        var result = _vfxStartHook!.Original(instance);
+        (random[0], random[1], random[2], random[3]) = (a, b, c, d);
+        return result;
     }
 
     //
@@ -281,6 +316,7 @@ public unsafe class VFXService : MediatorSubscriberBase
     public override unsafe void Dispose()
     {
         _vfxResourceLoadDetour?.Dispose();
+        _vfxStartHook?.Dispose();
         base.Dispose();
     }
 }

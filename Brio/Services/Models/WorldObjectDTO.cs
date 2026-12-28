@@ -98,6 +98,8 @@ public class WorldObjectDTO
     public bool VfxStartsStill { get; set; }
     public float? VfxSpeed { get; set; }
     public Vector3? VfxIntensity { get; set; }
+    public int? VfxHeldAt { get; set; } // the moment you scrubbed to
+    public uint VfxSeed { get; set; }
 
     public void TakeVfx(StaticVfxObject from)
     {
@@ -105,6 +107,8 @@ public class WorldObjectDTO
         VfxLoops = from.IsLooping;
         VfxStaysPut = !from.ShouldResume;
         VfxStartsStill = from.ShouldStartWithoutSpeed;
+        VfxHeldAt = from.HeldAt;
+        VfxSeed = from.Seed;
         if(from.HasResource)
         {
             VfxSpeed = from.Speed;
@@ -121,6 +125,10 @@ public class WorldObjectDTO
         to.Expires = DateTime.Now.AddSeconds(VfxEvery);
         to.ShouldResume = !VfxStaysPut;
         to.ShouldStartWithoutSpeed = VfxStartsStill;
+        if(VfxSeed != 0)
+            to.Seed = VfxSeed;
+        if(VfxHeldAt is { } moment)
+            to.HoldAt(moment);
     }
 
     /// <summary>These two only stick once the effect has loaded.</summary>

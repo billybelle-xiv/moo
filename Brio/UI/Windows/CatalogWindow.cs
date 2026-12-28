@@ -128,7 +128,7 @@ public partial class CatalogWindow : Window, IDisposable
         if(recentClicked is not null)
             SpawnEntry(recentClicked);
 
-        List<string> items = ["Furniture", "World Objects", "VFX", "Spawn by Path", "Other Places"];
+        List<string> items = ["Furniture", "World Objects", "VFX", "Spawn by Path", "Other Places", "Creatures"];
         if(ConfigurationService.Instance.IsDebug)
             items.Add("Metadata");
 
@@ -171,6 +171,8 @@ public partial class CatalogWindow : Window, IDisposable
                 break;
             case 2:
                 {
+                    if(DrawEffectsTab())
+                        break;
 
                     loadPaths();
 
@@ -195,7 +197,12 @@ public partial class CatalogWindow : Window, IDisposable
                     DrawPlacesTab();
                 }
                 break;
-            case 5:
+            case CreaturesTab:
+                {
+                    DrawCreaturesTab();
+                }
+                break;
+            case 6:
                 {
                     loadPaths();
 
@@ -924,6 +931,14 @@ public partial class CatalogWindow : Window, IDisposable
         {
             clicked = ImBrio.BorderedGameIcon(key, iconId, "Images.UnknownIcon.png", size: new Vector2(iconSize));
 
+            // BillyBrio: a real picture instead of the question mark.
+            if(iconId == 0 && kind is ObjectPathKind.Model or ObjectPathKind.VFX && _worldCatalog.Picture(path, out _, out _) is { } picture)
+            {
+                var (from, to) = (ImGui.GetItemRectMin(), ImGui.GetItemRectMax());
+                var edge = (to - from) * 0.06f;
+                ImGui.GetWindowDrawList().AddImage(picture.Handle, from + edge, to - edge);
+            }
+
             float tileW = ImGui.GetItemRectSize().X;
             float starW = ImGui.GetTextLineHeight();
 
@@ -1172,6 +1187,7 @@ public partial class CatalogWindow : Window, IDisposable
 
     private void OnGPoseStateChange(bool newState)
     {
+        _triedCreature = null;
         if(!newState)
             IsOpen = false;
     }

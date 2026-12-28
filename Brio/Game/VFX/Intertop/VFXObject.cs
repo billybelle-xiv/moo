@@ -30,7 +30,7 @@ public unsafe struct VFXObject
     [FieldOffset(0x24D)] public byte LoopModeB;
 
     [FieldOffset(0x250)] public float Speed;            // why did no one tell me CS got updated!?
-    [FieldOffset(0x254)] public uint Unk1;
+    [FieldOffset(0x254)] public float StartAt;            // BillyBrio: this many steps (1/60 s) are already done when it starts
     [FieldOffset(0x25C)] public uint CurrentTrigger;
 
     [FieldOffset(0x260)] public byte Red;

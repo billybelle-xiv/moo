@@ -234,6 +234,7 @@ public class UIManager : IDisposable
     }
 
     public void ShowOtherPlaces() => _catalogWindow.ShowPlaces();
+    public void ShowCreatures() => _catalogWindow.ShowCreatures();
 
     public void ToggleProjectWindow()
     {

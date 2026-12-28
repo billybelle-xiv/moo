@@ -15,6 +15,7 @@ namespace Brio.Resources.Extra;
 public sealed class ModelReader(IDataManager dataManager)
 {
     private const int MostTriangles = 400_000;
+    public const string Creature = "creature:"; // see CreatureCatalog
 
     private readonly ConcurrentDictionary<string, ModelPicture.Paint?> _paints = new(StringComparer.Ordinal);
 
@@ -29,7 +30,9 @@ public sealed class ModelReader(IDataManager dataManager)
     {
         var parts = new List<ModelPicture.Part>();
         int room = MostTriangles;
-        if(path.EndsWith(".sgb", StringComparison.OrdinalIgnoreCase))
+        if(path.StartsWith(Creature, StringComparison.Ordinal))
+            ReadCreature(path[Creature.Length..].Split('/'), parts, ref room, thin);
+        else if(path.EndsWith(".sgb", StringComparison.OrdinalIgnoreCase))
             ReadGroup(path, Matrix4x4.Identity, parts, ref room, 0, thin);
         else if(path.EndsWith(".mdl", StringComparison.OrdinalIgnoreCase))
             ReadModel(path, Matrix4x4.Identity, parts, ref room, thin);
@@ -63,7 +66,87 @@ public sealed class ModelReader(IDataManager dataManager)
             * Matrix4x4.CreateRotationX(t.Rotation.X) * Matrix4x4.CreateRotationY(t.Rotation.Y) * Matrix4x4.CreateRotationZ(t.Rotation.Z)
             * Matrix4x4.CreateTranslation(t.Translation.X, t.Translation.Y, t.Translation.Z);
 
-    private void ReadModel(string path, Matrix4x4 place, List<ModelPicture.Part> parts, ref int room, bool thin)
+    // ---------- Monsters, mounts and minions ----------
+
+    private static readonly string[] s_wornParts = ["met", "top", "glv", "dwn", "sho"];
+
+    private void ReadCreature(string[] what, List<ModelPicture.Part> parts, ref int room, bool thin)
+    {
+        if(what.Length < 4 || !int.TryParse(what[1], out var id))
+            return;
+        if(what[0] == "3")
+        {
+            if(!int.TryParse(what[2], out var body) || !int.TryParse(what[3], out var color))
+                return;
+            var folder = $"chara/monster/m{id:0000}/obj/body/b{body:0000}";
+            var (materials, shown) = LookOf(folder, $"{folder}/b{body:0000}.imc", 0, color);
+            ReadModel($"{folder}/model/m{id:0000}b{body:0000}.mdl", Matrix4x4.Identity, parts, ref room, thin, materials, shown);
+            return;
+        }
+        for(int i = 0; i < s_wornParts.Length && i + 2 < what.Length; i++)
+        {
+            var piece = what[i + 2].Split('.');
+            if(piece.Length != 2 || !int.TryParse(piece[0], out var set) || !int.TryParse(piece[1], out var color) || set == 0)
+                continue;
+            var folder = $"chara/demihuman/d{id:0000}/obj/equipment/e{set:0000}";
+            var (materials, shown) = LookOf(folder, $"{folder}/e{set:0000}.imc", i, color);
+            ReadModel($"{folder}/model/d{id:0000}e{set:0000}_{s_wornParts[i]}.mdl", Matrix4x4.Identity, parts, ref room, thin, materials, shown);
+        }
+    }
+
+    private const int AllParts = 0x3FF;
+
+    /// <summary>The folder with this coloring's materials, and which optional parts (horns, a saddle) it has. A small list next to the model says so.</summary>
+    private (string Materials, int Shown) LookOf(string folder, string list, int part, int color)
+    {
+        var (material, shown) = dataManager.FileExists(list) && dataManager.GetFile<Lumina.Data.FileResource>(list) is { } file
+            ? VariantOf(file.Data, part, color) : (1, AllParts);
+        return ($"{folder}/material/v{material:0000}", shown);
+    }
+
+    internal static (int Material, int Shown) VariantOf(ReadOnlySpan<byte> list, int part, int color)
+    {
+        if(list.Length < 4)
+            return (1, AllParts);
+        int colors = BinaryPrimitives.ReadUInt16LittleEndian(list), has = BinaryPrimitives.ReadUInt16LittleEndian(list[2..]);
+        int parts = BitOperations.PopCount((uint)has);
+        // (one part: that's the one, whatever its number is)
+        int at = parts <= 1 ? 0 : BitOperations.PopCount((uint)(has & ((1 << part) - 1)));
+        int row = color >= 1 && color <= colors ? color : 0; // the first row is for everything that isn't in the list
+        int spot = 4 + (((row * Math.Max(1, parts)) + at) * 6);
+        return spot + 6 > list.Length ? (1, AllParts)
+            : (Math.Max((byte)1, list[spot]), BinaryPrimitives.ReadUInt16LittleEndian(list[(spot + 2)..]) & AllParts);
+    }
+
+    /// <summary>The triangles of a mesh without the optional parts this one doesn't have.</summary>
+    private static int[] Visible(MdlFile model, MdlStructs.MeshStruct mesh, int[] triangles, int shown)
+    {
+        if(shown == AllParts || mesh.SubMeshCount == 0 || model.AttributeNameOffsets.Length == 0)
+            return triangles;
+        uint hidden = 0;
+        for(int a = 0; a < Math.Min(32, model.AttributeNameOffsets.Length); a++)
+        {
+            // "atr_bv_a" to "atr_bv_j": those are the optional ones.
+            var name = Text(model.Strings, model.AttributeNameOffsets[a]);
+            if(name.Length == 8 && name.StartsWith("atr_", StringComparison.Ordinal) && name[5] == 'v' && name[6] == '_' && name[7] is >= 'a' and <= 'j' && (shown & (1 << (name[7] - 'a'))) == 0)
+                hidden |= 1u << a;
+        }
+        if(hidden == 0)
+            return triangles;
+        var kept = new List<int>(triangles.Length);
+        for(int s = mesh.SubMeshIndex; s < mesh.SubMeshIndex + mesh.SubMeshCount && s < model.Submeshes.Length; s++)
+        {
+            var piece = model.Submeshes[s];
+            if((piece.AttributeIndexMask & hidden) != 0)
+                continue;
+            long from = (long)piece.IndexOffset - mesh.StartIndex, to = Math.Min(from + piece.IndexCount, triangles.Length);
+            for(long i = Math.Max(0, from); i < to; i++)
+                kept.Add(triangles[i]);
+        }
+        return [.. kept];
+    }
+
+    private void ReadModel(string path, Matrix4x4 place, List<ModelPicture.Part> parts, ref int room, bool thin, string materials = "", int shown = AllParts)
     {
         if(!dataManager.FileExists(path) || dataManager.GetFile<MdlFile>(path) is not { } model || model.Lods.Length == 0)
             return;
@@ -101,10 +184,12 @@ public sealed class ModelReader(IDataManager dataManager)
                 continue;
 
             var triangles = Triangles(data, (long)indices + ((long)mesh.StartIndex * 2), (int)Math.Min(mesh.IndexCount, int.MaxValue / 4), points.Length);
+            if(triangles.Length > 0)
+                triangles = Visible(model, mesh, triangles, shown);
             if(triangles.Length == 0)
                 continue;
             room -= triangles.Length / 3;
-            parts.Add(new ModelPicture.Part(points, uvs, triangles, PaintOf(model, mesh.MaterialIndex)));
+            parts.Add(new ModelPicture.Part(points, uvs, triangles, PaintOf(model, mesh.MaterialIndex, materials)));
         }
     }
 
@@ -178,13 +263,21 @@ public sealed class ModelReader(IDataManager dataManager)
 
     // ---------- Textures ----------
 
-    private ModelPicture.Paint? PaintOf(MdlFile model, int material)
+    private ModelPicture.Paint? PaintOf(MdlFile model, int material, string folder)
     {
         if(material >= model.MaterialNameOffsets.Length)
             return null;
         var path = Text(model.Strings, model.MaterialNameOffsets[material]);
-        if(path.Length == 0 || path[0] == '/')
+        if(path.Length == 0)
             return null;
+        if(path[0] == '/') // creatures: just the name, the folder depends on the coloring
+        {
+            if(folder.Length == 0)
+                return null;
+            path = folder + path;
+            if(!dataManager.FileExists(path)) // not every coloring has its own of everything
+                path = $"{path[..(folder.Length - 4)]}0001{path[folder.Length..]}";
+        }
 
         if(_paints.Count > 600)
             _paints.Clear();

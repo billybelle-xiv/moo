@@ -2,6 +2,7 @@ using Brio.Core;
 using Brio.Game.Core;
 using Brio.Game.VFX.Intertop;
 using Brio.Resources;
+using Brio.Resources.Extra;
 using FFXIVClientStructs.FFXIV.Client.Graphics.Scene;
 using System;
 using System.Numerics;
@@ -107,7 +108,7 @@ public unsafe class StaticVfxObject : WorldObject
 
         if(IsValid)
         {
-            _vFXService.PlayStaticVFX(VFX);
+            Resume();
             Expires = DateTime.Now + TimeSpan.FromSeconds(VfxRefreshIntervalSeconds);
 
             IsVisible = true;
@@ -119,6 +120,7 @@ public unsafe class StaticVfxObject : WorldObject
         Destroy();
         Path = path;
         PathMeta = null;
+        HeldAt = null;
         FriendlyPath = string.Empty;
         VFX = null;
         Create();
@@ -142,7 +144,7 @@ public unsafe class StaticVfxObject : WorldObject
 
         if(IsValid)
         {
-            _vFXService.PlayStaticVFX(VFX);
+            Resume();
             Expires = DateTime.Now + TimeSpan.FromSeconds(VfxRefreshIntervalSeconds);
 
             IsVisible = true;
@@ -165,7 +167,102 @@ public unsafe class StaticVfxObject : WorldObject
     {
         if(!IsValid) return;
 
+        if(HeldAt is { } moment)
+        {
+            Hold(moment);
+            return;
+        }
+        // Paused: starting it again would make it play, for one when you only wanted to move it. It stays at its moment.
+        if(HasResource && Speed == 0f && Played >= 1f && !ShouldStartWithoutSpeed)
+        {
+            Hold(Math.Min((int)Played, EffectLength.Longest));
+            return;
+        }
+        Played = 0f;
         _vFXService.PlayStaticVFX(VFX);
+    }
+
+    // ---------- BillyBrio: the scrubber ----------
+    // Steps are a 60th of a second. The game can start an effect with a number of steps already done, so any moment is: start it there, with no speed.
+
+    /// <summary>The moment it's held at, or null when it just plays.</summary>
+    public int? HeldAt { get; private set; }
+    /// <summary>How far it is while it plays.</summary>
+    public float Played { get; private set; }
+    public int Length => EffectLength.Of(Path);
+    /// <summary>Where the sparks land. The same number is always the same picture.</summary>
+    public uint Seed { get; set; } = 88675123;
+
+    private nint _keptRandom;
+
+    public void HoldAt(int moment)
+    {
+        moment = Math.Clamp(moment, 1, EffectLength.Longest);
+        if(HeldAt == moment)
+            return;
+        Hold(moment);
+    }
+
+    public void NewSparks()
+    {
+        Seed = (uint)Random.Shared.Next(1, int.MaxValue);
+        Hold(HeldAt ?? Math.Max(1, (int)Played));
+    }
+
+    private void Hold(int moment)
+    {
+        HeldAt = moment;
+        Played = moment;
+        if(!IsValid)
+            return;
+        var effect = (VFXObject*)VFX;
+        effect->Speed = 0f;
+        effect->StartAt = moment;
+        if(HasResource)
+        {
+            FreeRandom();
+            _keptRandom = (nint)VfxResource;
+            _vFXService.KeepRandom(VfxResource, Seed);
+        }
+        _vFXService.PlayStaticVFX(VFX);
+    }
+
+    /// <summary>It goes on from the moment it's held at.</summary>
+    public void LetPlay(float speed = 1f)
+    {
+        if(HeldAt is null)
+            return;
+        HeldAt = null;
+        FreeRandom();
+        if(!IsValid)
+            return;
+        var effect = (VFXObject*)VFX;
+        effect->Speed = speed;
+        effect->StartAt = 0f;
+        if(HasResource)
+            _vFXService.SetVFXSpeed(VfxResource, speed);
+        Expires = DateTime.Now.AddSeconds(VfxRefreshIntervalSeconds);
+    }
+
+    private void FreeRandom()
+    {
+        if(_keptRandom != 0)
+            _vFXService.FreeRandom(_keptRandom);
+        _keptRandom = 0;
+    }
+
+    /// <summary>Every frame.</summary>
+    public void Tick(float seconds)
+    {
+        if(!HasResource)
+            return;
+        if(HeldAt is { } moment)
+        {
+            if(_keptRandom != (nint)VfxResource)
+                Hold(moment); // it only just loaded
+        }
+        else
+            Played += seconds * 60f * Speed;
     }
 
     public void Pause()
@@ -184,6 +281,15 @@ public unsafe class StaticVfxObject : WorldObject
 
     public void SetSpeed(float speed)
     {
+        if(HeldAt is not null)
+        {
+            if(speed > 0f)
+                LetPlay(speed);
+            return;
+        }
+        // The game takes it from here each time it starts over, or slow motion would be gone after one round.
+        if(IsValid && speed > 0f)
+            ((VFXObject*)VFX)->Speed = speed;
         if(!HasResource) return;
 
         _vFXService.SetVFXSpeed(VfxResource, speed);
@@ -224,6 +330,7 @@ public unsafe class StaticVfxObject : WorldObject
 
     public override void Destroy()
     {
+        FreeRandom();
         if(!IsValid) return; // it never loaded (a wrong path)
 
         VFX->CleanupRender();

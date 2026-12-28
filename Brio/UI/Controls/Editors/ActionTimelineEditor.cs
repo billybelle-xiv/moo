@@ -90,7 +90,6 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
         ImBrio.SeparatorText("Current Animation");
 
         DrawIdlePoses(); // most used: first
-        DrawLetGo();
         DrawEmotePicker();
         DrawBaseOverride();
         DrawBlend();
@@ -439,7 +438,9 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
 
         var kind = PoseKinds[s_poseKind].Type;
         int count;
-        try { count = FFXIVClientStructs.FFXIV.Client.Game.Control.EmoteController.GetAvailablePoses(kind) + 1; }
+        if(ActionTimelineCapability.StanceAnimations(kind).Length is > 0 and var own)
+            count = own;
+        else try { count = FFXIVClientStructs.FFXIV.Client.Game.Control.EmoteController.GetAvailablePoses(kind) + 1; }
         catch { count = 1; }
         count = Math.Clamp(count, 1, 12);
 
@@ -460,11 +461,14 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
             {
                 for(int i = 0; i < PoseKinds.Length; i++)
                     if(ImGui.Selectable(PoseKinds[i].Name, i == s_poseKind))
+                    {
                         s_poseKind = i;
+                        SetIdlePose(PoseKinds[i].Type, 0); // right away
+                    }
             }
         }
         if(ImGui.IsItemHovered())
-            ImGui.SetTooltip("Which kind of idle stance (like /cpose).\nStanding works anywhere; the sitting and sleeping ones need the actor to be sitting / lying down first.");
+            ImGui.SetTooltip("Which kind of idle stance (like /cpose). They switch right away, wherever they are.\nPicking one also frees them when Slappy & Grabby is still carrying them.");
 
         float buttonsStartX, buttonsRoom;
         if(oneLine)
@@ -484,7 +488,7 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
 
         float buttonWidth = Math.Clamp((buttonsRoom - spacing * (count - 1)) / count, minButton, niceButton);
 
-        bool current = chara->EmoteController.CurrentPoseType == kind;
+        int current = _capability.CurrentStance(kind);
         float x = buttonsStartX;
         for(int i = 0; i < count; i++)
         {
@@ -507,7 +511,7 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
                 ImGui.SetCursorPosX(buttonsStartX);
             }
 
-            bool active = current && chara->EmoteController.CPoseState == i;
+            bool active = current == i;
             using(ImRaii.PushColor(ImGuiCol.Button, ImGui.GetStyle().Colors[(int)ImGuiCol.ButtonActive], active))
             {
                 if(ImGui.Button($"{i + 1}###idle_pose_{i}", new Vector2(buttonWidth, 0)))
@@ -526,46 +530,11 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
         }
     }
 
-    // Only there while Slappy & Grabby runs and could be holding this one.
-    private void DrawLetGo()
-    {
-        if(!LetGo.CanHold(_capability.Character))
-            return;
-        if(ImGui.Button("Stuck being carried? Let go###let_go", new Vector2(MaxItemWidth, 0)))
-        {
-            try
-            {
-                if(LetGo.Free(_capability.Character))
-                {
-                    if(_capability.HasBaseOverride)
-                        _capability.ResetBaseOverride();
-                    if(_capability.SpeedMultiplier == 0f || _capability.IsPaused)
-                        _capability.ResetOverallSpeedOverride();
-                    LetGo.StandUp(_capability.Character);
-                }
-            }
-            catch(Exception ex)
-            {
-                Brio.Log.Warning(ex, "[BillyBrio] Couldn't let go of someone.");
-            }
-        }
-        ImBrio.AttachToolTip("Slappy & Grabby still carries or holds this copy in GPose, so it floats and its bones won't move.\nThis makes it let go of this copy and stands it up, so you can pose it. The real you stays carried for after GPose.");
-    }
-
-    private unsafe void SetIdlePose(FFXIVClientStructs.FFXIV.Client.Game.Control.EmoteController.PoseType kind, byte index)
+    private void SetIdlePose(FFXIVClientStructs.FFXIV.Client.Game.Control.EmoteController.PoseType kind, byte index)
     {
         try
         {
-            // An emote playing on top would hide the stance: stop it, and unpause.
-            if(kind == FFXIVClientStructs.FFXIV.Client.Game.Control.EmoteController.PoseType.Idle && _capability.HasBaseOverride)
-                _capability.ResetBaseOverride();
-            if(_capability.SpeedMultiplier == 0f || _capability.IsPaused)
-                _capability.ResetOverallSpeedOverride();
-
-            if(LetGo.Free(_capability.Character))
-                LetGo.StandUp(_capability.Character);
-            var chara = _capability.Character.Native();
-            chara->EmoteController.SetPose((int)kind, index);
+            _capability.SetStance(kind, index);
         }
         catch(Exception ex)
         {

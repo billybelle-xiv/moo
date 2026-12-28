@@ -108,6 +108,21 @@ public class GameDataProvider
         return false;
     }
 
+    /// <summary>BillyBrio: a monster's name straight from the list, or null. Fine on any thread.</summary>
+    public string? PlainBNpcName(uint bNpcBaseId)
+    {
+        var sheet = dataManager.GetExcelSheet<BNpcName>();
+        if(bNpcLinks.TryGetValue(bNpcBaseId, out var ids))
+            foreach(var id in ids)
+                if(sheet.GetRowOrDefault(id)?.Singular.ToString() is { Length: > 0 } name)
+                    return name;
+        if(!npcNames.TryGetValue($"B:{bNpcBaseId:D7}", out var known) || known.Length == 0)
+            return null;
+        if(!known.StartsWith("N:", StringComparison.Ordinal))
+            return known;
+        return uint.TryParse(known.AsSpan(2), out var other) && sheet.GetRowOrDefault(other)?.Singular.ToString() is { Length: > 0 } theirs ? theirs : null;
+    }
+
     public string GetBNpcNameByBase(uint bNpcBaseId)
     {
         TryGetBNpcNameByBase(bNpcBaseId, out var name);

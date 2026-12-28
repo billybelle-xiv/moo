@@ -9,7 +9,7 @@ namespace Brio.Game.Actor;
 
 /// <summary>
 /// BillyBrio: Slappy &amp; Grabby keeps carrying and holding people in GPose. It looks for your GPose copy by its name every frame
-/// and puts all its bones where it wants them, after BillyBrio did. So nothing you pose shows, and the copy floats along with whoever carries it.
+/// and puts it where it wants, so the copy floats along with whoever carries it. (What you pose goes on top: see SkeletonService.Together.)
 /// A space at the end of the copy's name is enough for it to look past that copy. The real you stays carried, for after GPose.
 /// </summary>
 public static unsafe class LetGo
@@ -40,15 +40,15 @@ public static unsafe class LetGo
         }
     }
 
-    /// <summary>Could it be holding this one? Only copies of someone, and only until they were let go.</summary>
-    public static bool CanHold(IGameObject who)
-        => IsRunning && who.IsGPose() && who.Address != 0 && who.Name.TextValue is { Length: > 0 } name
-            && !name.EndsWith(' ') && !name.StartsWith("Brio ", StringComparison.Ordinal);
+    // Only someone who really is being carried right now: the rest of what it does keeps working on everyone else.
+    private static bool IsHeld(IGameObject who)
+        => IsRunning && who.IsGPose() && who.Address != 0 && Posing.SkeletonService.IsCarried((nint)who.Native()->DrawObject)
+            && who.Name.TextValue is { Length: > 0 } name && !name.EndsWith(' ') && !name.StartsWith("Brio ", StringComparison.Ordinal);
 
     /// <summary>Frees a GPose copy and stands it up in its idle stance. False when there was nothing to do.</summary>
     public static bool Free(IGameObject who)
     {
-        if(!CanHold(who))
+        if(!IsHeld(who))
             return false;
 
         // The name is bytes, and one letter can be more than one of them.

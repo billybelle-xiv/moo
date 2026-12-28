@@ -57,8 +57,8 @@ guide:
       - "Drag the scrubber to the moment you like. It pauses there."
     items:
       - "GPose starts with your character in its idle stance instead of carrying over whatever emote you were doing (Settings: Start GPose in your idle stance)."
-      - "Were you being carried with Slappy & Grabby? Then your GPose copy floats along and its bones won't move. Press Stuck being carried? Let go at the top of Animation Control (it's only there while that plugin runs)."
-      - "Idle row (top of Animation Control): every /cpose stance. Pick standing, weapon drawn, sitting in a chair or on the ground, or sleeping, and click a number."
+      - "Were you being carried with Slappy & Grabby? You can pose on top of it, and its own settings keep working. Want your copy to stand by itself? Click any idle stance in Animation Control."
+      - "Idle row (top of Animation Control): every /cpose stance. Pick standing, weapon drawn, sitting in a chair or on the ground, or sleeping, and they switch right away, wherever they are. The numbers are the different stances."
       - "Emote picker: every body emote by name, with icons and a search box. Click one to play it. Star your favorites to keep them at the top; your recent ones are listed too."
       - "Play on every selected actor: one click plays the emote on everyone you've selected, for group shots."
       - "Pause: the animation holds exactly where it is, body and face. Drag the Animation Scrubber to any moment and it stays there."
@@ -326,6 +326,37 @@ guide:
       - "Pieces overlap? The Under your mouse list in the picker panel shows everything your mouse points through (closest first) with Add and Hide buttons. Point at the spot, then move the mouse onto the panel and pick the right one."
       - "Can't pick something? Point at it and type /brio whatsthis: it lists everything under your mouse in chat and says whether Pick from the map can see it."
 
+  - title: "Spawn a creature"
+    icon: "Dragon"
+    intro: "Any monster, mount, minion or character of the game."
+    show: ["spawn"]
+    steps:
+      - "Press the plus button and choose Creature."
+      - "Pick Monsters, Main characters, People, Mounts, Minions or Accessories, or search a name."
+      - "Click a picture. It stands in front of your camera."
+    items:
+      - "Try one at a time is on at first: the next one you click takes the place of the last one. Press Keep this one when you like it, or turn it off to spawn a whole group."
+      - "Main characters have a number for every outfit, in the order of the story. With Try one at a time on, the numbers change their clothes right there."
+      - "Real size makes it as big as in the game. Bosses can be huge, so they're put a bit further away from your camera."
+      - "Monsters also show up when you search the place they live in, like Thavnair."
+      - "Each look once hides the ones that look the same and only have another name."
+      - "Right-click one to add it to your favorites or to spawn another one."
+
+  - title: "Freeze a spell at the perfect moment"
+    icon: "Magic"
+    intro: "The effects of skills, spells and buffs, held still wherever you like."
+    show: ["spawn"]
+    steps:
+      - "Open the Catalog, pick VFX, then Skills and spells."
+      - "Search a skill or a job, and click a picture. The effect plays over and over."
+      - "Select it in the list, and drag the Effect Scrubber."
+    items:
+      - "It stays at the moment you drop it, also after you save and load the scene. Press Play to let it go on."
+      - "The dice keeps the moment but throws the sparks somewhere else, in case one covers a face."
+      - "One skill often has a few effects with a number: one in the hands, one where it lands."
+      - "Some only make sense on a moving weapon or between two people, so a few show little or nothing on their own."
+      - "The scrubber works for every effect you spawn, the ones from the world too."
+
   - title: "Bring something from another place"
     icon: "MapMarkedAlt"
     intro: "A Starlight tree on the beach, a Gridania lamp in the desert: anything goes."
@@ -412,6 +443,30 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.2"
+    date: "December 27th 2026"
+    tagline: "Sit, sleep, stand"
+    testing: true
+    items:
+      - "Fixed: every idle stance works anywhere now. Pick Weapon drawn, Sitting (chair), Sitting (ground) or Sleeping in Animation Control and they switch right away. Before, sitting and sleeping only changed when they were sitting or lying down already."
+      - "Changed: the Let go button is gone. Picking any idle stance frees someone Slappy & Grabby is still carrying."
+      - "New: Creatures! Press the plus button and pick Creature, or open Creatures in the Catalog: over 10,000 monsters with pictures, plus mounts, minions and everyone you can talk to. Search a name or a place, click, and it stands in front of your camera. Pose, move, resize and animate it like any other actor."
+      - "New: Main characters, in Creatures. Alphinaud, Y'shtola, Zenos and over 100 others from the story, each with a button for every outfit they ever wore."
+      - "Test this: open Creatures, search goblin, and click a few. Then turn off Try one at a time and spawn a whole group."
+      - "New: BillyBrio and Slappy & Grabby work together in GPose. What you pose goes on top of what it does, so a bone you move really moves, also while someone is carried, and its expressions and other settings keep working."
+      - "Changed: picking an idle stance only lets go of someone who really is being carried. Everyone else keeps their Slappy & Grabby settings."
+      - "Test this: with Slappy & Grabby on, get carried, open GPose and turn an arm and the head. They should stay where you put them. Then try one of its expressions with a pose of your own."
+      - "New: the effects of skills and spells, with names and pictures. Open VFX in the Catalog and pick Skills and spells, Buffs, Casting or Markers. Search a skill or a job, like Holy or black mage, and click. It plays again and again until you stop it. The pictures show what an effect is made of (its flames, sparks and colors), not the finished effect."
+      - "New: Effect Scrubber. Select any effect you spawned and drag to the perfect moment, just like the animation scrubber. It stays there, the step buttons move it a 60th of a second, and the moment is saved with your scene. The dice gives you the same moment with the sparks somewhere else."
+      - "Test this: play Holy or Fire IV from the Catalog, select it, and drag the Effect Scrubber back and forth. The same moment should look the same each time. Then move it, save the scene and load it again."
+      - "New: Accessories, in Creatures: wings, parasols and the other fashion accessories."
+      - "New: models and effects in the grid view of World Objects and VFX have pictures now, instead of a question mark."
+      - "Fixed: moving a paused effect made it play again. It stays at the moment where you paused it now, and Play goes on from there."
+      - "Fixed: a looping effect in slow motion went back to normal speed after one round."
+      - "New: over 9,500 more things in From Another Place have real names now (try sushi, kimono, teddy bear, katana, cake, snowman or motorbike), and the giant pieces of dungeons and towns say what they are, like floor piece, wall piece or pillar."
+      - "Things you can't see (sounds, lights, invisible walls) are out of the way at the bottom of From Another Place, or gone from the list."
+      - "Test this: stand on the floor and pick Sleeping, then Weapon drawn, then Standing."
+
   - version: "1.1.1"
     date: "December 27th 2026"
     tagline: "The whole world, with names"

@@ -93,6 +93,13 @@ public class SpawnMenu
                     _actorSpawnService.CreateCharacter(out _, SpawnFlags.WithCompanionSlot, false);
                 }
 
+                if(ImBrio.IconButtonWithText(FontAwesomeIcon.Dragon, "Creature...", buttonSize))
+                {
+                    UIManager.Instance.ShowCreatures();
+                    ImGui.CloseCurrentPopup();
+                }
+                ImBrio.AttachToolTip("Any monster, mount, minion or character of the game, like Alphinaud or a goblin.");
+
                 if(ImBrio.IconButtonWithText(FontAwesomeIcon.Globe, "Actor from World...", buttonSize))
                 {
                     ImGui.OpenPopup("FromWorldPopup");

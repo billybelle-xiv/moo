@@ -347,6 +347,8 @@ public class Brio(IDalamudPluginInterface pluginInterface) : IAsyncDalamudPlugin
         serviceCollection.AddSingleton<global::Brio.UI.Windows.Specialized.MissingWindow>();
         serviceCollection.AddSingleton<global::Brio.UI.Windows.Specialized.StudioWindow>();
         serviceCollection.AddSingleton<global::Brio.Resources.Extra.PlaceCatalog>();
+        serviceCollection.AddSingleton<global::Brio.Resources.Extra.CreatureCatalog>();
+        serviceCollection.AddSingleton<global::Brio.Resources.Extra.EffectCatalog>();
         serviceCollection.AddSingleton<global::Brio.Resources.Extra.WorldCatalog>();
         serviceCollection.AddSingleton<LightWindow>();
         serviceCollection.AddSingleton<EntitySectionWindow>();

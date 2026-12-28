@@ -192,6 +192,8 @@ public class WorldObjectWidget(WorldObjectTransformCapability worldcap) : Widget
             ImBrio.SeparatorText("VFX Properties");
             ImBrio.VerticalPadding(5);
 
+            DrawEffectScrubber(staticVfx);
+
             if(ImGui.Button($"Update", new Vector2(-1, 24 * ImGuiHelpers.GlobalScale)))
             {
                 staticVfx.Resume();
@@ -249,6 +251,42 @@ public class WorldObjectWidget(WorldObjectTransformCapability worldcap) : Widget
         {
             DrawFurnitureControls(furniture);
         }
+    }
+
+    // BillyBrio: drag to the moment you like and it stays there, like the animation scrubber.
+    private static void DrawEffectScrubber(StaticVfxObject vfx)
+    {
+        ImBrio.SeparatorText("Effect Scrubber");
+        const string tip = "Holds it still and moves it one step, a 60th of a second.\nKeep it pressed to keep going.";
+        int length = vfx.Length, now = Math.Clamp(vfx.HeldAt ?? (int)vfx.Played, 1, length);
+
+        ImGui.PushButtonRepeat(true);
+        if(ImBrio.FontIconButton("vfx_scrub_back", FontAwesomeIcon.StepBackward, tip))
+            vfx.HoldAt(Math.Max(1, now - 1));
+        ImGui.SameLine();
+        if(ImBrio.FontIconButton("vfx_scrub_forward", FontAwesomeIcon.StepForward, tip))
+            vfx.HoldAt(Math.Min(length, now + 1));
+        ImGui.PopButtonRepeat();
+        ImGui.SameLine();
+        if(ImBrio.FontIconButton("vfx_scrub_play", vfx.HeldAt is null ? FontAwesomeIcon.Pause : FontAwesomeIcon.Play, vfx.HeldAt is null ? "Hold it here" : "Play on from here"))
+        {
+            if(vfx.HeldAt is null)
+                vfx.HoldAt(now);
+            else
+                vfx.LetPlay();
+        }
+        ImGui.SameLine();
+        if(ImBrio.FontIconButton("vfx_scrub_sparks", FontAwesomeIcon.Dice, "New sparks: the same moment, but they land somewhere else"))
+            vfx.NewSparks();
+
+        ImGui.SameLine();
+        float time = now / 60f;
+        ImGui.SetNextItemWidth(MathF.Max(60f, ImGui.GetContentRegionAvail().X));
+        bool moved = ImBrio.FillSlider("###vfx_scrub", ref time, 1f / 60f, length / 60f, "%.2f s", ImGuiSliderFlags.AlwaysClamp);
+        // Holding it pauses the effect, even before it moves.
+        if(moved || (ImGui.IsItemActive() && vfx.HeldAt is null))
+            vfx.HoldAt((int)MathF.Round(time * 60f));
+        ImBrio.AttachToolTip("Drag to any moment of the effect. It stays there until you press Play, and it's saved with your scene.\nCtrl+click to type a time.");
     }
 
     //

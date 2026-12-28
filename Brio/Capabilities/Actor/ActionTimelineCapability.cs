@@ -1,6 +1,7 @@
 ﻿using Brio.Config;
 using Brio.Entities;
 using Brio.Entities.Actor;
+using Brio.Game.Actor;
 using Brio.Game.Actor.Extensions;
 using Brio.Game.Posing;
 using Brio.Game.Types;
@@ -13,6 +14,7 @@ using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.Collections.Generic;
 using static Brio.Game.Actor.ActionTimelineService;
+using PoseType = FFXIVClientStructs.FFXIV.Client.Game.Control.EmoteController.PoseType;
 
 namespace Brio.Capabilities.Actor;
 
@@ -328,6 +330,8 @@ public class ActionTimelineCapability : ActorCharacterCapability
             _originalBaseAnimation = new(Character.Native()->Mode, Character.Native()->ModeParam, Character.Native()->Timeline.BaseOverride);
 
         var chara = Character.Native();
+        if(Array.IndexOf(s_weapon, actionTimeline) < 0)
+            WeaponBack(); // out of the weapon stance, into an emote
 
         chara->SetMode(CharacterModes.AnimLock, 0);
         chara->Timeline.BaseOverride = actionTimeline;
@@ -440,6 +444,7 @@ public class ActionTimelineCapability : ActorCharacterCapability
         chara->Timeline.BaseOverride = _originalBaseAnimation.Value.OriginalTimeline;
         chara->Mode = _originalBaseAnimation.Value.OriginalMode;
         chara->ModeParam = _originalBaseAnimation.Value.OriginalInput;
+        WeaponBack();
 
         _originalBaseAnimation = null;
 
@@ -447,6 +452,93 @@ public class ActionTimelineCapability : ActorCharacterCapability
     }
 
     public bool HasBaseOverride => _originalBaseAnimation != null;
+
+    // ---------- BillyBrio: idle stances ----------
+
+    // The game only changes a stance you're already in, so each of these is played by itself: that works anywhere.
+    private static readonly ushort[] s_weapon = [34, 3128], s_chair = [643, 3132, 3134, 8002, 8004], s_ground = [654, 3136, 3138, 3771], s_sleep = [585, 3142, 3140];
+
+    private bool? _weaponBefore; // was their weapon out before the weapon stance?
+    private int _stanceAsked;
+
+    /// <summary>The animations of a stance. None for standing: the game does that one itself.</summary>
+    public static ReadOnlySpan<ushort> StanceAnimations(PoseType kind) => kind switch
+    {
+        PoseType.WeaponDrawn => s_weapon,
+        PoseType.Sit => s_chair,
+        PoseType.GroundSit => s_ground,
+        PoseType.Doze => s_sleep,
+        _ => default
+    };
+
+    /// <summary>Which stance they're in now, or -1.</summary>
+    public unsafe int CurrentStance(PoseType kind)
+    {
+        var chara = Character.Native();
+        if(kind == PoseType.Idle)
+            return !HasBaseOverride && chara->EmoteController.CurrentPoseType == kind ? chara->EmoteController.CPoseState : -1;
+        return HasBaseOverride ? StanceAnimations(kind).IndexOf(chara->Timeline.BaseOverride) : -1;
+    }
+
+    public unsafe void SetStance(PoseType kind, int index)
+    {
+        int asked = ++_stanceAsked;
+        bool freed = LetGo.Free(Character);
+        if(SpeedMultiplier == 0f || IsPaused)
+            ResetOverallSpeedOverride();
+
+        var animations = StanceAnimations(kind);
+        if(index < animations.Length)
+        {
+            if(kind == PoseType.WeaponDrawn)
+            {
+                _weaponBefore ??= Character.Native()->Timeline.IsWeaponDrawn;
+                Character.Native()->Timeline.IsWeaponDrawn = true;
+            }
+            SlotedBaseAnimation = animations[index];
+            ApplyBaseOverride(animations[index], true);
+            return;
+        }
+        if(kind != PoseType.Idle)
+            return;
+
+        bool changed = freed || HasBaseOverride;
+        SlotedBaseAnimation = 0;
+        ResetBaseOverride();
+        var chara = Character.Native();
+        // Still sitting, lying or in an emote from before GPose.
+        if(freed || chara->Mode is CharacterModes.EmoteLoop or CharacterModes.InPositionLoop or CharacterModes.AnimLock)
+        {
+            LetGo.StandUp(Character);
+            changed = true;
+        }
+        if(!changed)
+        {
+            chara->EmoteController.SetPose((int)kind, (byte)index);
+            return;
+        }
+        // They have to be standing first.
+        _ = _framework.RunOnTick(() =>
+        {
+            try
+            {
+                if(asked == _stanceAsked && Entity.IsAttached && Character.Address != 0 && !HasBaseOverride)
+                    Character.Native()->EmoteController.SetPose((int)kind, (byte)index);
+            }
+            catch(Exception ex)
+            {
+                Brio.Log.Warning(ex, "[BillyBrio] Couldn't change the idle stance.");
+            }
+        }, delayTicks: 3);
+    }
+
+    private unsafe void WeaponBack()
+    {
+        if(_weaponBefore is not { } before)
+            return;
+        _weaponBefore = null;
+        Character.Native()->Timeline.IsWeaponDrawn = before;
+    }
 
     public unsafe void BlendTimeline(ushort actionTimeline)
     {

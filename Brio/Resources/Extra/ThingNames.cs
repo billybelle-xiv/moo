@@ -259,6 +259,8 @@ public static class ThingNames
             "Nature" or "Foliage" or "Base" or "Structure" or "Landscape" or "Terrain" or "Room" or "Boss" => WordFor(path) ?? group.ToLowerInvariant(),
             _ => group.ToLowerInvariant()
         };
+        if(word == "object")
+            word = size != Vector3.Zero ? ShapeOf(size) : kind == "Group" ? "effect" : "loose piece";
         int comma = places.IndexOf(',');
         var where = season.Length > 0 ? season : comma > 0 ? places[..comma] : places;
         var name = word;
@@ -267,6 +269,21 @@ public static class ThingNames
         if(size != Vector3.Zero && ModelPicture.SizeName(size) is { Length: > 0 } big)
             name = $"{big} {name}";
         return $"{char.ToUpperInvariant(name[0])}{name[1..]}{(where.Length > 0 ? $", {where}" : "")}";
+    }
+
+    // Nothing says what it is, but its size says what it's for: most are pieces of a floor or a wall.
+    private static string ShapeOf(Vector3 size)
+    {
+        float tall = size.Y, wide = MathF.Max(size.X, size.Z), deep = MathF.Min(size.X, size.Z), most = MathF.Max(tall, wide);
+        if(tall < deep * 0.15f)
+            return most >= 2f ? "floor piece" : "flat piece";
+        if(deep < tall * 0.2f && deep < wide * 0.2f)
+            return most >= 2f ? "wall piece" : "panel";
+        if(tall > wide * 3f)
+            return most >= 2f ? "pillar" : "post";
+        if(wide > MathF.Max(deep, tall) * 4f)
+            return "beam";
+        return most >= 4.5f ? "structure" : "block";
     }
 
     /// <summary>The second one of a name gets a number.</summary>

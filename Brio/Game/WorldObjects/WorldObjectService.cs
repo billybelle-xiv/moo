@@ -68,6 +68,7 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
         if(_gPoseService.IsGPosing is false)
             return;
 
+        float delta = (float)_framework.UpdateDelta.TotalSeconds;
         for(var i = _spawnedObjects.Reach - 1; i >= 0; i--)
         {
             var obj = _spawnedObjects.Components[i];
@@ -93,7 +94,8 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                         vfx.SetSpeed(0f);
                     }
 
-                    if(vfx.IsLooping && vfx.Expires < DateTime.Now)
+                    vfx.Tick(delta);
+                    if(vfx.IsLooping && vfx.HeldAt is null && vfx.Speed != 0f && vfx.Expires < DateTime.Now)
                     {
                         vfx.Expires = DateTime.Now.AddSeconds(vfx.VfxRefreshIntervalSeconds);
                         vfx.Resume();

@@ -21,7 +21,7 @@ using GameSkeleton = FFXIVClientStructs.FFXIV.Client.Graphics.Render.Skeleton;
 
 namespace Brio.Game.Posing;
 
-public unsafe class SkeletonService : IDisposable
+public unsafe partial class SkeletonService : IDisposable
 {
     public delegate void SkeletonUpdateEvent();
     public event SkeletonUpdateEvent? SkeletonUpdateStart;
@@ -62,6 +62,7 @@ public unsafe class SkeletonService : IDisposable
         var finalizeSkeletonsHook = "40 53 57 41 54 41 55 48 83 EC ?? ?? 48 ?? ?? ?? ?? ?? ?? ?? 4C"; // JMP in Framework.TaskRenderGraphicsRender
         _finalizeSkeletonsHook = hooking.HookFromAddress<FinalizeSkeletonsDelegate>(scanner.ScanText(finalizeSkeletonsHook), FinalizeSkeletonsHook);
         _finalizeSkeletonsHook.Enable();
+        HookAfterOthers(scanner, hooking);
 
         _monitorService.CharacterBaseMaterialsUpdated += OnCharacterBaseMaterialsUpdate;
         _monitorService.CharacterBaseDestroyed += OnCharacterBaseCleanup;
@@ -273,6 +274,8 @@ public unsafe class SkeletonService : IDisposable
                 LogProblem(ex, "attaching a weapon or prop");
             }
         }
+
+        PutBefore();
     }
 
     private long _lastProblem = -10000;
@@ -287,6 +290,11 @@ public unsafe class SkeletonService : IDisposable
 
     private void UpdateSkeleton(Skeleton skeleton, SkeletonPosingCapability posing)
     {
+        // Someone else moves them after us: this time only for the menus, it goes on for real later (see AfterOthers).
+        bool last = GoesLast(skeleton) && HasEdits(skeleton, posing);
+        if(last)
+            SaveBefore(skeleton);
+
         // Nobody's bones were touched? Then there's nothing to put on them: reading where they are is enough.
         if(posing.HasTransitiveActions || posing.PoseInfo.HasAnyStacks)
             ApplyBrioTransforms(skeleton, posing);
@@ -294,7 +302,7 @@ public unsafe class SkeletonService : IDisposable
         ReparentPartials(skeleton);
 
         // Most characters use neither Face camera nor the expression sliders: one read of the pose is all they need.
-        if(!FaceCameraAim.HasWork(skeleton) && !ExpressionSliders.HasWork(posing) && !Alive.HasWork(posing))
+        if(last || !HasExtras(skeleton, posing))
         {
             skeleton.UpdateCachedTransforms();
             return;
@@ -305,13 +313,18 @@ public unsafe class SkeletonService : IDisposable
         // the mixer and Face camera must not be in it (they'd get added again on top, more
         // every time you touch a bone).
         skeleton.UpdateCachedTransforms(CacheTypes.LastRawTransform);
+        ApplyExtras(skeleton, posing);
+        skeleton.UpdateCachedTransforms(CacheTypes.LastTransform);
+    }
+
+    private void ApplyExtras(Skeleton skeleton, SkeletonPosingCapability posing)
+    {
         FaceCameraAim.ApplyBody(skeleton);   // "Face this camera": waist, chest, head
         Alive.ApplyBreath(skeleton, posing);
         skeleton.UpdateCachedTransforms(CacheTypes.LastTransform, bodyOnly: true);
         ReparentPartials(skeleton);          // the face follows the turned head
         ExpressionSliders.Apply(skeleton, posing); // Ktisis-style expression sliders
         FaceCameraAim.ApplyEyes(skeleton);   // "Face this camera": eyes (face skeleton)
-        skeleton.UpdateCachedTransforms(CacheTypes.LastTransform);
     }
 
     private void FinalizeSkeletonUpdate()
@@ -398,6 +411,7 @@ public unsafe class SkeletonService : IDisposable
     {
         _skeletons.Remove(skeleton);
         _skeletonToPosingCapability.Remove(skeleton);
+        _together.Remove(skeleton);
         skeleton.Dispose();
     }
 
@@ -499,6 +513,7 @@ public unsafe class SkeletonService : IDisposable
     {
         _updateBonePhysicsHook.Dispose();
         _finalizeSkeletonsHook.Dispose();
+        _afterOthersHook?.Dispose();
         _monitorService.CharacterBaseMaterialsUpdated -= OnCharacterBaseMaterialsUpdate;
         _monitorService.CharacterBaseDestroyed -= OnCharacterBaseCleanup;
     }
