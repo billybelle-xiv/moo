@@ -450,7 +450,13 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.29"
+    date: "December 28th 2026"
+    tagline: "Fix sync name matching"
+    items:
+      - "Right-click Save MCDF now matches sync plugins with spaces (Lightless Sync) and logs why a found service returned no package."
   - version: "1.1.28"
+
     date: "December 28th 2026"
     tagline: "Verbose Mare capture"
     items:

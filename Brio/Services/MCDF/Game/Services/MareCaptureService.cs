@@ -89,7 +89,8 @@ public class MareCaptureService
 
         if(pairManager is null)
         {
-            Brio.Log.Info("[MCDF] {plugin} has no PairManager", pluginKey);
+            Brio.Log.Info("[MCDF] {plugin} has no PairManager (service provider type: {type})",
+                pluginKey, serviceProvider.GetType().FullName);
             return null;
         }
 
@@ -102,7 +103,10 @@ public class MareCaptureService
 
         var characterData = GetProperty(pair, "CharacterData") ?? GetProperty(pair, "Data");
         if(characterData is null)
+        {
+            Brio.Log.Info("[MCDF] {plugin} pair has no CharacterData", pluginKey);
             return null;
+        }
 
         var result = new MareCaptureResult
         {
@@ -150,10 +154,15 @@ public class MareCaptureService
             var plugins = _pluginInterface.InstalledPlugins;
             if(plugins is null)
                 return null;
+            var normKey = Normalize(key);
             foreach(var p in plugins)
             {
                 var name = GetStringProp(p, "Name", "InternalName");
-                if(string.Equals(name, key, StringComparison.OrdinalIgnoreCase))
+                var manifest = GetProperty(p, "Manifest");
+                var internalName = manifest is not null
+                    ? GetStringProp(manifest, "InternalName", "Name")
+                    : null;
+                if(Normalize(name) == normKey || Normalize(internalName) == normKey)
                     return GetProperty(p, "Plugin") ?? p;
             }
         }
@@ -164,6 +173,9 @@ public class MareCaptureService
 
         return null;
     }
+
+    private static string Normalize(string? s)
+        => string.IsNullOrEmpty(s) ? string.Empty : s.Replace(" ", string.Empty).Replace("-", string.Empty);
 
     private static object? GetServiceProvider(object plugin)
     {
@@ -179,11 +191,16 @@ public class MareCaptureService
         if(getService is null)
             return null;
 
-        // Search loaded assemblies for the type.
+        // Search loaded assemblies for the type. Try the key and a space-stripped variant.
         var fullName = $"{pluginKey}.{typeSuffix}";
+        var normKey = pluginKey.Replace(" ", string.Empty);
         var type = AppDomain.CurrentDomain.GetAssemblies()
             .SelectMany(a => { try { return a.GetTypes(); } catch { return []; } })
-            .FirstOrDefault(t => t.FullName == fullName || t.Name == typeSuffix.Split('.').Last());
+            .FirstOrDefault(t => t.FullName == fullName
+                                 || t.FullName == $"{normKey}.{typeSuffix}"
+                                 || (t.Name == typeSuffix.Split('.').Last()
+                                     && (t.Namespace?.Contains(pluginKey, StringComparison.OrdinalIgnoreCase) == true
+                                         || t.Namespace?.Contains(normKey, StringComparison.OrdinalIgnoreCase) == true)));
 
         if(type is null)
             return null;
