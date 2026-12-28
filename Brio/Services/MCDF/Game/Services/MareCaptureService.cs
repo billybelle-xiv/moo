@@ -1,0 +1,295 @@
+using Brio.MCDF.API.Data;
+using Dalamud.Game.ClientState.Objects.Types;
+using Dalamud.Plugin;
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+
+namespace Brio.MCDF.Game.Services;
+
+/// <summary>
+/// Pulls a full character package from MareSempiterne (or compatible forks) via reflection,
+/// the same approach Snappy uses. Returns null if Mare isn't loaded or has no data for the target.
+/// </summary>
+public class MareCaptureService
+{
+    private readonly IPluginInterface _pluginInterface;
+
+    private static readonly string[] PluginKeys =
+    [
+        "MareSempiterne",
+        "LightlessSync",
+        "Snowcloak",
+        "LaciSynchroni",
+        "PlayerSync",
+    ];
+
+    public MareCaptureService(IPluginInterface pluginInterface)
+    {
+        _pluginInterface = pluginInterface;
+    }
+
+    /// <summary>
+    /// Try to get the full file set + Glamourer/Customize+ strings from Mare for this actor.
+    /// </summary>
+    public MareCaptureResult? TryCapture(IGameObject target)
+    {
+        if(target is null || target.Address == 0)
+            return null;
+
+        foreach(var key in PluginKeys)
+        {
+            try
+            {
+                var result = TryCaptureFromPlugin(key, target);
+                if(result is not null)
+                {
+                    Brio.Log.Info("[MCDF] Mare capture from {plugin}: {files} files, glam={glam}",
+                        key, result.FileReplacements.Count, !string.IsNullOrEmpty(result.GlamourerString));
+                    return result;
+                }
+            }
+            catch(Exception ex)
+            {
+                Brio.Log.Debug(ex, "[MCDF] Mare capture failed for {plugin}", key);
+            }
+        }
+
+        return null;
+    }
+
+    private MareCaptureResult? TryCaptureFromPlugin(string pluginKey, IGameObject target)
+    {
+        var plugin = FindLoadedPlugin(pluginKey);
+        if(plugin is null)
+            return null;
+
+        var serviceProvider = GetServiceProvider(plugin);
+        if(serviceProvider is null)
+            return null;
+
+        var pairManager = GetService(serviceProvider, pluginKey, "PlayerData.Pairs.PairManager")
+                          ?? GetService(serviceProvider, pluginKey, "Pairs.PairManager");
+        var fileCache = GetService(serviceProvider, pluginKey, "FileCache.FileCacheManager");
+
+        if(pairManager is null)
+            return null;
+
+        var pair = FindPair(pairManager, target);
+        if(pair is null)
+            return null;
+
+        var characterData = GetProperty(pair, "CharacterData") ?? GetProperty(pair, "Data");
+        if(characterData is null)
+            return null;
+
+        var result = new MareCaptureResult
+        {
+            GlamourerString = GetStringProp(characterData, "GlamourerString", "GlamourerData"),
+            ManipulationString = GetStringProp(characterData, "ManipulationString", "ManipulationData"),
+            CustomizePlusString = GetStringProp(characterData, "CustomizePlusScale", "CustomizePlusData"),
+        };
+
+        var fileReplacements = GetProperty(characterData, "FileReplacements");
+        if(fileReplacements is IEnumerable list)
+        {
+            foreach(var fileData in list)
+            {
+                if(fileData is null) continue;
+                var hash = GetStringProp(fileData, "Hash");
+                var gamePaths = GetStringList(GetProperty(fileData, "GamePaths"));
+                if(gamePaths.Count == 0) continue;
+
+                string? localPath = null;
+                if(!string.IsNullOrEmpty(hash) && fileCache is not null)
+                    localPath = ResolveHash(fileCache, hash);
+
+                if(string.IsNullOrEmpty(localPath))
+                {
+                    // File swap or unresolved — skip for now.
+                    continue;
+                }
+
+                result.FileReplacements.Add(new FileReplacement([.. gamePaths], localPath)
+                {
+                    Hash = hash,
+                });
+            }
+        }
+
+        return result.FileReplacements.Count > 0 || !string.IsNullOrEmpty(result.GlamourerString)
+            ? result
+            : null;
+    }
+
+    private object? FindLoadedPlugin(string key)
+    {
+        try
+        {
+            // Dalamud exposes loaded plugins via the plugin interface's internal state.
+            // Try the common path: PluginInterface -> DalamudPluginInterface -> PluginManager.
+            var type = _pluginInterface.GetType();
+            var manager = type.GetProperty("PluginManager", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)?.GetValue(_pluginInterface)
+                          ?? type.GetField("_pluginManager", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(_pluginInterface);
+            if(manager is null)
+                return null;
+
+            var plugins = manager.GetType().GetProperty("InstalledPlugins", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)?.GetValue(manager)
+                          ?? manager.GetType().GetProperty("Plugins", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)?.GetValue(manager);
+            if(plugins is not IEnumerable enumerable)
+                return null;
+
+            foreach(var p in enumerable)
+            {
+                var name = GetStringProp(p, "Name", "InternalName", "PluginName");
+                if(string.Equals(name, key, StringComparison.OrdinalIgnoreCase))
+                    return GetProperty(p, "Plugin") ?? p;
+            }
+        }
+        catch
+        {
+            // reflection path differs by Dalamud version
+        }
+
+        return null;
+    }
+
+    private static object? GetServiceProvider(object plugin)
+    {
+        return GetProperty(plugin, "ServiceProvider")
+               ?? GetProperty(plugin, "_serviceProvider")
+               ?? plugin.GetType().GetField("_serviceProvider", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(plugin);
+    }
+
+    private static object? GetService(object serviceProvider, string pluginKey, string typeSuffix)
+    {
+        var pluginType = serviceProvider.GetType();
+        var getService = pluginType.GetMethod("GetService", BindingFlags.Instance | BindingFlags.Public, null, [typeof(Type)], null);
+        if(getService is null)
+            return null;
+
+        // Search loaded assemblies for the type.
+        var fullName = $"{pluginKey}.{typeSuffix}";
+        var type = AppDomain.CurrentDomain.GetAssemblies()
+            .SelectMany(a => { try { return a.GetTypes(); } catch { return []; } })
+            .FirstOrDefault(t => t.FullName == fullName || t.Name == typeSuffix.Split('.').Last());
+
+        if(type is null)
+            return null;
+
+        try { return getService.Invoke(serviceProvider, [type]); }
+        catch { return null; }
+    }
+
+    private static object? FindPair(object pairManager, IGameObject target)
+    {
+        var methods = pairManager.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+            .Where(m => m.GetParameters().Length == 0 && typeof(IEnumerable).IsAssignableFrom(m.ReturnType))
+            .ToList();
+
+        foreach(var method in methods)
+        {
+            try
+            {
+                if(method.Invoke(pairManager, null) is not IEnumerable pairs)
+                    continue;
+                foreach(var pair in pairs)
+                {
+                    if(MatchesTarget(pair, target))
+                        return pair;
+                    var handler = GetProperty(pair, "Handler");
+                    if(handler is not null && MatchesTarget(handler, target))
+                        return handler;
+                }
+            }
+            catch { /* try next method */ }
+        }
+
+        return null;
+    }
+
+    private static bool MatchesTarget(object pair, IGameObject target)
+    {
+        var addr = GetProperty(pair, "PlayerAddress") ?? GetProperty(pair, "Address") ?? GetProperty(pair, "GameObjectAddress");
+        if(addr is nint n && n == target.Address)
+            return true;
+        if(addr is IntPtr p && p == target.Address)
+            return true;
+
+        var name = GetStringProp(pair, "PlayerName", "Name", "CharacterName");
+        return !string.IsNullOrEmpty(name) && string.Equals(name, target.Name.TextValue, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string? ResolveHash(object fileCache, string hash)
+    {
+        var methods = fileCache.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+            .Where(m => m.Name is "GetFileCacheByHash" or "GetByHash" or "ResolveHash")
+            .Where(m => m.GetParameters().Length >= 1 && m.GetParameters()[0].ParameterType == typeof(string))
+            .ToList();
+
+        foreach(var method in methods)
+        {
+            try
+            {
+                var args = new object[method.GetParameters().Length];
+                args[0] = hash;
+                for(int i = 1; i < args.Length; i++)
+                {
+                    var pt = method.GetParameters()[i].ParameterType;
+                    args[i] = pt == typeof(bool) ? false : Activator.CreateInstance(pt)!;
+                }
+
+                var result = method.Invoke(fileCache, args);
+                if(result is Task task)
+                {
+                    task.GetAwaiter().GetResult();
+                    result = task.GetType().GetProperty("Result")?.GetValue(task);
+                }
+
+                if(result is null) continue;
+                var path = GetStringProp(result, "ResolvedFilepath", "FilePath", "Path");
+                if(!string.IsNullOrEmpty(path))
+                    return path;
+            }
+            catch { /* try next */ }
+        }
+
+        return null;
+    }
+
+    private static object? GetProperty(object obj, string name)
+        => obj.GetType().GetProperty(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)?.GetValue(obj)
+           ?? obj.GetType().GetField(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)?.GetValue(obj);
+
+    private static string GetStringProp(object obj, params string[] names)
+    {
+        foreach(var name in names)
+        {
+            if(GetProperty(obj, name) is string s && !string.IsNullOrEmpty(s))
+                return s;
+        }
+        return string.Empty;
+    }
+
+    private static List<string> GetStringList(object? obj)
+    {
+        var list = new List<string>();
+        if(obj is IEnumerable e)
+        {
+            foreach(var item in e)
+                if(item is string s)
+                    list.Add(s);
+        }
+        return list;
+    }
+}
+
+public sealed class MareCaptureResult
+{
+    public string GlamourerString { get; set; } = string.Empty;
+    public string ManipulationString { get; set; } = string.Empty;
+    public string CustomizePlusString { get; set; } = string.Empty;
+    public List<FileReplacement> FileReplacements { get; } = [];
+}

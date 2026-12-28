@@ -214,6 +214,7 @@ public class Brio(IDalamudPluginInterface pluginInterface) : IAsyncDalamudPlugin
         serviceCollection.AddSingleton<HistoryService>();
         serviceCollection.AddSingleton<FileCacheService>();
         serviceCollection.AddSingleton<MCDFService>();
+        serviceCollection.AddSingleton<MareCaptureService>();
         serviceCollection.AddSingleton<TransientResourceService>();
         serviceCollection.AddSingleton<ActorLookAtService>();
         serviceCollection.AddSingleton<CharacterHandlerService>();

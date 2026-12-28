@@ -450,7 +450,13 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.24"
+    date: "December 28th 2026"
+    tagline: "Mare package capture"
+    items:
+      - "Right-click Save MCDF now tries to pull the full file set from MareSempiterne (or compatible forks) first, the same way Snappy does. Falls back to the brief GPose path if Mare has no data."
   - version: "1.1.23"
+
     date: "December 28th 2026"
     tagline: "Full look via brief GPose"
     items:

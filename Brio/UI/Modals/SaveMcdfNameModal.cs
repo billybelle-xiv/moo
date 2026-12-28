@@ -162,6 +162,17 @@ public class SaveMcdfNameModal : Modal
     /// </summary>
     private async Task<global::Brio.MCDF.API.Data.CharacterData?> CaptureFullLookAsync(IGameObject source)
     {
+        // Try Mare first — it has the full package cached outside GPose.
+        if(Brio.TryGetService<MareCaptureService>(out var mare))
+        {
+            var mareData = await _framework.RunOnFrameworkThread(() => mare.TryCapture(source)).ConfigureAwait(false);
+            if(mareData is not null && mareData.FileReplacements.Count > 0)
+            {
+                Brio.Log.Info("[MCDF] Using Mare package: {n} files", mareData.FileReplacements.Count);
+                return await BuildFromMareAsync(source, mareData).ConfigureAwait(false);
+            }
+        }
+
         if(!Brio.TryGetService<GPoseService>(out var gpose) || !Brio.TryGetService<ActorSpawnService>(out var spawn))
             return await _mcdfService.CreatePlayerData(source, keepAllEffects: true).ConfigureAwait(false);
 
@@ -254,6 +265,30 @@ public class SaveMcdfNameModal : Modal
             dst->DrawData.EquipmentModelIds[i] = human->EquipmentModels[i];
         }
         return true;
+    }
+
+    private async Task<global::Brio.MCDF.API.Data.CharacterData?> BuildFromMareAsync(IGameObject source, MareCaptureResult mare)
+    {
+        // Build a CharacterData the same way CreatePlayerData does, but with Mare's files.
+        var data = await _mcdfService.CreatePlayerData(source, keepAllEffects: true).ConfigureAwait(false);
+        if(data is null)
+            return null;
+
+        // Overlay Mare's file set and design.
+        if(mare.FileReplacements.Count > 0)
+        {
+            data.FileReplacements[global::Brio.MCDF.API.Data.Enum.ObjectKind.Player] =
+                mare.FileReplacements.Select(f => f.ToFileReplacementDto()).ToList();
+        }
+        if(!string.IsNullOrEmpty(mare.GlamourerString))
+            data.GlamourerData[global::Brio.MCDF.API.Data.Enum.ObjectKind.Player] = mare.GlamourerString;
+        if(!string.IsNullOrEmpty(mare.ManipulationString))
+            data.ManipulationData = mare.ManipulationString;
+        if(!string.IsNullOrEmpty(mare.CustomizePlusString))
+            data.CustomizePlusData[global::Brio.MCDF.API.Data.Enum.ObjectKind.Player] = mare.CustomizePlusString;
+
+        Brio.Log.Info("[MCDF] Mare overlay applied: {files} files", mare.FileReplacements.Count);
+        return data;
     }
 
     private static string Sanitize(string? name)
