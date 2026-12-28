@@ -171,11 +171,10 @@ public class MareCaptureService
                     : null;
                 if(Normalize(name) == normKey || Normalize(internalName) == normKey)
                 {
-                    // ExposedPlugin wraps the real instance. Prefer the Plugin property,
-                    // then the compiler backing field <plugin>P.
-                    var real = GetProperty(p, "Plugin")
-                               ?? GetFieldOrProp(p, "<plugin>P")
-                               ?? GetFieldOrProp(p, "plugin");
+                    // LocalPlugin has "instance"; ExposedPlugin has "<plugin>P".
+                    var real = GetFieldOrProp(p, "instance")
+                               ?? GetProperty(p, "Plugin")
+                               ?? GetFieldOrProp(p, "<plugin>P");
                     return real ?? p;
                 }
             }
@@ -209,6 +208,15 @@ public class MareCaptureService
             var services = GetFieldOrProp(host, "Services");
             if(services is not null)
                 return services;
+        }
+
+        // LocalPlugin.serviceScope is an IServiceScope; its ServiceProvider is what we want.
+        var scope = GetFieldOrProp(plugin, "serviceScope");
+        if(scope is not null)
+        {
+            var sp = GetFieldOrProp(scope, "ServiceProvider") ?? GetProperty(scope, "ServiceProvider");
+            if(sp is not null)
+                return sp;
         }
 
         // Fallback to direct ServiceProvider.
