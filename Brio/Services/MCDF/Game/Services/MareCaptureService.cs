@@ -158,6 +158,51 @@ public class MareCaptureService
     {
         try
         {
+            // Same approach as ECommons DalamudReflector: get PluginManager via
+            // Dalamud.Service<PluginManager>.Get(), then read instance from InstalledPlugins.
+            var dalamudAssembly = _pluginInterface.GetType().Assembly;
+            var serviceType = dalamudAssembly.GetType("Dalamud.Service`1");
+            var pluginManagerType = dalamudAssembly.GetType("Dalamud.Plugin.Internal.PluginManager");
+            if(serviceType is null || pluginManagerType is null)
+                return FindLoadedPluginFallback(key);
+
+            var closed = serviceType.MakeGenericType(pluginManagerType);
+            var getMethod = closed.GetMethod("Get", BindingFlags.Public | BindingFlags.Static);
+            var pluginManager = getMethod?.Invoke(null, null);
+            if(pluginManager is null)
+                return FindLoadedPluginFallback(key);
+
+            var installed = GetProperty(pluginManager, "InstalledPlugins") as System.Collections.IList;
+            if(installed is null)
+                return FindLoadedPluginFallback(key);
+
+            var normKey = Normalize(key);
+            foreach(var t in installed)
+            {
+                if(t is null) continue;
+                var internalName = GetStringProp(t, "InternalName");
+                if(Normalize(internalName) != normKey)
+                    continue;
+
+                // LocalDevPlugin inherits from LocalPlugin; instance is on the base.
+                var type = t.GetType().Name == "LocalDevPlugin" ? t.GetType().BaseType! : t.GetType();
+                var instance = type.GetField("instance", BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(t);
+                if(instance is not null)
+                    return instance;
+            }
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Debug(ex, "[MCDF] PluginManager lookup failed");
+        }
+
+        return FindLoadedPluginFallback(key);
+    }
+
+    private object? FindLoadedPluginFallback(string key)
+    {
+        try
+        {
             var plugins = _pluginInterface.InstalledPlugins;
             if(plugins is null)
                 return null;
@@ -165,28 +210,11 @@ public class MareCaptureService
             foreach(var p in plugins)
             {
                 var name = GetStringProp(p, "Name", "InternalName");
-                var manifest = GetProperty(p, "Manifest");
-                var internalName = manifest is not null
-                    ? GetStringProp(manifest, "InternalName", "Name")
-                    : null;
-                if(Normalize(name) == normKey || Normalize(internalName) == normKey)
-                {
-                    // Prefer the wrapper if it has serviceScope (LocalPlugin).
-                    // Otherwise unwrap to the real instance.
-                    if(GetFieldOrProp(p, "serviceScope") is not null)
-                        return p;
-                    var real = GetFieldOrProp(p, "instance")
-                               ?? GetProperty(p, "Plugin")
-                               ?? GetFieldOrProp(p, "<plugin>P");
-                    return real ?? p;
-                }
+                if(Normalize(name) == normKey)
+                    return GetFieldOrProp(p, "instance") ?? p;
             }
         }
-        catch
-        {
-            // InstalledPlugins shape differs by Dalamud version
-        }
-
+        catch { }
         return null;
     }
 

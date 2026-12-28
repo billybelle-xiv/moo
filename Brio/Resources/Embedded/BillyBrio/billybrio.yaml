@@ -450,6 +450,11 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.38"
+    date: "December 28th 2026"
+    tagline: "ECommons-style PluginManager lookup"
+    items:
+      - "Right-click Save MCDF now gets the real plugin instance the same way Snappy/ECommons does (PluginManager.InstalledPlugins.instance)."
   - version: "1.1.37"
     date: "December 28th 2026"
     tagline: "ServiceScope field dump"
