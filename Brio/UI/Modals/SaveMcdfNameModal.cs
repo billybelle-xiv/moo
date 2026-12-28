@@ -250,8 +250,7 @@ public class SaveMcdfNameModal : Modal
         dst->DrawData.CustomizeData = human->Customize;
         for(int i = 0; i < 10; i++)
         {
-            dst->DrawData.EquipmentModelIds[i] = human->EquipmentModelIds[i];
-            dst->DrawData.EquipmentStainIds[i] = human->EquipmentStainIds[i];
+            dst->DrawData.EquipmentModelIds[i] = human->EquipmentModels[i];
         }
         return true;
     }
