@@ -413,14 +413,21 @@ public class MCDFService : IDisposable
     /// <summary>Is this character's look controlled by a sync service (Glamourer lock)? Brio never reads those.</summary>
     public bool IsLockedBySyncService(IGameObject character) => _glamourerService.CheckForLock(character);
 
-    public async Task CopyLiveLookAsync(IGameObject source, IGameObject target)
+    /// <summary>
+    /// Copies how <paramref name="source"/> looks onto <paramref name="target"/>.
+    /// When <paramref name="saveSnapshot"/> is true and the look can be read, writes an .mcdf
+    /// from that in-memory data *before* applying (so Glamourer locks from the apply cannot
+    /// block the save). Returns the saved path, or null if nothing was written.
+    /// </summary>
+    public async Task<string?> CopyLiveLookAsync(IGameObject source, IGameObject target, bool saveSnapshot = false, string? snapshotName = null)
     {
         if(!IsIPCAvailable)
         {
             Brio.Log.Warning("[Nearby] Penumbra/Glamourer aren't available, so the copy can't get their mods.");
-            return;
+            return null;
         }
 
+        string? savedPath = null;
         Interlocked.Increment(ref _currentApplicationCount);
         try
         {
@@ -429,7 +436,25 @@ public class MCDFService : IDisposable
             if(data == null)
             {
                 Brio.Log.Warning("[Nearby] Couldn't read their look (are they on screen?).");
-                return;
+                return null;
+            }
+
+            // Snapshot first — while we still have full CharacterData and before ApplyDataAsync
+            // locks the target with BillyBrio's Glamourer lock code.
+            if(saveSnapshot
+                && global::Brio.Config.ConfigurationService.Instance?.Configuration.Interface.SaveNearbyPlayerMcdfs == true)
+            {
+                try
+                {
+                    var nameForFile = snapshotName;
+                    if(string.IsNullOrWhiteSpace(nameForFile))
+                        nameForFile = await _framework.RunOnFrameworkThread(() => source.PlainName()).ConfigureAwait(false);
+                    savedPath = await WriteSnapshotFromDataAsync(data, nameForFile ?? "Player").ConfigureAwait(false);
+                }
+                catch(Exception ex)
+                {
+                    Brio.Log.Warning(ex, "[Nearby] Had their look in memory but couldn't write the MCDF snapshot.");
+                }
             }
 
             // Game path -> the actual file on disk (their mod files, from Penumbra / the sync cache).
@@ -468,6 +493,107 @@ public class MCDFService : IDisposable
         {
             Interlocked.Decrement(ref _currentApplicationCount);
             DataApplicationProgress = string.Empty;
+        }
+
+        return savedPath;
+    }
+
+    /// <summary>
+    /// Reads a player's current look and writes an .mcdf without dressing anyone.
+    /// Used by Yoink (and as a fallback). Returns the path, or null on failure.
+    /// </summary>
+    public async Task<string?> SavePlayerSnapshotAsync(IGameObject source, string displayName)
+    {
+        if(!IsIPCAvailable)
+        {
+            Brio.Log.Warning("[MCDF] Penumbra/Glamourer aren't available; can't save a snapshot.");
+            return null;
+        }
+
+        if(global::Brio.Config.ConfigurationService.Instance?.Configuration.Interface.SaveNearbyPlayerMcdfs != true)
+            return null;
+
+        try
+        {
+            var data = await CreatePlayerData(source, keepAllEffects: true).ConfigureAwait(false);
+            if(data == null)
+            {
+                Brio.Log.Warning($"[MCDF] Couldn't read {displayName} for a snapshot (locked, off-screen, or Penumbra returned nothing).");
+                return null;
+            }
+            return await WriteSnapshotFromDataAsync(data, displayName).ConfigureAwait(false);
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Warning(ex, $"[MCDF] Snapshot of {displayName} failed.");
+            return null;
+        }
+    }
+
+    /// <summary>Writes an already-built CharacterData to Documents/BillyBrio/Nearby Player MCDFs.</summary>
+    public async Task<string?> WriteSnapshotFromDataAsync(API.Data.CharacterData data, string displayName)
+    {
+        var folder = System.IO.Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+            "BillyBrio", "Nearby Player MCDFs");
+        Directory.CreateDirectory(folder);
+
+        var safe = string.Concat((displayName ?? "Player").Select(c =>
+            char.IsLetterOrDigit(c) || c == ' ' || c == '-' || c == '_' || c == '\'' ? c : '_')).Trim();
+        if(safe.Length == 0)
+            safe = "Player";
+
+        var path = System.IO.Path.Combine(folder, $"{safe} {DateTime.Now:yyyy-MM-dd HH-mm-ss}.mcdf");
+        var ok = await WriteCharacterDataToFileAsync(
+            data, $"{displayName} (saved by BillyBrio)", path).ConfigureAwait(false);
+        return ok ? path : null;
+    }
+
+    /// <summary>Serializes CharacterData to an .mcdf on disk (no second read of the actor).</summary>
+    internal async Task<bool> WriteCharacterDataToFileAsync(API.Data.CharacterData data, string description, string filePath)
+    {
+        var tempFilePath = filePath + ".tmp";
+        try
+        {
+            Brio.Log.Info($"Starting MCDF export to {filePath}...");
+            MareCharaFileData mareCharaFileData = new MareCharaFileData(_fileCacheService, description, data);
+            MareCharaFileHeader output = new(MareCharaFileHeader.CurrentVersion, mareCharaFileData);
+
+            await Task.Run(async () =>
+            {
+                using var fs = new FileStream(tempFilePath, FileMode.Create, FileAccess.ReadWrite, FileShare.None);
+                using var lz4 = new LZ4Stream(fs, LZ4StreamMode.Compress, LZ4StreamFlags.HighCompression);
+                using var writer = new BinaryWriter(lz4);
+                output.WriteToStream(writer);
+
+                foreach(var item in output.CharaFileData.Files)
+                {
+                    var file = _fileCacheService.GetFileCacheByHash(item.Hash)!;
+                    var fsRead = File.OpenRead(file.ResolvedFilepath);
+                    await using(fsRead.ConfigureAwait(false))
+                    {
+                        using var br = new BinaryReader(fsRead);
+                        byte[] buffer = new byte[item.Length];
+                        br.BaseStream.ReadExactly(buffer, 0, item.Length);
+                        writer.Write(buffer);
+                    }
+                }
+
+                writer.Flush();
+                await lz4.FlushAsync().ConfigureAwait(false);
+                await fs.FlushAsync().ConfigureAwait(false);
+                fs.Close();
+                File.Move(tempFilePath, filePath, true);
+                Brio.Log.Info("MCDF export complete!");
+            }).ConfigureAwait(false);
+            return File.Exists(filePath);
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Warning(ex, "Failure Saving Mare Chara File, deleting output");
+            try { File.Delete(tempFilePath); }
+            catch(Exception again) { Brio.Log.Debug(again, "Couldn't delete the half-saved MCDF."); }
+            return false;
         }
     }
 
@@ -513,55 +639,15 @@ public class MCDFService : IDisposable
 
     internal async Task<bool> SaveCharaFileAsync(string description, string filePath, IGameObject gameObject)
     {
-        var tempFilePath = filePath + ".tmp";
-
         try
         {
-            Brio.Log.Info("Starting MCDF export...");
-
             var data = await CreatePlayerData(gameObject).ConfigureAwait(false);
             if(data == null) return false;
-
-            MareCharaFileData mareCharaFileData = new MareCharaFileData(_fileCacheService, "", data);
-            MareCharaFileHeader output = new(MareCharaFileHeader.CurrentVersion, mareCharaFileData);
-
-            // Why do I need this and Mare didn't huh?!?
-            await Task.Run(async () =>
-            {
-                using var fs = new FileStream(tempFilePath, FileMode.Create, FileAccess.ReadWrite, FileShare.None);
-                using var lz4 = new LZ4Stream(fs, LZ4StreamMode.Compress, LZ4StreamFlags.HighCompression);
-                using var writer = new BinaryWriter(lz4);
-                output.WriteToStream(writer);
-
-                foreach(var item in output.CharaFileData.Files)
-                {
-                    var file = _fileCacheService.GetFileCacheByHash(item.Hash)!;
-
-                    var fsRead = File.OpenRead(file.ResolvedFilepath);
-                    await using(fsRead.ConfigureAwait(false))
-                    {
-                        using var br = new BinaryReader(fsRead);
-                        byte[] buffer = new byte[item.Length];
-                        br.BaseStream.ReadExactly(buffer, 0, item.Length); // half a file would only break when it's loaded
-                        writer.Write(buffer);
-                    }
-                }
-
-                writer.Flush();
-                await lz4.FlushAsync().ConfigureAwait(false);
-                await fs.FlushAsync().ConfigureAwait(false);
-                fs.Close();
-                File.Move(tempFilePath, filePath, true);
-
-                Brio.Log.Info("MCDF export complete!");
-            });
-            return true;
+            return await WriteCharacterDataToFileAsync(data, description, filePath).ConfigureAwait(false);
         }
         catch(Exception ex)
         {
-            Brio.Log.Warning(ex, "Failure Saving Mare Chara File, deleting output");
-            try { File.Delete(tempFilePath); }
-            catch(Exception again) { Brio.Log.Debug(again, "Couldn't delete the half-saved MCDF."); }
+            Brio.Log.Warning(ex, "Failure Saving Mare Chara File");
             return false;
         }
     }

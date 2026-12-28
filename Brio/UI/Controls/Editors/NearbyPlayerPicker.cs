@@ -114,11 +114,7 @@ public static class NearbyPlayerPicker
                             if(mcdf is not null)
                                 _ = Task.Run(async () =>
                                 {
-                                    // Ktisis-style: tell Penumbra this copy belongs to that player, so it
-                                    // wears their current mods live (works for synced players too).
-                                    // First, dress the copy the way they look on screen right now. Sync
-                                    // plugins dress people through Glamourer, which only changes the drawn
-                                    // model, so the copy would otherwise wear their plain in-game gear.
+                                    // Dress the copy the way they look on screen, then snapshot + apply full look.
                                     try { await CopyVisibleLookAsync(source, copy).ConfigureAwait(false); }
                                     catch(Exception ex) { Brio.Log.Warning(ex, "[Nearby] Couldn't copy how they look on screen."); }
 
@@ -128,22 +124,35 @@ public static class NearbyPlayerPicker
 
                                     await Task.Delay(1500).ConfigureAwait(false); // let the copy finish drawing
 
-                                    // Synced players (Mare and other sync services): the live link above shows
-                                    // their mods, but Brio never reads or saves their files, on purpose.
                                     bool locked;
                                     try { locked = mcdf.IsLockedBySyncService(source); }
                                     catch { locked = false; }
-                                    if(locked)
+
+                                    string? savedPath = null;
+                                    try
                                     {
-                                        Brio.Log.Info($"[Nearby] {(global::Brio.Services.ProblemReport.Who(source.Name.TextValue))} is synced through a sync service: their copy shows their mods live, nothing is saved.");
-                                        Brio.NotifyInfo(linked
-                                            ? $"{source.Name.TextValue} is synced: their copy shows their mods live while they're here, but can't be saved for scenes."
-                                            : $"{source.Name.TextValue} is synced through a sync service, so their mods can't be copied. The copy keeps their plain in-game look.");
-                                        return;
+                                        // Writes .mcdf from in-memory CharacterData *before* BillyBrio's
+                                        // Glamourer lock is applied to the copy in ApplyDataAsync.
+                                        savedPath = await mcdf.CopyLiveLookAsync(source, copy, saveSnapshot: true, snapshotName: source.Name.TextValue).ConfigureAwait(false);
+                                    }
+                                    catch(Exception ex)
+                                    {
+                                        Brio.Log.Warning(ex, "[Nearby] Couldn't copy live look / snapshot.");
                                     }
 
-                                    await mcdf.CopyLiveLookAsync(source, copy).ConfigureAwait(false);
-                                    await SaveMcdfForCopy(mcdf, source, copy).ConfigureAwait(false);
+                                    if(!string.IsNullOrEmpty(savedPath))
+                                        AttachMcdfToCopy(copy, source.Name.TextValue, savedPath);
+                                    else if(locked)
+                                    {
+                                        Brio.Log.Info($"[Nearby] {global::Brio.Services.ProblemReport.Who(source.Name.TextValue)} is Glamourer-locked: live look may work, no scene snapshot.");
+                                        Brio.NotifyInfo(linked
+                                            ? $"{source.Name.TextValue} is locked by Glamourer: their copy can show mods live, but couldn't be saved for scenes."
+                                            : $"{source.Name.TextValue} is locked by Glamourer, so their mods couldn't be saved for scenes.");
+                                    }
+                                    else
+                                    {
+                                        await SaveMcdfForCopy(mcdf, source, copy).ConfigureAwait(false);
+                                    }
                                 });
                         }
                         else
@@ -236,22 +245,48 @@ public static class NearbyPlayerPicker
         return entry.Path;
     }
 
-    /// <summary>Same for someone who was yoinked. Synced people are never read or saved.</summary>
+    /// <summary>
+    /// Yoink / manual: capture an MCDF of <paramref name="source"/> and attach it to the GPose copy
+    /// so scenes can restore them later. Tries even when Glamourer reports a lock; if the look cannot
+    /// be read, returns a completed task after logging (no silent skip).
+    /// </summary>
     internal static Task? KeepMcdfOf(IPlayerCharacter source, Dalamud.Game.ClientState.Objects.Types.ICharacter copy)
     {
         if(global::Brio.MCDF.Game.Services.MCDFService.Instance is not { } mcdf)
             return null;
+        return Task.Run(() => SaveMcdfForCopy(mcdf, source, copy));
+    }
+
+    /// <summary>Remember the path on the actor so scene capture always finds it (not only the address map).</summary>
+    private static void AttachMcdfToCopy(Dalamud.Game.ClientState.Objects.Types.ICharacter copy, string name, string path)
+    {
+        if(string.IsNullOrEmpty(path) || !System.IO.File.Exists(path))
+            return;
+
         try
         {
-            if(mcdf.IsLockedBySyncService(source))
-                return null;
+            _copyMcdfs[copy.Address] = (name, path);
+        }
+        catch { /* address may be gone */ }
+
+        try
+        {
+            if(Brio.TryGetService<Brio.Entities.EntityManager>(out var em)
+               && em.TryGetEntity(new Brio.Entities.Core.EntityId(copy), out var entity)
+               && entity is Brio.Entities.Actor.ActorEntity
+               && entity.TryGetCapability<Brio.Capabilities.Actor.ActorAppearanceCapability>(out var appearance))
+            {
+                appearance.HasMCDF = true;
+                appearance.McdfPath = path;
+            }
         }
         catch(Exception ex)
         {
-            Brio.Log.Debug(ex, "[Yoink] Couldn't tell if they're synced, so nothing is saved.");
-            return null;
+            Brio.Log.Debug(ex, "[Nearby] MCDF file was saved but couldn't be attached to the actor entity.");
         }
-        return Task.Run(() => SaveMcdfForCopy(mcdf, source, copy));
+
+        Brio.Log.Info($"[Nearby] Scene snapshot ready for {global::Brio.Services.ProblemReport.Who(name)}: {path}");
+        Brio.NotifyInfo($"Saved {name}'s look for scenes.");
     }
 
     private static async Task SaveMcdfForCopy(global::Brio.MCDF.Game.Services.MCDFService mcdf, IPlayerCharacter source, Dalamud.Game.ClientState.Objects.Types.ICharacter copy)
@@ -259,39 +294,38 @@ public static class NearbyPlayerPicker
         if(global::Brio.Config.ConfigurationService.Instance?.Configuration.Interface.SaveNearbyPlayerMcdfs != true)
             return;
 
-        string name = string.Empty;
-        nint copyAddress = 0;
-        try
-        {
-            name = source.Name.TextValue;
-            copyAddress = copy.Address;
-        }
-        catch
-        {
-            return;
-        }
+        string name;
+        try { name = source.Name.TextValue; }
+        catch { return; }
 
         await _exportGate.WaitAsync().ConfigureAwait(false);
         try
         {
-            var folder = NearbyMcdfFolder;
-            System.IO.Directory.CreateDirectory(folder);
-            var safe = string.Concat(name.Select(c => char.IsLetterOrDigit(c) || c == ' ' || c == '-' || c == '_' || c == '\'' ? c : '_')).Trim();
-            if(safe.Length == 0)
-                safe = "Player";
-            var path = System.IO.Path.Combine(folder, $"{safe} {DateTime.Now:yyyy-MM-dd HH-mm-ss}.mcdf");
+            Brio.Log.Info($"[Nearby] Saving an MCDF of {global::Brio.Services.ProblemReport.Who(name)} so scenes can bring them back.");
 
-            Brio.Log.Info($"[Nearby] Saving an MCDF of {(global::Brio.Services.ProblemReport.Who(name))} so scenes can bring them back.");
-            await mcdf.SaveCharaFileAsync($"{name} (saved by BillyBrio Nearby Player)", path, source).ConfigureAwait(false);
+            // Prefer reading the overworld source while they're still present (full Penumbra data).
+            string? path = await mcdf.SavePlayerSnapshotAsync(source, name).ConfigureAwait(false);
 
-            if(System.IO.File.Exists(path))
-                _copyMcdfs[copyAddress] = (name, path);
+            // If the source is Glamourer-locked, try the GPose copy (may still have readable data
+            // if BillyBrio has not locked it yet, or if Penumbra still exposes paths).
+            if(string.IsNullOrEmpty(path))
+            {
+                Brio.Log.Info($"[Nearby] Source snapshot failed for {name}; trying the GPose copy.");
+                path = await mcdf.SavePlayerSnapshotAsync(copy, name).ConfigureAwait(false);
+            }
+
+            if(!string.IsNullOrEmpty(path) && System.IO.File.Exists(path))
+                AttachMcdfToCopy(copy, name, path);
             else
-                Brio.Log.Warning($"[Nearby] The MCDF of {(global::Brio.Services.ProblemReport.Who(name))} wasn't saved.");
+            {
+                Brio.Log.Warning($"[Nearby] The MCDF of {global::Brio.Services.ProblemReport.Who(name)} wasn't saved.");
+                Brio.NotifyError($"Couldn't save {name}'s look for scenes. If Glamourer has them locked, unlock or use a non-locked source.");
+            }
         }
         catch(Exception ex)
         {
-            Brio.Log.Warning(ex, $"[Nearby] Couldn't save an MCDF of {(global::Brio.Services.ProblemReport.Who(name))}.");
+            Brio.Log.Warning(ex, $"[Nearby] Couldn't save an MCDF of {global::Brio.Services.ProblemReport.Who(name)}.");
+            Brio.NotifyError($"Couldn't save {name}'s look for scenes.");
         }
         finally
         {

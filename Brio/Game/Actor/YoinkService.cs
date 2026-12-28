@@ -238,7 +238,7 @@ public unsafe class YoinkService : IDisposable
                 SourceIndex = person.ObjectIndex,
                 SourceId = person.GameObjectId,
                 Name = person.Name.TextValue.Length > 0 ? person.Name.TextValue : "Someone",
-                KeepMcdf = people.Count == 1 && person is IPlayerCharacter,
+                KeepMcdf = person is IPlayerCharacter, // every player: scene snapshot for reload after they leave
                 // Right now, for everyone, even the ones who have to wait their turn.
                 Moment = Moment.Read((NativeCharacter*)person.Address),
             });
