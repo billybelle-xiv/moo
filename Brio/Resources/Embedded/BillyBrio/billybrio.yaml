@@ -450,7 +450,13 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.14"
+    date: "December 28th 2026"
+    tagline: "Save locked looks"
+    items:
+      - "Right-click Save MCDF (and Nearby/Yoink snapshots) can read friends who are Glamourer-locked by a sync service. The lock only blocks changing a look, not saving one."
   - version: "1.1.13"
+
     date: "December 28th 2026"
     tagline: "Build fixes"
     items:

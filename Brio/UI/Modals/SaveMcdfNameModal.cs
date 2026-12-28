@@ -132,7 +132,7 @@ public class SaveMcdfNameModal : Modal
                 if(ok)
                     _toastGui.ShowNormal($"Saved MCDF as {Path.GetFileName(path)}");
                 else
-                    _toastGui.ShowError("Couldn't save the MCDF. Make sure they're on screen and not locked.");
+                    _toastGui.ShowError("Couldn't save the MCDF. Make sure they're on screen (drawn) and Penumbra can see their mods.");
             }).ConfigureAwait(false);
 
             if(ok)

@@ -757,14 +757,12 @@ public class MCDFService : IDisposable
             totalWaitTime -= 50;
         }
 
-        // Make sure Brio can't MCDF if the actor had a "Mare" actor loaded on it by cheaking for lock from glamourer
+        // Sync services (Mare etc.) lock looks in Glamourer so other plugins can't *change* them.
+        // That must not block *reading* an MCDF of someone you're looking at — Penumbra still has their
+        // paths, and GetStateBase64 often still returns the design. Only Apply should care about locks
+        // on the target (see SaveOrSay / apply paths).
         if(_glamourerService.CheckForLock(playerRelatedObject))
-        {
-            Brio.Log.Information("Unable to apply MCDF, Actor is Locked by Glamourer");
-            Brio.NotifyError("Unable to apply MCDF! Actor is Locked! Are you using a sync service?!");
-
-            throw new Exception("Glamourer has Lock");
-        }
+            Brio.Log.Debug("Glamourer reports a lock on {obj}; still reading for MCDF (Penumbra + design if available).", playerRelatedObject);
 
         ct.ThrowIfCancellationRequested();
 
