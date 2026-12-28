@@ -450,6 +450,11 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.42"
+    date: "December 28th 2026"
+    tagline: "Match on Name and InternalName"
+    items:
+      - "Right-click Save MCDF now matches plugins by both Name and InternalName, and logs IsLoaded when instance is null."
   - version: "1.1.41"
     date: "December 28th 2026"
     tagline: "Dump PluginManager InternalNames"

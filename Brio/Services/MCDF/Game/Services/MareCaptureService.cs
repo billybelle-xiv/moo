@@ -182,7 +182,7 @@ public class MareCaptureService
                 return FindLoadedPluginFallback(key);
 
             var normKey = Normalize(key);
-            // Dump InternalNames once to see actual values.
+            // Dump names once.
             if(!_dumpedNames)
             {
                 _dumpedNames = true;
@@ -191,24 +191,28 @@ public class MareCaptureService
                 {
                     if(item is null) continue;
                     var n = GetStringProp(item, "InternalName");
+                    var dn = GetStringProp(item, "Name");
                     if(!string.IsNullOrEmpty(n))
-                        names.Add(n);
+                        names.Add($"{n}/{dn}");
                 }
-                Brio.Log.Info("[MCDF] PluginManager InternalNames: {names}", string.Join(", ", names.Take(40)));
+                Brio.Log.Info("[MCDF] PluginManager names: {names}", string.Join(", ", names.Take(50)));
             }
             foreach(var t in installed)
             {
                 if(t is null) continue;
                 var internalName = GetStringProp(t, "InternalName");
-                if(Normalize(internalName) != normKey)
+                var displayName = GetStringProp(t, "Name");
+                // Match on either InternalName or Name.
+                if(Normalize(internalName) != normKey && Normalize(displayName) != normKey)
                     continue;
 
-                // LocalDevPlugin inherits from LocalPlugin; instance is on the base.
+                var isLoaded = GetProperty(t, "IsLoaded") is bool loaded && loaded;
                 var type = t.GetType().Name == "LocalDevPlugin" ? t.GetType().BaseType! : t.GetType();
                 var instance = type.GetField("instance", BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(t);
                 if(instance is not null)
                     return instance;
-                Brio.Log.Info("[MCDF] PluginManager found {key} but instance was null", key);
+                Brio.Log.Info("[MCDF] PluginManager matched {key} (InternalName={internal}, Name={name}, IsLoaded={loaded}) but instance null",
+                    key, internalName, displayName, isLoaded);
             }
             Brio.Log.Info("[MCDF] PluginManager did not find {key} in InstalledPlugins", key);
         }
