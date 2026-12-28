@@ -450,6 +450,11 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.32"
+    date: "December 28th 2026"
+    tagline: "Reflection only"
+    items:
+      - "Right-click Save MCDF now only uses the sync-service reflection path (same as Snappy). The GPose fallback has been removed."
   - version: "1.1.31"
     date: "December 28th 2026"
     tagline: "Longer GPose fallback wait"

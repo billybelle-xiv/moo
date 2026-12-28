@@ -127,8 +127,7 @@ public class SaveMcdfNameModal : Modal
                 path = Path.Combine(SavedMcdfFolder, $"{name} {DateTime.Now:yyyy-MM-dd HH-mm-ss}.mcdf");
 
             var description = $"{_playerName} (saved by BillyBrio)";
-            // Right-click outside GPose: temporarily enter GPose, clone+link like Nearby/Yoink,
-            // capture from the unlocked copy, then leave. Gives the full modded look.
+            // Reflection into the loaded sync service for the full package.
             var data = await CaptureFullLookAsync(source).ConfigureAwait(false);
             var ok = data != null && await _mcdfService.WriteCharacterDataToFileAsync(data, description, path).ConfigureAwait(false);
 
@@ -137,7 +136,7 @@ public class SaveMcdfNameModal : Modal
                 if(ok)
                     _toastGui.ShowNormal($"Saved MCDF as {Path.GetFileName(path)}");
                 else
-                    _toastGui.ShowError("Couldn't save the MCDF. Make sure they're on screen (drawn) and Penumbra can see their mods.");
+                    _toastGui.ShowError("Couldn't save the MCDF. They must be paired on a supported sync service (PlayerSync, Lightless, Sundouleia, etc.).");
             }).ConfigureAwait(false);
 
             if(ok)
@@ -162,99 +161,20 @@ public class SaveMcdfNameModal : Modal
     /// </summary>
     private async Task<global::Brio.MCDF.API.Data.CharacterData?> CaptureFullLookAsync(IGameObject source)
     {
-        // Try Mare first — it has the full package cached outside GPose.
+        // Reflection into the loaded sync service (same approach as Snappy).
+        // This is the only path that can get the full package outside GPose.
         if(Brio.TryGetService<MareCaptureService>(out var mare))
         {
             var mareData = await _framework.RunOnFrameworkThread(() => mare.TryCapture(source)).ConfigureAwait(false);
             if(mareData is not null && mareData.FileReplacements.Count > 0)
             {
-                Brio.Log.Info("[MCDF] Using Mare package: {n} files", mareData.FileReplacements.Count);
+                Brio.Log.Info("[MCDF] Using sync package: {n} files", mareData.FileReplacements.Count);
                 return await BuildFromMareAsync(source, mareData).ConfigureAwait(false);
             }
         }
 
-        if(!Brio.TryGetService<GPoseService>(out var gpose) || !Brio.TryGetService<ActorSpawnService>(out var spawn))
-            return await _mcdfService.CreatePlayerData(source, keepAllEffects: true).ConfigureAwait(false);
-
-        // Try unlocking Glamourer so GetState returns the design.
-        if(Brio.TryGetService<GlamourerService>(out var glam))
-        {
-            try { await _framework.RunOnFrameworkThread(() => glam.UnlockOnly(source)).ConfigureAwait(false); }
-            catch { /* locked by another key is fine */ }
-        }
-
-        bool wasInGPose = gpose.IsGPosing;
-        ICharacter? tempCopy = null;
-
-        try
-        {
-            if(!wasInGPose)
-            {
-                Brio.Log.Info("[MCDF] Right-click outside GPose — brief enter to capture full look.");
-                await _framework.RunOnFrameworkThread(() => gpose.EnterGPose()).ConfigureAwait(false);
-                for(int i = 0; i < 40 && !gpose.IsGPosing; i++)
-                    await Task.Delay(50).ConfigureAwait(false);
-                if(!gpose.IsGPosing)
-                {
-                    Brio.Log.Warning("[MCDF] Couldn't enter GPose; falling back to direct read.");
-                    return await _mcdfService.CreatePlayerData(source, keepAllEffects: true).ConfigureAwait(false);
-                }
-            }
-
-            bool cloned = false;
-            await _framework.RunOnFrameworkThread(() =>
-            {
-                cloned = source is ICharacter ic && spawn.CloneCharacter(ic, out tempCopy, SpawnFlags.CopyPosition | SpawnFlags.InFrontOfCamera, disableSpawnCompanion: true);
-            }).ConfigureAwait(false);
-
-            if(!cloned || tempCopy is null)
-            {
-                Brio.Log.Warning("[MCDF] Couldn't spawn temporary copy; falling back to direct read.");
-                return await _mcdfService.CreatePlayerData(source, keepAllEffects: true).ConfigureAwait(false);
-            }
-
-            await Task.Delay(500).ConfigureAwait(false);
-
-            try { await _mcdfService.LinkCopyToPlayerAsync(source, tempCopy).ConfigureAwait(false); }
-            catch(Exception ex) { Brio.Log.Debug(ex, "[MCDF] Temporary link failed."); }
-
-            if(Brio.TryGetService<GlamourerService>(out var glam2))
-            {
-                try { await _framework.RunOnFrameworkThread(() => glam2.CopyTo(source, tempCopy)).ConfigureAwait(false); }
-                catch { /* locked is fine */ }
-            }
-
-            // Give Penumbra time to finish applying the full mod set to the temporary copy.
-            await Task.Delay(1500).ConfigureAwait(false);
-            try { await _mcdfService.LinkCopyToPlayerAsync(source, tempCopy).ConfigureAwait(false); }
-            catch { /* ignore */ }
-
-            // Force a redraw so resources fully resolve, then wait again.
-            try
-            {
-                if(Brio.TryGetService<PenumbraService>(out var pen))
-                    await _framework.RunOnFrameworkThread(() => pen.Redraw(tempCopy)).ConfigureAwait(false);
-            }
-            catch { /* redraw optional */ }
-
-            await Task.Delay(2000).ConfigureAwait(false);
-
-            Brio.Log.Info("[MCDF] Reading full look from temporary GPose copy (after extended wait).");
-            return await _mcdfService.CreatePlayerData(tempCopy, keepAllEffects: true).ConfigureAwait(false);
-        }
-        finally
-        {
-            if(tempCopy is not null)
-            {
-                try { await _framework.RunOnFrameworkThread(() => spawn.DestroyObject(tempCopy)).ConfigureAwait(false); }
-                catch { /* ignore */ }
-            }
-            if(!wasInGPose && gpose.IsGPosing)
-            {
-                try { await _framework.RunOnFrameworkThread(() => gpose.ExitGPose()).ConfigureAwait(false); }
-                catch { /* ignore */ }
-            }
-        }
+        Brio.Log.Warning("[MCDF] No sync service returned a package for this player. They must be paired on a supported service (PlayerSync, Lightless Sync, Sundouleia, etc.).");
+        return null;
     }
 
     private static unsafe bool TryCopyVisibleLook(IPlayerCharacter source, ICharacter copy)
