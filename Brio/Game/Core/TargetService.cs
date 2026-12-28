@@ -1,4 +1,5 @@
-﻿using Brio.Config;
+﻿using Brio.Game.Actor.Extensions;
+using Brio.Config;
 using Brio.Entities;
 using Brio.Entities.Actor;
 using Brio.Game.GPose;
@@ -82,7 +83,7 @@ public unsafe class TargetService : MediatorSubscriberBase
     public bool IsSelf(IGameObject gameObject)
     {
         var playerChar = _dalamudService.GetPlayerCharacter();
-        return playerChar is not null && gameObject is not null && string.Equals(playerChar.Name.TextValue, gameObject.Name.TextValue, StringComparison.Ordinal);
+        return playerChar is not null && gameObject is not null && string.Equals(playerChar.PlainName(), gameObject.PlainName(), StringComparison.Ordinal);
     }
 
     public (bool CanApply, string TargetName, IGameObject GameObject) CanApplyMCDFToTarget()

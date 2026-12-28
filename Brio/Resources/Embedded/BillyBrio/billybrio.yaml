@@ -57,6 +57,7 @@ guide:
       - "Drag the scrubber to the moment you like. It pauses there."
     items:
       - "GPose starts with your character in its idle stance instead of carrying over whatever emote you were doing (Settings: Start GPose in your idle stance)."
+      - "Were you being carried with Slappy & Grabby? Then your GPose copy floats along and its bones won't move. Press Stuck being carried? Let go at the top of Animation Control (it's only there while that plugin runs)."
       - "Idle row (top of Animation Control): every /cpose stance. Pick standing, weapon drawn, sitting in a chair or on the ground, or sleeping, and click a number."
       - "Emote picker: every body emote by name, with icons and a search box. Click one to play it. Star your favorites to keep them at the top; your recent ones are listed too."
       - "Play on every selected actor: one click plays the emote on everyone you've selected, for group shots."
@@ -335,7 +336,7 @@ guide:
       - "Click something to spawn it. Move, turn and resize it like anything else."
     items:
       - "Try one at a time is on at first: the next thing you click replaces the last one. Press Keep this one when you like it."
-      - "Most things only have the short names from the game's files, so the pictures tell you the most. The star keeps your favorites at the top of the Catalog."
+      - "Search for what it is (barrel, lantern, cherry blossom), its color, its size or where it stands. The pictures tell you the rest. The star keeps your favorites at the top of the Catalog."
       - "Named things are the ones the game gave a real name, like an event's big tree."
       - "Early version: some pieces look a little different away from home, and some won't show up at all."
 
@@ -411,6 +412,18 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.1"
+    date: "December 27th 2026"
+    tagline: "The whole world, with names"
+    testing: true
+    items:
+      - "New: From Another Place opens right away. The list of over 83,000 things comes with BillyBrio now, so it doesn't have to look around the world first, and it has duties and story places too."
+      - "New: real names. Holiday decorations and small props were named one by one from their pictures (try pool float, jack-o'-lantern or watermelon), and most other things say what they are, like Big green tree, New Gridania."
+      - "Fixed: groups (things made of several pieces, like a whole market stall) never had a picture. Water, glass and light beams have one now too."
+      - "Fixed: if Slappy & Grabby was carrying you when you opened GPose, you floated along and your bones wouldn't move. Press Stuck being carried? Let go in Animation Control, or pick an idle stance."
+      - "Test this: get carried, open GPose, open your Animation Control and press Let go. You should stand still, and your bones should move again."
+      - "Test this: open From Another Place, search for a stall or a house, and see if the groups have pictures."
+
   - version: "1.1.0"
     date: "December 27th 2026"
     tagline: "Breathe in"

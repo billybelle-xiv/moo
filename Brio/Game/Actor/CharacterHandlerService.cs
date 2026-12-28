@@ -1,4 +1,5 @@
-﻿using Brio.Game.Core;
+﻿using Brio.Game.Actor.Extensions;
+using Brio.Game.Core;
 using Brio.Game.GPose;
 using Brio.IPC;
 using Dalamud.Game.ClientState.Objects.Types;
@@ -85,7 +86,7 @@ public class CharacterHandlerService : IDisposable
     {
         if(obj is null) return;
 
-        _glamourerService.UnlockAndRevertCharacterByName(obj.Name.TextValue);
+        _glamourerService.UnlockAndRevertCharacterByName(obj.PlainName());
         _glamourerService.UnlockAndRevertCharacter(obj);
 
         _customizePlusService.RemoveTemporaryProfile(obj);

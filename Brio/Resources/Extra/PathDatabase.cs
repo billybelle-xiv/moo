@@ -181,7 +181,7 @@ public sealed partial class PathIndex
         { "fnt",  "Furniture"       },
         { "rub",  "Rubble"          },
         { "cin",  "Coins"           },
-        { "lsf",  "Landscape"       },
+        { "lsf",  "Light"           },
         { "arf",  "Miscellaneous"   },
         { "ter",  "Terrain"   }, { "plt",  "Foliage"  }, { "bsh",  "Foliage"        },
         { "gren", "Foliage"   },

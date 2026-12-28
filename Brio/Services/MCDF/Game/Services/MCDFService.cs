@@ -1,4 +1,5 @@
-﻿using Brio.Config;
+﻿using Brio.Game.Actor.Extensions;
+using Brio.Config;
 using Brio.Game.Actor;
 using Brio.Game.Core;
 using Brio.Game.GPose;
@@ -142,7 +143,7 @@ public class MCDFService : IDisposable
 
         bool applied = false;
 
-        var name = gameObject.Name.TextValue;
+        var name = gameObject.PlainName();
         var header = LoadedMcdfHeader; // the file asked for now, also when another one is opened meanwhile
 
         Interlocked.Increment(ref _currentApplicationCount);
@@ -173,7 +174,7 @@ public class MCDFService : IDisposable
                 await _framework.RunOnTick(async () =>
                  {
                      var playerChar = await _dalamudService.GetPlayerCharacterAsync().ConfigureAwait(false);
-                     isSelf = playerChar is not null && string.Equals(playerChar.Name.TextValue, name, StringComparison.Ordinal);
+                     isSelf = playerChar is not null && string.Equals(playerChar.PlainName(), name, StringComparison.Ordinal);
                  });
 
                 if(isSelf)
@@ -453,7 +454,7 @@ public class MCDFService : IDisposable
             data.GlamourerData.TryGetValue(API.Data.Enum.ObjectKind.Player, out var glamourer);
             data.CustomizePlusData.TryGetValue(API.Data.Enum.ObjectKind.Player, out var customize);
 
-            var name = await _framework.RunOnFrameworkThread(() => target.Name.TextValue).ConfigureAwait(false);
+            var name = await _framework.RunOnFrameworkThread(() => target.PlainName()).ConfigureAwait(false);
             Brio.Log.Info($"[Nearby] Copying their look onto {name}: {modPaths.Count} modded files.");
 
             await ApplyDataAsync(Guid.NewGuid(), (name, target), false, string.Empty, modPaths,

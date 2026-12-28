@@ -1,5 +1,6 @@
 using Dalamud.Plugin.Services;
 using Lumina.Data.Files;
+using Lumina.Data.Parsing;
 using Lumina.Data.Parsing.Layer;
 using System;
 using System.Buffers.Binary;
@@ -20,16 +21,22 @@ public sealed class ModelReader(IDataManager dataManager)
     /// <summary>Everything a model or group is made of. Empty when there's nothing to draw.</summary>
     public List<ModelPicture.Part> Read(string path)
     {
+        var parts = Read(path, false);
+        return parts.Count > 0 ? parts : Read(path, true); // nothing solid: then it's water, glass, fog or a light beam
+    }
+
+    private List<ModelPicture.Part> Read(string path, bool thin)
+    {
         var parts = new List<ModelPicture.Part>();
         int room = MostTriangles;
         if(path.EndsWith(".sgb", StringComparison.OrdinalIgnoreCase))
-            ReadGroup(path, Matrix4x4.Identity, parts, ref room, 0);
+            ReadGroup(path, Matrix4x4.Identity, parts, ref room, 0, thin);
         else if(path.EndsWith(".mdl", StringComparison.OrdinalIgnoreCase))
-            ReadModel(path, Matrix4x4.Identity, parts, ref room);
+            ReadModel(path, Matrix4x4.Identity, parts, ref room, thin);
         return parts;
     }
 
-    private void ReadGroup(string path, Matrix4x4 place, List<ModelPicture.Part> parts, ref int room, int depth)
+    private void ReadGroup(string path, Matrix4x4 place, List<ModelPicture.Part> parts, ref int room, int depth, bool thin)
     {
         if(depth > 4 || !dataManager.FileExists(path) || dataManager.GetFile<SgbFile>(path) is not { LayerGroups: { } groups })
             return;
@@ -41,10 +48,11 @@ public sealed class ModelReader(IDataManager dataManager)
                 {
                     if(room <= 0)
                         return;
-                    if(thing.Object is LayerCommon.BGInstanceObject { IsVisible: not 0 } model && !string.IsNullOrEmpty(model.AssetPath))
-                        ReadModel(model.AssetPath, Spot(thing.Transform) * place, parts, ref room);
+                    // (whether it's visible says nothing in here: every piece of a group is written down as hidden)
+                    if(thing.Object is LayerCommon.BGInstanceObject model && !string.IsNullOrEmpty(model.AssetPath))
+                        ReadModel(model.AssetPath, Spot(thing.Transform) * place, parts, ref room, thin);
                     else if(thing.Object is LayerCommon.SharedGroupInstanceObject inner && !string.IsNullOrEmpty(inner.AssetPath))
-                        ReadGroup(inner.AssetPath, Spot(thing.Transform) * place, parts, ref room, depth + 1);
+                        ReadGroup(inner.AssetPath, Spot(thing.Transform) * place, parts, ref room, depth + 1, thin);
                 }
             }
         }
@@ -55,7 +63,7 @@ public sealed class ModelReader(IDataManager dataManager)
             * Matrix4x4.CreateRotationX(t.Rotation.X) * Matrix4x4.CreateRotationY(t.Rotation.Y) * Matrix4x4.CreateRotationZ(t.Rotation.Z)
             * Matrix4x4.CreateTranslation(t.Translation.X, t.Translation.Y, t.Translation.Z);
 
-    private void ReadModel(string path, Matrix4x4 place, List<ModelPicture.Part> parts, ref int room)
+    private void ReadModel(string path, Matrix4x4 place, List<ModelPicture.Part> parts, ref int room, bool thin)
     {
         if(!dataManager.FileExists(path) || dataManager.GetFile<MdlFile>(path) is not { } model || model.Lods.Length == 0)
             return;
@@ -63,7 +71,7 @@ public sealed class ModelReader(IDataManager dataManager)
         var data = model.Data;
         var near = model.Lods[0];
         uint vertices = model.FileHeader.VertexOffset[0], indices = model.FileHeader.IndexOffset[0];
-        for(int m = near.MeshIndex; m < near.MeshIndex + near.MeshCount && m < model.Meshes.Length; m++)
+        foreach(int m in Meshes(model, near, thin))
         {
             var mesh = model.Meshes[m];
             if(room <= 0 || mesh.VertexCount == 0 || mesh.IndexCount < 3 || m >= model.VertexDeclarations.Length)
@@ -98,6 +106,26 @@ public sealed class ModelReader(IDataManager dataManager)
             room -= triangles.Length / 3;
             parts.Add(new ModelPicture.Part(points, uvs, triangles, PaintOf(model, mesh.MaterialIndex)));
         }
+    }
+
+    private static IEnumerable<int> Meshes(MdlFile model, MdlStructs.LodStruct near, bool thin)
+    {
+        var ranges = new List<(int Start, int Count)>();
+        if(!thin)
+            ranges.Add((near.MeshIndex, near.MeshCount));
+        else
+        {
+            ranges.Add((near.WaterMeshIndex, near.WaterMeshCount));
+            ranges.Add((near.VerticalFogMeshIndex, near.VerticalFogMeshCount));
+            if(model.ExtraLods is { Length: > 0 } extra)
+            {
+                ranges.Add((extra[0].GlassMeshIndex, extra[0].GlassMeshCount));
+                ranges.Add((extra[0].LightShaftMeshIndex, extra[0].LightShaftMeshCount));
+            }
+        }
+        foreach(var (start, count) in ranges)
+            for(int m = start; m < start + count && m < model.Meshes.Length; m++)
+                yield return m;
     }
 
     internal static int[] Triangles(ReadOnlySpan<byte> data, long start, int count, int points)

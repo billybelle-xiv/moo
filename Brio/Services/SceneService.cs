@@ -901,7 +901,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
             // Brio's own list of spawned actors isn't reliable (it can end up empty),
             // so go by what's actually in GPose: remove every GPose actor except
             // your own character, like "Override Current Scene" does minus you.
-            var playerName = _objectTable.LocalPlayer?.Name.TextValue;
+            var playerName = _objectTable.LocalPlayer?.PlainName();
             int removed = 0, kept = 0, hiddenOthers = 0;
 
             for(int i = ActorTableHelpers.GPoseStart; i <= ActorTableHelpers.GPoseEnd; i++)
@@ -912,7 +912,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
 
                 bool isYou = playerName is not null
                     && obj.ObjectKind == Dalamud.Game.ClientState.Objects.Enums.ObjectKind.Pc
-                    && obj.Name.TextValue == playerName;
+                    && obj.PlainName() == playerName;
 
                 if(isYou)
                 {

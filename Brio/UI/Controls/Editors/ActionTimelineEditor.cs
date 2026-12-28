@@ -2,6 +2,7 @@
 using Brio.Config;
 using Brio.Entities;
 using Brio.Files;
+using Brio.Game.Actor;
 using Brio.Game.Actor.Extensions;
 using Brio.Game.Cutscene;
 using Brio.Game.GPose;
@@ -89,6 +90,7 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
         ImBrio.SeparatorText("Current Animation");
 
         DrawIdlePoses(); // most used: first
+        DrawLetGo();
         DrawEmotePicker();
         DrawBaseOverride();
         DrawBlend();
@@ -524,6 +526,32 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
         }
     }
 
+    // Only there while Slappy & Grabby runs and could be holding this one.
+    private void DrawLetGo()
+    {
+        if(!LetGo.CanHold(_capability.Character))
+            return;
+        if(ImGui.Button("Stuck being carried? Let go###let_go", new Vector2(MaxItemWidth, 0)))
+        {
+            try
+            {
+                if(LetGo.Free(_capability.Character))
+                {
+                    if(_capability.HasBaseOverride)
+                        _capability.ResetBaseOverride();
+                    if(_capability.SpeedMultiplier == 0f || _capability.IsPaused)
+                        _capability.ResetOverallSpeedOverride();
+                    LetGo.StandUp(_capability.Character);
+                }
+            }
+            catch(Exception ex)
+            {
+                Brio.Log.Warning(ex, "[BillyBrio] Couldn't let go of someone.");
+            }
+        }
+        ImBrio.AttachToolTip("Slappy & Grabby still carries or holds this copy in GPose, so it floats and its bones won't move.\nThis makes it let go of this copy and stands it up, so you can pose it. The real you stays carried for after GPose.");
+    }
+
     private unsafe void SetIdlePose(FFXIVClientStructs.FFXIV.Client.Game.Control.EmoteController.PoseType kind, byte index)
     {
         try
@@ -534,6 +562,8 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
             if(_capability.SpeedMultiplier == 0f || _capability.IsPaused)
                 _capability.ResetOverallSpeedOverride();
 
+            if(LetGo.Free(_capability.Character))
+                LetGo.StandUp(_capability.Character);
             var chara = _capability.Character.Native();
             chara->EmoteController.SetPose((int)kind, index);
         }

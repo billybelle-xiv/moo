@@ -27,6 +27,7 @@ public sealed class WorldCatalog : IDisposable
     public const int Across = 8; // pictures per row and column of a sheet
     private const int PerSheet = Across * Across;
     private const int Side = Across * ModelPicture.Size;
+    private const int Looks = 1; // goes up when more things can have a picture: those without one get another try
     private static readonly Guid s_jpeg = new("19e4a5aa-5662-4fc5-a0c0-1758028e1057");
 
     public sealed class Entry
@@ -45,6 +46,7 @@ public sealed class WorldCatalog : IDisposable
         public string Color { get; set; } = "";
         public int Sheet { get; set; } // 0: no picture
         public int Cell { get; set; }
+        public int Looked { get; set; } // which way of looking it was, see Looks
     }
 
     private readonly PlaceCatalog _places;
@@ -176,8 +178,8 @@ public sealed class WorldCatalog : IDisposable
     {
         lock(_lock)
             return _betterNames.TryGetValue(path, out var better) ? better
-                : _shipped.TryGetValue(path, out var known) && known.Name.Length > 0 ? known.Name
-                : _known.TryGetValue(path, out var entry) && entry.Name.Length > 0 ? entry.Name : null;
+                : _shipped.TryGetValue(path, out var known) && known.Name.Length > 0 && !(known.Width == 0f && _known.TryGetValue(path, out var own) && own.Sheet > 0) ? known.Name
+                : _known.TryGetValue(path, out var entry) && entry.Name.Length > 0 ? entry.Name : null; // (yours knows more when it has a picture and the other one doesn't)
     }
 
     /// <summary>The whole world from the list that comes with the plugin, without looking around first. Null when there is none.</summary>
@@ -286,12 +288,13 @@ public sealed class WorldCatalog : IDisposable
         lock(_lock)
         {
             var seen = new HashSet<string>(StringComparer.Ordinal);
+            var again = _known.Values.Where(e => e.Sheet == 0 && e.Kind != "Effect" && e.Looked < Looks).ToDictionary(e => e.Path, StringComparer.Ordinal);
             foreach(var piece in world.Everything.OrderBy(p => seasonOf.ContainsKey(p.Path) ? 0 : p.Group == PlaceCatalog.Named ? 1 : 2))
             {
                 if(!seen.Add(piece.Path))
                     continue;
                 Total++;
-                if(_known.TryGetValue(piece.Path, out var had))
+                if(!again.ContainsKey(piece.Path) && _known.TryGetValue(piece.Path, out var had))
                 {
                     Done++;
                     if(had.Scale.Length != 3) // from before this was written down
@@ -303,12 +306,23 @@ public sealed class WorldCatalog : IDisposable
                 else
                     todo.Add(piece);
             }
-            foreach(var entry in _known.Values)
+            // Also from places that aren't looked at this time.
+            foreach(var entry in again.Values)
+            {
+                if(!seen.Add(entry.Path))
+                    continue;
+                Total++;
+                if(entry.Season.Length > 0)
+                    seasonOf.TryAdd(entry.Path, entry.Season);
+                todo.Add(new PlaceCatalog.Piece(entry.Kind == "Group" ? ObjectPathKind.SharedGroup : ObjectPathKind.Model, entry.Path, entry.Name, entry.Group,
+                    entry.Scale is [var x, var y, var z] ? new Vector3(x, y, z) : Vector3.One, entry.Count, entry.Places));
+            }
+            foreach(var entry in _known.Values.Where(e => !again.ContainsKey(e.Path)))
             {
                 sheet = Math.Max(sheet, entry.Sheet);
                 CountName(used, entry.Name);
             }
-            WithoutPicture = _known.Values.Count(e => e.Sheet == 0);
+            WithoutPicture = _known.Values.Count(e => e.Sheet == 0 && !again.ContainsKey(e.Path));
             if(older)
             {
                 File.WriteAllLines(IndexFile + ".new", _known.Values.Select(e => JsonSerializer.Serialize(e)));
@@ -331,7 +345,7 @@ public sealed class WorldCatalog : IDisposable
             foreach(var (entry, picture) in results) // in order, so the numbers behind the names make sense
             {
                 if(batch.First(p => p.Path == entry.Path).Group != PlaceCatalog.Named)
-                    entry.Name = Numbered(used, entry.Name);
+                    entry.Name = ThingNames.Numbered(used, entry.Name);
                 if(picture is null)
                     plain.Add(entry);
                 else
@@ -360,6 +374,7 @@ public sealed class WorldCatalog : IDisposable
             Places = piece.From,
             Count = piece.Count,
             Scale = [piece.Scale.X, piece.Scale.Y, piece.Scale.Z],
+            Looked = Looks,
         };
 
         ModelPicture.Result? picture = null;
@@ -382,32 +397,8 @@ public sealed class WorldCatalog : IDisposable
             (entry.Width, entry.Height, entry.Depth) = (size.X, size.Y, size.Z);
             entry.Color = ModelPicture.ColorName(picture.Color);
         }
-        entry.Name = piece.Group == PlaceCatalog.Named ? piece.Name : NameFor(entry, picture is null ? "" : ModelPicture.SizeName(size));
+        entry.Name = piece.Group == PlaceCatalog.Named ? piece.Name : ThingNames.NameFor(entry.Path, entry.Kind, entry.Group, entry.Color, entry.Season, entry.Places, size);
         return (entry, picture?.Rgba);
-    }
-
-    /// <summary>"Big green tree, New Gridania".</summary>
-    internal static string NameFor(Entry entry, string size)
-    {
-        var what = entry.Kind == "Effect" ? "effect" : entry.Group switch
-        {
-            "Other" or "Object" or "Miscellaneous" or "Item" or "Unknown" or "" => entry.Kind == "Group" ? "decoration" : "object",
-            "Nature" => "plant or rock",
-            "Foliage" => "plant",
-            "Base" => "stand",
-            "Structure" or "Landscape" or "Terrain" => entry.Group.ToLowerInvariant(),
-            _ => entry.Group.ToLowerInvariant()
-        };
-        int comma = entry.Places.IndexOf(',');
-        var where = entry.Season.Length > 0 ? entry.Season : comma > 0 ? entry.Places[..comma] : entry.Places;
-        var name = string.Join(' ', new[] { size, entry.Color, what }.Where(w => w.Length > 0));
-        return $"{char.ToUpperInvariant(name[0])}{name[1..]}{(where.Length > 0 ? $", {where}" : "")}";
-    }
-
-    private static string Numbered(Dictionary<string, int> used, string name)
-    {
-        int n = used[name] = used.GetValueOrDefault(name) + 1;
-        return n == 1 ? name : $"{name} #{n}";
     }
 
     private static void CountName(Dictionary<string, int> used, string name)

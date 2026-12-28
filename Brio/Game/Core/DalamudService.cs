@@ -1,4 +1,5 @@
-﻿using Brio.Game.GPose;
+﻿using Brio.Game.Actor.Extensions;
+using Brio.Game.GPose;
 using Brio.Services;
 using Brio.Services.MediatorMessages;
 using Dalamud.Game.ClientState.Conditions;
@@ -139,7 +140,7 @@ public class DalamudService : MediatorSubscriberBase
     public ICharacter? GetGposeCharacterFromObjectTableByName(string name, bool onlyGposeCharacters = false)
     {
         return (ICharacter?)_objectTable
-             .FirstOrDefault(i => (!onlyGposeCharacters || i.ObjectIndex >= 200) && string.Equals(i.Name.ToString(), name, StringComparison.Ordinal));
+             .FirstOrDefault(i => (!onlyGposeCharacters || i.ObjectIndex >= 200) && string.Equals(i.PlainName(), name.TrimEnd(' '), StringComparison.Ordinal));
     }
 
     public async Task<T> RunOnFrameworkThread<T>(Func<T> func, [CallerMemberName] string callerMember = "", [CallerFilePath] string callerFilePath = "", [CallerLineNumber] int callerLineNumber = 0)

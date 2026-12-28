@@ -410,7 +410,7 @@ public partial class CatalogWindow
         if(count == 0)
             return;
         ImGui.Spacing();
-        ImGui.TextDisabled($"{count:N0} things so far{(_worldCatalog.WithoutPicture > 0 ? $", {_worldCatalog.WithoutPicture:N0} without a picture (effects, mostly)" : "")}.");
+        ImGui.TextDisabled($"{count:N0} things so far{(_worldCatalog.WithoutPicture > 0 ? $", {_worldCatalog.WithoutPicture:N0} without a picture" : "")}.");
         if(ImGui.Button("Open the folder###catalog_folder"))
         {
             try

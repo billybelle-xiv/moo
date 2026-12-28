@@ -275,7 +275,7 @@ public class ActorSpawnService : MediatorSubscriberBase
         var me = _objectTable.LocalPlayer;
         return me is not null
             && obj.ObjectKind == Dalamud.Game.ClientState.Objects.Enums.ObjectKind.Pc
-            && obj.Name.TextValue == me.Name.TextValue
+            && obj.PlainName() == me.PlainName()
             && !WasCreatedHere(obj); // a spawned copy of you isn't you
     }
 

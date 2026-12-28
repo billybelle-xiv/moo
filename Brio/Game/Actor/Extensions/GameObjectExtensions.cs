@@ -38,7 +38,7 @@ public static class GameObjectExtensions
             case ObjectKind.Mount:
                 return $"Mount {go.Name}";
             case ObjectKind.Pc:
-                return ConfigurationService.Instance.Configuration.Interface.CensorActorNames ? go.GetCensoredName() : $"{go.Name}";
+                return ConfigurationService.Instance.Configuration.Interface.CensorActorNames ? go.GetCensoredName() : go.PlainName();
             default:
                 return $"{go.Name}";
         }
@@ -51,6 +51,9 @@ public static class GameObjectExtensions
 
         return $"{((int)go.ObjectIndex).ToBrioName()}";
     }
+
+    /// <summary>BillyBrio: the name without the space at the end that <see cref="LetGo"/> puts there.</summary>
+    public static string PlainName(this IGameObject go) => go.Name.TextValue.TrimEnd(' ');
 
     public static bool IsGPose(this IGameObject go)
     {
