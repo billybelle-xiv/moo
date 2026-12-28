@@ -450,6 +450,11 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.39"
+    date: "December 28th 2026"
+    tagline: "PairManager type search logging"
+    items:
+      - "Right-click Save MCDF now logs candidate type names when PairManager lookup fails."
   - version: "1.1.38"
     date: "December 28th 2026"
     tagline: "ECommons-style PluginManager lookup"

@@ -193,7 +193,7 @@ public class MareCaptureService
         }
         catch(Exception ex)
         {
-            Brio.Log.Debug(ex, "[MCDF] PluginManager lookup failed");
+            Brio.Log.Info(ex, "[MCDF] PluginManager lookup failed for {key}", key);
         }
 
         return FindLoadedPluginFallback(key);
@@ -281,15 +281,26 @@ public class MareCaptureService
             return null;
 
         // Search loaded assemblies for the type. Try the key and a space-stripped variant.
-        var fullName = $"{pluginKey}.{typeSuffix}";
         var normKey = pluginKey.Replace(" ", string.Empty);
         // PlayerSync and some forks still use the MareSynchronos namespace.
-        var altNamespaces = new[] { pluginKey, normKey, "MareSynchronos", "MareSempiterne" };
+        var altNamespaces = new[] { pluginKey, normKey, "MareSynchronos", "MareSempiterne", "LightlessSync", "Sundouleia" };
+        var typeName = typeSuffix.Split('.').Last();
         var type = AppDomain.CurrentDomain.GetAssemblies()
             .SelectMany(a => { try { return a.GetTypes(); } catch { return []; } })
             .FirstOrDefault(t => altNamespaces.Any(ns => t.FullName == $"{ns}.{typeSuffix}")
-                                 || (t.Name == typeSuffix.Split('.').Last()
+                                 || (t.Name == typeName
                                      && altNamespaces.Any(ns => t.Namespace?.Contains(ns, StringComparison.OrdinalIgnoreCase) == true)));
+        if(type is null)
+        {
+            // Log a sample of matching type names to help debug.
+            var samples = AppDomain.CurrentDomain.GetAssemblies()
+                .SelectMany(a => { try { return a.GetTypes(); } catch { return []; } })
+                .Where(t => t.Name == typeName)
+                .Select(t => t.FullName)
+                .Take(5);
+            Brio.Log.Info("[MCDF] type {suffix} not found for {key}. samples=[{samples}]",
+                typeSuffix, pluginKey, string.Join(", ", samples));
+        }
 
         if(type is null)
             return null;
