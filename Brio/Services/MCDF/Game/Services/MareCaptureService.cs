@@ -128,12 +128,17 @@ public class MareCaptureService
             return null;
         }
 
+        // Log CharacterData properties for debugging.
+        var cdProps = string.Join(", ", characterData.GetType().GetProperties().Select(p => p.Name).Take(15));
+        Brio.Log.Info("[MCDF] {plugin} CharacterData type={type} props=[{props}]", pluginKey, characterData.GetType().Name, cdProps);
+
         var result = new MareCaptureResult
         {
             GlamourerString = GetStringProp(characterData, "GlamourerString", "GlamourerData"),
             ManipulationString = GetStringProp(characterData, "ManipulationString", "ManipulationData"),
             CustomizePlusString = GetStringProp(characterData, "CustomizePlusScale", "CustomizePlusData"),
         };
+        Brio.Log.Info("[MCDF] {plugin} Glamourer len={len}", pluginKey, result.GlamourerString?.Length ?? 0);
 
         var fileReplacements = GetProperty(characterData, "FileReplacements");
         if(fileReplacements is IEnumerable list)

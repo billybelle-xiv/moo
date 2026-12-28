@@ -450,6 +450,11 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.48"
+    date: "December 28th 2026"
+    tagline: "Log CharacterData properties"
+    items:
+      - "Right-click Save MCDF now logs CharacterData type and properties when a pair is found."
   - version: "1.1.47"
     date: "December 28th 2026"
     tagline: "Fix brace mismatch"
