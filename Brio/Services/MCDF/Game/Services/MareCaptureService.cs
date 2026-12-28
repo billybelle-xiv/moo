@@ -528,12 +528,6 @@ public class MareCaptureService
 
 }
 
-public sealed class MareCaptureResult
-{
-    public string GlamourerString { get; set; } = string.Empty;
-    public string ManipulationString { get; set; } = string.Empty;
-    public string CustomizePlusString { get; set; } = string.Empty;
-    public List<FileReplacement> FileReplacements { get; } = [];
 
     private static object? InvokeMethod(object target, string methodName)
     {
@@ -550,4 +544,10 @@ public sealed class MareCaptureResult
         }
     }
 
+public sealed class MareCaptureResult
+{
+    public string GlamourerString { get; set; } = string.Empty;
+    public string ManipulationString { get; set; } = string.Empty;
+    public string CustomizePlusString { get; set; } = string.Empty;
+    public List<FileReplacement> FileReplacements { get; } = [];
 }

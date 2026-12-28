@@ -450,6 +450,11 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.46"
+    date: "December 28th 2026"
+    tagline: "Fix compile error"
+    items:
+      - "Fixed InvokeMethod being in the wrong class (CI build failure)."
   - version: "1.1.45"
     date: "December 28th 2026"
     tagline: "Plugin-specific pair enumeration"
