@@ -1185,14 +1185,16 @@ public class MCDFService : IDisposable
     {
         var app = ActorAppearance.FromCharacter(character);
         var equip = new ulong[10];
-        fixed(ActorEquipment* eptr = &app.Equipment)
+        var equipmentCopy = app.Equipment;
+        fixed(ActorEquipment* eptr = &equipmentCopy)
         {
             var slots = (EquipmentModelId*)eptr;
             for(int i = 0; i < 10; i++)
                 equip[i] = slots[i].Value;
         }
         var customize = new byte[ActorCustomize.Count];
-        fixed(ActorCustomize* cptr = &app.Customize)
+        var customizeCopy = app.Customize;
+        fixed(ActorCustomize* cptr = &customizeCopy)
         {
             var src = (byte*)cptr;
             for(int i = 0; i < ActorCustomize.Count; i++)
@@ -1220,22 +1222,26 @@ public class MCDFService : IDisposable
                 return false;
             appearance.ModelCharaId = snap.ModelCharaId;
             appearance.Facewear = snap.Facewear;
-            fixed(ActorEquipment* eptr = &appearance.Equipment)
+            var equipmentCopy = appearance.Equipment;
+            fixed(ActorEquipment* eptr = &equipmentCopy)
             {
                 var slots = (EquipmentModelId*)eptr;
                 for(int i = 0; i < 10; i++)
                     slots[i] = new EquipmentModelId { Value = snap.Equipment[i] };
             }
+            appearance.Equipment = equipmentCopy;
             appearance.Weapons.MainHand = new WeaponModelId { Value = snap.MainHand };
             appearance.Weapons.OffHand = new WeaponModelId { Value = snap.OffHand };
             if(snap.Customize is { Length: >= ActorCustomize.Count })
             {
-                fixed(ActorCustomize* cptr = &appearance.Customize)
+                var customizeCopy = appearance.Customize;
+                fixed(ActorCustomize* cptr = &customizeCopy)
                 {
                     var dst = (byte*)cptr;
                     for(int i = 0; i < ActorCustomize.Count; i++)
                         dst[i] = snap.Customize[i];
                 }
+                appearance.Customize = customizeCopy;
             }
             return true;
         }
