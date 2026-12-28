@@ -1185,10 +1185,11 @@ public class MCDFService : IDisposable
     {
         var app = ActorAppearance.FromCharacter(character);
         var equip = new ulong[10];
-        fixed(EquipmentModelId* slot = &app.Equipment.Head)
+        fixed(ActorEquipment* eptr = &app.Equipment)
         {
+            var slots = (EquipmentModelId*)eptr;
             for(int i = 0; i < 10; i++)
-                equip[i] = slot[i].Value;
+                equip[i] = slots[i].Value;
         }
         var customize = new byte[ActorCustomize.Count];
         fixed(ActorCustomize* cptr = &app.Customize)
@@ -1219,10 +1220,11 @@ public class MCDFService : IDisposable
                 return false;
             appearance.ModelCharaId = snap.ModelCharaId;
             appearance.Facewear = snap.Facewear;
-            fixed(EquipmentModelId* slot = &appearance.Equipment.Head)
+            fixed(ActorEquipment* eptr = &appearance.Equipment)
             {
+                var slots = (EquipmentModelId*)eptr;
                 for(int i = 0; i < 10; i++)
-                    slot[i] = new EquipmentModelId { Value = snap.Equipment[i] };
+                    slots[i] = new EquipmentModelId { Value = snap.Equipment[i] };
             }
             appearance.Weapons.MainHand = new WeaponModelId { Value = snap.MainHand };
             appearance.Weapons.OffHand = new WeaponModelId { Value = snap.OffHand };
