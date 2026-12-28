@@ -450,7 +450,13 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.18"
+    date: "December 28th 2026"
+    tagline: "MCDF mods stick"
+    items:
+      - "Load MCDF: apply gear first, unique Penumbra temp collection, higher mod priority, and re-assign the collection after redraw so mod files actually show (not only the vanilla gear snapshot)."
   - version: "1.1.17"
+
     date: "December 28th 2026"
     tagline: "MCDF gear fallback"
     items:

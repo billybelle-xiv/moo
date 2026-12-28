@@ -327,26 +327,14 @@ public class MCDFService : IDisposable
 
             _customizePlusService.RemoveTemporaryProfile(tempHandler.GameObject);
 
-            await Task.Delay(TimeSpan.FromSeconds(3), token).ConfigureAwait(false);
+            await Task.Delay(TimeSpan.FromMilliseconds(500), token).ConfigureAwait(false);
 
-            DataApplicationProgress = "Applying Penumbra information";
-
-            var idx = await _framework.RunOnFrameworkThread(() => tempHandler.GameObject?.ObjectIndex).ConfigureAwait(false) ?? 0;
-            logger.Debug("{Progress} idx:{Idx}", DataApplicationProgress, idx);
-
-            penumbraCollection = await _penumbraService.CreateTemporaryCollectionAsync($"Brio_{idx}").ConfigureAwait(false);
-            OpenTempCollections[penumbraCollection] = 0; // BillyBrio: cleaned up later if something goes wrong
-
-            await _penumbraService.AssignTemporaryCollectionAsync(penumbraCollection, idx).ConfigureAwait(false);
-            await _penumbraService.SetTemporaryModsAsync(applicationId, penumbraCollection, modPaths).ConfigureAwait(false);
-            await _penumbraService.SetManipulationDataAsync(applicationId, penumbraCollection, manipData ?? string.Empty).ConfigureAwait(false);
-
-            // Equipment + face when the MCDF had no Glamourer design (locked save).
+            // Gear/face first so Penumbra path replacements match the slots that will load.
             if(string.IsNullOrEmpty(glamourerData) && !string.IsNullOrEmpty(brioAppearanceData)
                && tempHandler.GameObject is ICharacter appearanceTarget)
             {
                 DataApplicationProgress = "Applying saved equipment and face";
-                logger.Debug("{Progress}", DataApplicationProgress);
+                logger.Information("{Progress}", DataApplicationProgress);
                 try
                 {
                     ActorAppearance appearance = default;
@@ -361,18 +349,43 @@ public class MCDFService : IDisposable
                 }
             }
 
-            DataApplicationProgress = "Applying Glamourer and redrawing Character";
-            logger.Debug("{Progress}", DataApplicationProgress);
+            DataApplicationProgress = "Applying Penumbra information";
 
-            _glamourerService.ApplyAllAsync(tempHandler.GameObject, glamourerData, applicationId);
+            var idx = await _framework.RunOnFrameworkThread(() => tempHandler.GameObject?.ObjectIndex).ConfigureAwait(false) ?? 0;
+            logger.Information("{Progress} idx:{Idx} files:{FileCount}", DataApplicationProgress, idx, modPaths.Count);
 
-            await _actorRedrawService.RedrawAndWait(tempHandler.GameObject);
+            if(modPaths.Count == 0)
+                logger.Warning("[{appid}] MCDF has no file replacements — only gear/face can apply.", applicationId);
 
-            // Keep the temporary Penumbra collection assigned for the rest of the session.
-            // Removing it here (old Mare/Brio behaviour) dropped every modded file right after
-            // redraw, so "Load MCDF" looked like it did nothing. CleanupService removes these
-            // collections (and brio_*.tmp files) when leaving GPose / on Clean up.
-            Brio.Log.Debug("[{appid}] Keeping temp Penumbra collection {coll} on the actor", applicationId, penumbraCollection);
+            // Unique name every apply (re-using Brio_{idx} can fail or collide in Penumbra).
+            penumbraCollection = await _penumbraService.CreateTemporaryCollectionAsync($"{idx}_{applicationId:N}"[..24]).ConfigureAwait(false);
+            if(penumbraCollection == Guid.Empty)
+            {
+                logger.Error("[{appid}] Penumbra refused to create a temporary collection — mods cannot apply.", applicationId);
+            }
+            else
+            {
+                OpenTempCollections[penumbraCollection] = 0;
+
+                await _penumbraService.AssignTemporaryCollectionAsync(penumbraCollection, idx).ConfigureAwait(false);
+                await _penumbraService.SetTemporaryModsAsync(applicationId, penumbraCollection, modPaths).ConfigureAwait(false);
+                await _penumbraService.SetManipulationDataAsync(applicationId, penumbraCollection, manipData ?? string.Empty).ConfigureAwait(false);
+
+                DataApplicationProgress = "Applying Glamourer and redrawing Character";
+                logger.Information("{Progress}", DataApplicationProgress);
+
+                _glamourerService.ApplyAllAsync(tempHandler.GameObject, glamourerData, applicationId);
+
+                await _actorRedrawService.RedrawAndWait(tempHandler.GameObject);
+
+                // Penumbra can drop temporary assignment across a full redraw — pin it again.
+                await _penumbraService.AssignTemporaryCollectionAsync(penumbraCollection, idx).ConfigureAwait(false);
+                await _penumbraService.Redraw(tempHandler.GameObject).ConfigureAwait(false);
+                await _actorRedrawService.RedrawAndWait(tempHandler.GameObject);
+
+                logger.Information("[{appid}] Kept temp Penumbra collection {coll} on idx {idx} with {n} files",
+                    applicationId, penumbraCollection, idx, modPaths.Count);
+            }
 
             DataApplicationProgress = "Applying Customize+ data";
 
