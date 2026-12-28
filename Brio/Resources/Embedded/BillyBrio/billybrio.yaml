@@ -453,7 +453,6 @@ changelog:
   - version: "1.1.8"
     date: "December 27th 2026"
     tagline: "Hold that face"
-    testing: true
     items:
       - "New: 64 moving faces, built in. Smile, Laugh, Talking, Chewing, Wink, Eepy, Puppy Eyes and more. Pick one next to Face in Animation Control. They keep going when the body is frozen, and everyone can have their own."
       - "Pause a face or drag its bar to any moment, make it stronger or softer, faster or slower. They're saved with your scenes, and in a looping clip the end meets the start."
