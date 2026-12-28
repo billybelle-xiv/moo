@@ -450,7 +450,13 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.13"
+    date: "December 28th 2026"
+    tagline: "Build fixes"
+    items:
+      - "Fixed compile errors that blocked releases since the scene MCDF work (Nearby Player, right-click Save MCDF, settings folder)."
   - version: "1.1.12"
+
     date: "December 28th 2026"
     tagline: "One MCDF folder"
     items:

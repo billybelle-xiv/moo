@@ -1,3 +1,7 @@
+using Brio.Entities.Core;
+using Brio.Entities.Actor;
+using Brio.Entities;
+using Brio.Capabilities.Actor;
 using Brio.UI.Controls.Stateless;
 using System.Threading.Tasks;
 using Brio.Game.Actor;
@@ -144,7 +148,7 @@ public static class NearbyPlayerPicker
                                         AttachMcdfToCopy(copy, source.Name.TextValue, savedPath);
                                     else if(locked)
                                     {
-                                        Brio.Log.Info($"[Nearby] {global::Brio.Services.ProblemReport.Who(source.Name.TextValue)} is Glamourer-locked: live look may work, no scene snapshot.");
+                                        Brio.Log.Info($"[Nearby] {(global::Brio.Services.ProblemReport.Who(source.Name.TextValue))} is Glamourer-locked: live look may work, no scene snapshot.");
                                         Brio.NotifyInfo(linked
                                             ? $"{source.Name.TextValue} is locked by Glamourer: their copy can show mods live, but couldn't be saved for scenes."
                                             : $"{source.Name.TextValue} is locked by Glamourer, so their mods couldn't be saved for scenes.");
@@ -271,10 +275,10 @@ public static class NearbyPlayerPicker
 
         try
         {
-            if(Brio.TryGetService<Brio.Entities.EntityManager>(out var em)
-               && em.TryGetEntity(new Brio.Entities.Core.EntityId(copy), out var entity)
-               && entity is Brio.Entities.Actor.ActorEntity
-               && entity.TryGetCapability<Brio.Capabilities.Actor.ActorAppearanceCapability>(out var appearance))
+            if(Brio.TryGetService<EntityManager>(out var em)
+               && em.TryGetEntity(new EntityId(copy), out var entity)
+               && entity is ActorEntity
+               && entity.TryGetCapability<ActorAppearanceCapability>(out var appearance))
             {
                 appearance.HasMCDF = true;
                 appearance.McdfPath = path;
@@ -285,7 +289,7 @@ public static class NearbyPlayerPicker
             Brio.Log.Debug(ex, "[Nearby] MCDF file was saved but couldn't be attached to the actor entity.");
         }
 
-        Brio.Log.Info($"[Nearby] Scene snapshot ready for {global::Brio.Services.ProblemReport.Who(name)}: {path}");
+        Brio.Log.Info($"[Nearby] Scene snapshot ready for {(global::Brio.Services.ProblemReport.Who(name))}: {path}");
         Brio.NotifyInfo($"Saved {name}'s look for scenes.");
     }
 
@@ -301,7 +305,7 @@ public static class NearbyPlayerPicker
         await _exportGate.WaitAsync().ConfigureAwait(false);
         try
         {
-            Brio.Log.Info($"[Nearby] Saving an MCDF of {global::Brio.Services.ProblemReport.Who(name)} so scenes can bring them back.");
+            Brio.Log.Info($"[Nearby] Saving an MCDF of {(global::Brio.Services.ProblemReport.Who(name))} so scenes can bring them back.");
 
             // Prefer reading the overworld source while they're still present (full Penumbra data).
             string? path = await mcdf.SavePlayerSnapshotAsync(source, name).ConfigureAwait(false);
@@ -318,13 +322,13 @@ public static class NearbyPlayerPicker
                 AttachMcdfToCopy(copy, name, path);
             else
             {
-                Brio.Log.Warning($"[Nearby] The MCDF of {global::Brio.Services.ProblemReport.Who(name)} wasn't saved.");
+                Brio.Log.Warning($"[Nearby] The MCDF of {(global::Brio.Services.ProblemReport.Who(name))} wasn't saved.");
                 Brio.NotifyError($"Couldn't save {name}'s look for scenes. If Glamourer has them locked, unlock or use a non-locked source.");
             }
         }
         catch(Exception ex)
         {
-            Brio.Log.Warning(ex, $"[Nearby] Couldn't save an MCDF of {global::Brio.Services.ProblemReport.Who(name)}.");
+            Brio.Log.Warning(ex, $"[Nearby] Couldn't save an MCDF of {(global::Brio.Services.ProblemReport.Who(name))}.");
             Brio.NotifyError($"Couldn't save {name}'s look for scenes.");
         }
         finally

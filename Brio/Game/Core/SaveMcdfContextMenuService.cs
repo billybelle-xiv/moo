@@ -30,7 +30,7 @@ public class SaveMcdfContextMenuService : IDisposable
             return;
 
         var obj = target.TargetObject;
-        if(obj is null || !obj.IsValid)
+        if(obj is null || obj.Address == 0)
             return;
         // Player characters only (world PCs and GPose copies that are still Pc).
         if(obj.ObjectKind != ObjectKind.Pc)
@@ -51,7 +51,7 @@ public class SaveMcdfContextMenuService : IDisposable
             OnClicked = _ =>
             {
                 // Capture the object now; the menu closes after the click.
-                if(obj.IsValid)
+                if(obj.Address != 0)
                     _modal.Open(obj, playerName);
             },
         });

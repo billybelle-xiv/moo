@@ -1621,14 +1621,11 @@ public class SettingsWindow : Window
             _configurationService.Configuration.Interface.SaveNearbyPlayerMcdfs = nearbyMcdf;
             _configurationService.ApplyChange();
         }
-        ImBrio.AttachToolTip("When you copy someone with Nearby Player or Yoink, BillyBrio also saves an MCDF of them
-into the MCDF save folder below. Scenes can bring them back after they've left.
-MCDFs can be big (tens to hundreds of MB each). Right-click Save MCDF always saves there too.");
+        ImBrio.AttachToolTip("When you copy someone with Nearby Player or Yoink, BillyBrio also saves an MCDF of them\ninto the MCDF save folder below. Scenes can bring them back after they've left.\nMCDFs can be big (tens to hundreds of MB each). Right-click Save MCDF always saves there too.");
 
         FindHere("###mcdf_save_folder");
         ImGui.TextUnformatted("MCDF save folder");
-        ImBrio.AttachToolTip("Nearby Player, Yoink, and right-click Save MCDF all write here.
-Leave empty for Documents\BillyBrio\Saved MCDFs.");
+        ImBrio.AttachToolTip("Nearby Player, Yoink, and right-click Save MCDF all write here.\nLeave empty for Documents\\BillyBrio\\Saved MCDFs.");
         var mcdfFolder = _configurationService.Configuration.Interface.McdfSaveFolder ?? string.Empty;
         ImGui.SetNextItemWidth(-120 * ImGuiHelpers.GlobalScale);
         if(ImGui.InputTextWithHint("###mcdf_save_folder", global::Brio.Config.InterfaceConfiguration.ResolveMcdfSaveFolder(), ref mcdfFolder, 500))

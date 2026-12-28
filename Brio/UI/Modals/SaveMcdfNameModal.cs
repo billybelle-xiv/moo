@@ -75,7 +75,7 @@ public class SaveMcdfNameModal : Modal
         ImBrio.VerticalPadding(8);
 
         float buttonW = (MinimumSize.X / 2) - 10;
-        var canSave = !_busy && !string.IsNullOrWhiteSpace(_fileName) && _source is { IsValid: true };
+        var canSave = !_busy && !string.IsNullOrWhiteSpace(_fileName) && _source is { } s && s.Address != 0;
 
         using(ImRaii.Disabled(!canSave))
         {
@@ -100,7 +100,7 @@ public class SaveMcdfNameModal : Modal
 
     private async Task SaveAsync()
     {
-        if(_busy || _source is not { IsValid: true } source)
+        if(_busy || _source is not { } source || source.Address == 0)
             return;
 
         if(!_mcdfService.IsIPCAvailable)
