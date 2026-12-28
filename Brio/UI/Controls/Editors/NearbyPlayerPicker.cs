@@ -112,13 +112,22 @@ public static class NearbyPlayerPicker
                             Brio.Log.Info($"[Nearby] Spawned a copy of {(global::Brio.Services.ProblemReport.Who(player.Name.TextValue))}.");
                             spawned = true;
 
-                            // Give them their own mods, effects, Glamourer and Customize+ (never yours).
+                            // Give them their own mods (never yours).
+                            // Yoink works because the game spawns a real GPose clone that already carries the
+                            // live look. Nearby clones a fresh actor, so we must dress it:
+                            // 1) Penumbra cutscene-parent link = same live mods as Yoink sees
+                            // 2) Glamourer CopyTo for design on top
+                            // 3) Only if the link fails: full MCDF read+apply (CopyLiveLookAsync)
+                            // Applying a full MCDF *after* a successful link often replaces Penumbra's
+                            // parent collection with an incomplete temp set and strips the modded look.
                             var source = player;
                             var mcdf = global::Brio.MCDF.Game.Services.MCDFService.Instance;
                             if(mcdf is not null)
                                 _ = Task.Run(async () =>
                                 {
-                                    // Dress the copy the way they look on screen, then snapshot + apply full look.
+                                    await Task.Delay(200).ConfigureAwait(false); // let the clone exist in the object table
+
+                                    // Base face/gear ids from what's drawn (vanilla slots; Penumbra still owns meshes).
                                     try { await CopyVisibleLookAsync(source, copy).ConfigureAwait(false); }
                                     catch(Exception ex) { Brio.Log.Warning(ex, "[Nearby] Couldn't copy how they look on screen."); }
 
@@ -126,34 +135,54 @@ public static class NearbyPlayerPicker
                                     try { linked = await mcdf.LinkCopyToPlayerAsync(source, copy).ConfigureAwait(false); }
                                     catch(Exception ex) { Brio.Log.Warning(ex, "[Nearby] Couldn't link the copy to its player."); }
 
-                                    await Task.Delay(1500).ConfigureAwait(false); // let the copy finish drawing
-
-                                    bool locked;
-                                    try { locked = mcdf.IsLockedBySyncService(source); }
-                                    catch { locked = false; }
-
-                                    string? savedPath = null;
+                                    // Design (hair, dyes, etc.) on top of the Penumbra collection.
                                     try
                                     {
-                                        // Writes .mcdf from in-memory CharacterData *before* BillyBrio's
-                                        // Glamourer lock is applied to the copy in ApplyDataAsync.
-                                        savedPath = await mcdf.CopyLiveLookAsync(source, copy, saveSnapshot: true, snapshotName: source.Name.TextValue).ConfigureAwait(false);
+                                        if(Brio.TryGetService<global::Brio.IPC.GlamourerService>(out var glam)
+                                           && Brio.TryGetService<Dalamud.Plugin.Services.IFramework>(out var fw))
+                                        {
+                                            await fw.RunOnFrameworkThread(() => glam.CopyTo(source, copy)).ConfigureAwait(false);
+                                        }
                                     }
-                                    catch(Exception ex)
+                                    catch(Exception ex) { Brio.Log.Debug(ex, "[Nearby] Glamourer CopyTo failed (ok if locked)."); }
+
+                                    // Second link+redraw after Glamourer — some clients need it.
+                                    if(linked)
                                     {
-                                        Brio.Log.Warning(ex, "[Nearby] Couldn't copy live look / snapshot.");
+                                        await Task.Delay(400).ConfigureAwait(false);
+                                        try { await mcdf.LinkCopyToPlayerAsync(source, copy).ConfigureAwait(false); }
+                                        catch { /* ignore */ }
+                                    }
+
+                                    string? savedPath = null;
+                                    if(linked)
+                                    {
+                                        Brio.Log.Info($"[Nearby] {(global::Brio.Services.ProblemReport.Who(source.Name.TextValue))}: live Penumbra link ok — snapshot only, no MCDF re-apply.");
+                                        try
+                                        {
+                                            savedPath = await mcdf.SavePlayerSnapshotAsync(source, source.Name.TextValue).ConfigureAwait(false);
+                                        }
+                                        catch(Exception ex)
+                                        {
+                                            Brio.Log.Warning(ex, "[Nearby] Linked look is fine; scene snapshot failed.");
+                                        }
+                                    }
+                                    else
+                                    {
+                                        // No live link: fall back to reading + applying their look (and snapshot).
+                                        try
+                                        {
+                                            savedPath = await mcdf.CopyLiveLookAsync(source, copy, saveSnapshot: true, snapshotName: source.Name.TextValue).ConfigureAwait(false);
+                                        }
+                                        catch(Exception ex)
+                                        {
+                                            Brio.Log.Warning(ex, "[Nearby] Couldn't copy live look / snapshot.");
+                                        }
                                     }
 
                                     if(!string.IsNullOrEmpty(savedPath))
                                         AttachMcdfToCopy(copy, source.Name.TextValue, savedPath);
-                                    else if(locked)
-                                    {
-                                        Brio.Log.Info($"[Nearby] {(global::Brio.Services.ProblemReport.Who(source.Name.TextValue))} is Glamourer-locked: live look may work, no scene snapshot.");
-                                        Brio.NotifyInfo(linked
-                                            ? $"{source.Name.TextValue} is locked by Glamourer: their copy can show mods live, but couldn't be saved for scenes."
-                                            : $"{source.Name.TextValue} is locked by Glamourer, so their mods couldn't be saved for scenes.");
-                                    }
-                                    else
+                                    else if(!linked)
                                     {
                                         await SaveMcdfForCopy(mcdf, source, copy).ConfigureAwait(false);
                                     }

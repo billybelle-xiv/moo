@@ -450,7 +450,13 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.15"
+    date: "December 28th 2026"
+    tagline: "Nearby Player looks"
+    items:
+      - "Nearby Player copies keep the live modded look the way Yoink does: Penumbra link first, Glamourer design copy, and only fall back to a full MCDF apply when the link fails (re-applying after a good link was stripping mods)."
   - version: "1.1.14"
+
     date: "December 28th 2026"
     tagline: "Save locked looks"
     items:
