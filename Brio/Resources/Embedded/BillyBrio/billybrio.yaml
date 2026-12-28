@@ -450,7 +450,13 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.16"
+    date: "December 28th 2026"
+    tagline: "Load MCDF sticks"
+    items:
+      - "Load MCDF: keep the temporary Penumbra collection (and extracted files) on the actor instead of deleting them right after redraw. That was why saves worked but loading looked wrong or empty."
   - version: "1.1.15"
+
     date: "December 28th 2026"
     tagline: "Nearby Player looks"
     items:

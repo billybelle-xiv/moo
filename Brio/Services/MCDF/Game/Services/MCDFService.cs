@@ -212,12 +212,16 @@ public class MCDFService : IDisposable
             {
                 Interlocked.Decrement(ref _currentApplicationCount);
 
-                // delete extracted files
-                foreach(var file in actuallyExtractedFiles)
+                // Leave extracted brio_*.tmp files in place when apply succeeded: the temp
+                // Penumbra collection still points at them. CleanupService deletes them with
+                // the collections after GPose. Only wipe them if apply failed.
+                if(!applied)
                 {
-                    // Still being read by the game? Then it's cleaned up later. It loaded fine.
-                    try { File.Delete(file); }
-                    catch(Exception ex) { logger.Debug(ex, "Couldn't delete an extracted MCDF file yet"); }
+                    foreach(var file in actuallyExtractedFiles)
+                    {
+                        try { File.Delete(file); }
+                        catch(Exception ex) { logger.Debug(ex, "Couldn't delete an extracted MCDF file yet"); }
+                    }
                 }
             }
         }));
@@ -340,8 +344,11 @@ public class MCDFService : IDisposable
 
             await _actorRedrawService.RedrawAndWait(tempHandler.GameObject);
 
-            await _penumbraService.RemoveTemporaryCollectionAsync(applicationId, penumbraCollection).ConfigureAwait(false);
-            OpenTempCollections.TryRemove(penumbraCollection, out _);
+            // Keep the temporary Penumbra collection assigned for the rest of the session.
+            // Removing it here (old Mare/Brio behaviour) dropped every modded file right after
+            // redraw, so "Load MCDF" looked like it did nothing. CleanupService removes these
+            // collections (and brio_*.tmp files) when leaving GPose / on Clean up.
+            Brio.Log.Debug("[{appid}] Keeping temp Penumbra collection {coll} on the actor", applicationId, penumbraCollection);
 
             DataApplicationProgress = "Applying Customize+ data";
 
