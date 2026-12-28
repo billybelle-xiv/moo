@@ -49,19 +49,21 @@ public class MareCaptureService
             try
             {
                 var result = TryCaptureFromPlugin(key, target);
-                if(result is not null)
+                if(result is not null && result.FileReplacements.Count > 0)
                 {
                     Brio.Log.Info("[MCDF] Mare capture from {plugin}: {files} files, glam={glam}",
                         key, result.FileReplacements.Count, !string.IsNullOrEmpty(result.GlamourerString));
                     return result;
                 }
+                Brio.Log.Debug("[MCDF] {plugin} returned no usable package", key);
             }
             catch(Exception ex)
             {
-                Brio.Log.Debug(ex, "[MCDF] Mare capture failed for {plugin}", key);
+                Brio.Log.Warning(ex, "[MCDF] Mare capture failed for {plugin}", key);
             }
         }
 
+        Brio.Log.Info("[MCDF] No sync service returned a package; falling back to GPose.");
         return null;
     }
 
@@ -69,7 +71,10 @@ public class MareCaptureService
     {
         var plugin = FindLoadedPlugin(pluginKey);
         if(plugin is null)
+        {
+            Brio.Log.Debug("[MCDF] {plugin} not loaded", pluginKey);
             return null;
+        }
 
         var serviceProvider = GetServiceProvider(plugin);
         if(serviceProvider is null)
@@ -80,11 +85,17 @@ public class MareCaptureService
         var fileCache = GetService(serviceProvider, pluginKey, "FileCache.FileCacheManager");
 
         if(pairManager is null)
+        {
+            Brio.Log.Debug("[MCDF] {plugin} has no PairManager", pluginKey);
             return null;
+        }
 
         var pair = FindPair(pairManager, target);
         if(pair is null)
+        {
+            Brio.Log.Debug("[MCDF] {plugin} has no pair for target", pluginKey);
             return null;
+        }
 
         var characterData = GetProperty(pair, "CharacterData") ?? GetProperty(pair, "Data");
         if(characterData is null)

@@ -450,7 +450,13 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.27"
+    date: "December 28th 2026"
+    tagline: "Mare capture logging"
+    items:
+      - "Right-click Save MCDF now logs which sync service it tried and why it fell back to GPose."
   - version: "1.1.26"
+
     date: "December 28th 2026"
     tagline: "Sync service order"
     items:
