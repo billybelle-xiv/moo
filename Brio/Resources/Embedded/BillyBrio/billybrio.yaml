@@ -450,7 +450,13 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.28"
+    date: "December 28th 2026"
+    tagline: "Verbose Mare capture"
+    items:
+      - "Right-click Save MCDF now logs every sync service it checked and which plugins are loaded."
   - version: "1.1.27"
+
     date: "December 28th 2026"
     tagline: "Mare capture logging"
     items:

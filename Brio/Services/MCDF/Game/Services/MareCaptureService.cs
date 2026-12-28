@@ -44,6 +44,9 @@ public class MareCaptureService
         if(target is null || target.Address == 0)
             return null;
 
+        var loaded = ListLoadedPluginNames();
+        Brio.Log.Info("[MCDF] Loaded plugins matching sync keys: {list}", loaded);
+
         foreach(var key in PluginKeys)
         {
             try
@@ -55,7 +58,7 @@ public class MareCaptureService
                         key, result.FileReplacements.Count, !string.IsNullOrEmpty(result.GlamourerString));
                     return result;
                 }
-                Brio.Log.Debug("[MCDF] {plugin} returned no usable package", key);
+                Brio.Log.Info("[MCDF] {plugin} returned no usable package", key);
             }
             catch(Exception ex)
             {
@@ -72,7 +75,7 @@ public class MareCaptureService
         var plugin = FindLoadedPlugin(pluginKey);
         if(plugin is null)
         {
-            Brio.Log.Debug("[MCDF] {plugin} not loaded", pluginKey);
+            Brio.Log.Info("[MCDF] {plugin} not loaded", pluginKey);
             return null;
         }
 
@@ -86,14 +89,14 @@ public class MareCaptureService
 
         if(pairManager is null)
         {
-            Brio.Log.Debug("[MCDF] {plugin} has no PairManager", pluginKey);
+            Brio.Log.Info("[MCDF] {plugin} has no PairManager", pluginKey);
             return null;
         }
 
         var pair = FindPair(pairManager, target);
         if(pair is null)
         {
-            Brio.Log.Debug("[MCDF] {plugin} has no pair for target", pluginKey);
+            Brio.Log.Info("[MCDF] {plugin} has no pair for target", pluginKey);
             return null;
         }
 
@@ -290,6 +293,47 @@ public class MareCaptureService
         }
         return list;
     }
+
+    private string ListLoadedPluginNames()
+    {
+        try
+        {
+            var plugins = _pluginInterface.InstalledPlugins;
+            if(plugins is null) return "(none)";
+            var names = new List<string>();
+            foreach(var p in plugins)
+            {
+                var name = GetPluginName(p);
+                if(!string.IsNullOrEmpty(name))
+                    names.Add(name);
+            }
+            return names.Count == 0 ? "(none)" : string.Join(", ", names);
+        }
+        catch
+        {
+            return "(error listing)";
+        }
+    }
+
+    private static string? GetPluginName(object plugin)
+    {
+        var t = plugin.GetType();
+        foreach(var prop in new[] { "Name", "InternalName", "Manifest" })
+        {
+            var pi = t.GetProperty(prop);
+            if(pi is null) continue;
+            var val = pi.GetValue(plugin);
+            if(val is string s && !string.IsNullOrEmpty(s)) return s;
+            if(val is not null && prop == "Manifest")
+            {
+                var mn = val.GetType().GetProperty("InternalName")?.GetValue(val) as string
+                         ?? val.GetType().GetProperty("Name")?.GetValue(val) as string;
+                if(!string.IsNullOrEmpty(mn)) return mn;
+            }
+        }
+        return null;
+    }
+
 }
 
 public sealed class MareCaptureResult
