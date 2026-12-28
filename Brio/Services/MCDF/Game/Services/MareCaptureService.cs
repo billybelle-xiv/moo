@@ -91,9 +91,9 @@ public class MareCaptureService
             return null;
         }
 
-        var pairManager = GetService(serviceProvider, pluginKey, "PlayerData.Pairs.PairManager")
-                          ?? GetService(serviceProvider, pluginKey, "Pairs.PairManager");
-        var fileCache = GetService(serviceProvider, pluginKey, "FileCache.FileCacheManager");
+        var pairManager = GetService(serviceProvider, plugin, pluginKey, "PlayerData.Pairs.PairManager")
+                          ?? GetService(serviceProvider, plugin, pluginKey, "Pairs.PairManager");
+        var fileCache = GetService(serviceProvider, plugin, pluginKey, "FileCache.FileCacheManager");
 
         if(pairManager is null)
         {
@@ -298,39 +298,32 @@ public class MareCaptureService
         return p?.GetValue(obj);
     }
 
-    private static object? GetService(object serviceProvider, string pluginKey, string typeSuffix)
+    private static object? GetService(object serviceProvider, object plugin, string pluginKey, string typeSuffix)
     {
-        var pluginType = serviceProvider.GetType();
-        var getService = pluginType.GetMethod("GetService", BindingFlags.Instance | BindingFlags.Public, null, [typeof(Type)], null);
+        var getService = serviceProvider.GetType().GetMethod("GetService", BindingFlags.Instance | BindingFlags.Public, null, [typeof(Type)], null);
         if(getService is null)
             return null;
 
-        // Search loaded assemblies for the type. Try the key and a space-stripped variant.
+        // Snappy: get the type from the plugin's own assembly, not all assemblies.
+        // PlayerSync uses MareSynchronos namespace; others use their own.
+        var pluginAssembly = plugin.GetType().Assembly;
         var normKey = pluginKey.Replace(" ", string.Empty);
-        // PlayerSync and some forks still use the MareSynchronos namespace.
-        var altNamespaces = new[] { pluginKey, normKey, "MareSynchronos", "MareSempiterne", "LightlessSync", "Sundouleia" };
-        var typeName = typeSuffix.Split('.').Last();
-        var type = AppDomain.CurrentDomain.GetAssemblies()
-            .SelectMany(a => { try { return a.GetTypes(); } catch { return []; } })
-            .FirstOrDefault(t => altNamespaces.Any(ns => t.FullName == $"{ns}.{typeSuffix}")
-                                 || (t.Name == typeName
-                                     && altNamespaces.Any(ns => t.Namespace?.Contains(ns, StringComparison.OrdinalIgnoreCase) == true)));
-        if(type is null)
+        var namespaces = new[] { "MareSynchronos", normKey, pluginKey };
+        Type? type = null;
+        foreach(var ns in namespaces)
         {
-            // Log a sample of matching type names to help debug.
-            var samples = AppDomain.CurrentDomain.GetAssemblies()
-                .SelectMany(a => { try { return a.GetTypes(); } catch { return []; } })
-                .Where(t => t.Name == typeName)
-                .Select(t => t.FullName)
-                .Take(5);
-            Brio.Log.Info("[MCDF] type {suffix} not found for {key}. samples=[{samples}]",
-                typeSuffix, pluginKey, string.Join(", ", samples));
+            type = pluginAssembly.GetType($"{ns}.{typeSuffix}");
+            if(type is not null)
+                break;
         }
 
         if(type is null)
+        {
+            Brio.Log.Info("[MCDF] type {suffix} not in {key} assembly", typeSuffix, pluginKey);
             return null;
+        }
 
-        Brio.Log.Info("[MCDF] found type {full} for {key}.{suffix}", type.FullName, pluginKey, typeSuffix);
+        Brio.Log.Info("[MCDF] found type {full} in {key} assembly", type.FullName, pluginKey);
         try
         {
             var result = getService.Invoke(serviceProvider, [type]);
