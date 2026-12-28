@@ -450,6 +450,11 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.40"
+    date: "December 28th 2026"
+    tagline: "Log resolved type and GetService result"
+    items:
+      - "Right-click Save MCDF now logs the PairManager type it found and whether GetService returned it."
   - version: "1.1.39"
     date: "December 28th 2026"
     tagline: "PairManager type search logging"

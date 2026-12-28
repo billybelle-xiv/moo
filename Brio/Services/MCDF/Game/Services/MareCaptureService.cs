@@ -156,6 +156,7 @@ public class MareCaptureService
 
     private object? FindLoadedPlugin(string key)
     {
+        Brio.Log.Info("[MCDF] FindLoadedPlugin({key})", key);
         try
         {
             // Same approach as ECommons DalamudReflector: get PluginManager via
@@ -170,7 +171,10 @@ public class MareCaptureService
             var getMethod = closed.GetMethod("Get", BindingFlags.Public | BindingFlags.Static);
             var pluginManager = getMethod?.Invoke(null, null);
             if(pluginManager is null)
+            {
+                Brio.Log.Info("[MCDF] PluginManager.Get returned null for {key}", key);
                 return FindLoadedPluginFallback(key);
+            }
 
             var installed = GetProperty(pluginManager, "InstalledPlugins") as System.Collections.IList;
             if(installed is null)
@@ -189,7 +193,9 @@ public class MareCaptureService
                 var instance = type.GetField("instance", BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(t);
                 if(instance is not null)
                     return instance;
+                Brio.Log.Info("[MCDF] PluginManager found {key} but instance was null", key);
             }
+            Brio.Log.Info("[MCDF] PluginManager did not find {key} in InstalledPlugins", key);
         }
         catch(Exception ex)
         {
@@ -305,8 +311,19 @@ public class MareCaptureService
         if(type is null)
             return null;
 
-        try { return getService.Invoke(serviceProvider, [type]); }
-        catch { return null; }
+        Brio.Log.Info("[MCDF] found type {full} for {key}.{suffix}", type.FullName, pluginKey, typeSuffix);
+        try
+        {
+            var result = getService.Invoke(serviceProvider, [type]);
+            if(result is null)
+                Brio.Log.Info("[MCDF] GetService returned null for {full}", type.FullName);
+            return result;
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Info(ex, "[MCDF] GetService threw for {full}", type.FullName);
+            return null;
+        }
     }
 
     private static object? FindPair(object pairManager, IGameObject target)
