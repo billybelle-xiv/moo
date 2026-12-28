@@ -18,13 +18,14 @@ public class MareCaptureService
 {
     private readonly IDalamudPluginInterface _pluginInterface;
 
+    // Most popular first (user preference).
     private static readonly string[] PluginKeys =
     [
-        "MareSempiterne",
-        "Sundouleia",
         "PlayerSync",
         "LightlessSync",
         "Snowcloak",
+        "Sundouleia",
+        "MareSempiterne",
         "LaciSynchroni",
         "MareSynchronos",
     ];

@@ -450,7 +450,13 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.26"
+    date: "December 28th 2026"
+    tagline: "Sync service order"
+    items:
+      - "Right-click Save MCDF now tries sync services in popularity order: PlayerSync, Lightless, Snowcloak, Sundouleia, then the others, before the brief GPose fallback."
   - version: "1.1.25"
+
     date: "December 28th 2026"
     tagline: "More sync services"
     items:
