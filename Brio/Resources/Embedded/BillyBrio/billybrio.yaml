@@ -450,7 +450,13 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.30"
+    date: "December 28th 2026"
+    tagline: "Snappy-style service lookup"
+    items:
+      - "Right-click Save MCDF now finds sync services the same way Snappy does (_host.Services) and tries the MareSynchronos namespace for PlayerSync."
   - version: "1.1.29"
+
     date: "December 28th 2026"
     tagline: "Fix sync name matching"
     items:

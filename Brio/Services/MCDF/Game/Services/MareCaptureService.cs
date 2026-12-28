@@ -81,7 +81,10 @@ public class MareCaptureService
 
         var serviceProvider = GetServiceProvider(plugin);
         if(serviceProvider is null)
+        {
+            Brio.Log.Info("[MCDF] {plugin} has no service provider (_host.Services)", pluginKey);
             return null;
+        }
 
         var pairManager = GetService(serviceProvider, pluginKey, "PlayerData.Pairs.PairManager")
                           ?? GetService(serviceProvider, pluginKey, "Pairs.PairManager");
@@ -179,9 +182,37 @@ public class MareCaptureService
 
     private static object? GetServiceProvider(object plugin)
     {
+        // Snappy: _host.Services, or _lifecycle._host.Services for Lightless.
+        var host = GetFieldOrProp(plugin, "_host");
+        if(host is not null)
+        {
+            var services = GetFieldOrProp(host, "Services");
+            if(services is not null)
+                return services;
+        }
+
+        var lifecycle = GetFieldOrProp(plugin, "_lifecycle");
+        host = lifecycle is not null ? GetFieldOrProp(lifecycle, "_host") : null;
+        if(host is not null)
+        {
+            var services = GetFieldOrProp(host, "Services");
+            if(services is not null)
+                return services;
+        }
+
+        // Fallback to direct ServiceProvider.
         return GetProperty(plugin, "ServiceProvider")
-               ?? GetProperty(plugin, "_serviceProvider")
-               ?? plugin.GetType().GetField("_serviceProvider", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(plugin);
+               ?? GetFieldOrProp(plugin, "_serviceProvider");
+    }
+
+    private static object? GetFieldOrProp(object obj, string name)
+    {
+        var t = obj.GetType();
+        var flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+        var f = t.GetField(name, flags);
+        if(f is not null) return f.GetValue(obj);
+        var p = t.GetProperty(name, flags);
+        return p?.GetValue(obj);
     }
 
     private static object? GetService(object serviceProvider, string pluginKey, string typeSuffix)
@@ -194,13 +225,13 @@ public class MareCaptureService
         // Search loaded assemblies for the type. Try the key and a space-stripped variant.
         var fullName = $"{pluginKey}.{typeSuffix}";
         var normKey = pluginKey.Replace(" ", string.Empty);
+        // PlayerSync and some forks still use the MareSynchronos namespace.
+        var altNamespaces = new[] { pluginKey, normKey, "MareSynchronos", "MareSempiterne" };
         var type = AppDomain.CurrentDomain.GetAssemblies()
             .SelectMany(a => { try { return a.GetTypes(); } catch { return []; } })
-            .FirstOrDefault(t => t.FullName == fullName
-                                 || t.FullName == $"{normKey}.{typeSuffix}"
+            .FirstOrDefault(t => altNamespaces.Any(ns => t.FullName == $"{ns}.{typeSuffix}")
                                  || (t.Name == typeSuffix.Split('.').Last()
-                                     && (t.Namespace?.Contains(pluginKey, StringComparison.OrdinalIgnoreCase) == true
-                                         || t.Namespace?.Contains(normKey, StringComparison.OrdinalIgnoreCase) == true)));
+                                     && altNamespaces.Any(ns => t.Namespace?.Contains(ns, StringComparison.OrdinalIgnoreCase) == true)));
 
         if(type is null)
             return null;
