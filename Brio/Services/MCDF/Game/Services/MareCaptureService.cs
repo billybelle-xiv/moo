@@ -134,11 +134,19 @@ public class MareCaptureService
 
         var result = new MareCaptureResult
         {
-            GlamourerString = GetStringProp(characterData, "GlamourerString", "GlamourerData"),
-            ManipulationString = GetStringProp(characterData, "ManipulationString", "ManipulationData"),
-            CustomizePlusString = GetStringProp(characterData, "CustomizePlusScale", "CustomizePlusData"),
+            GlamourerString = GetDataAsString(characterData, "GlamourerData", "GlamourerString"),
+            ManipulationString = GetDataAsString(characterData, "ManipulationData", "ManipulationString"),
+            CustomizePlusString = GetDataAsString(characterData, "CustomizePlusData", "CustomizePlusScale"),
         };
-        Brio.Log.Info("[MCDF] {plugin} Glamourer len={len}", pluginKey, result.GlamourerString?.Length ?? 0);
+        Brio.Log.Info("[MCDF] {plugin} Glamourer len={g} Manip len={m}", pluginKey, result.GlamourerString?.Length ?? 0, result.ManipulationString?.Length ?? 0);
+
+        // FileReplacements is a property on CharacterData (Dictionary or similar).
+        var fileReplacements = GetProperty(characterData, "FileReplacements");
+        if(fileReplacements is not null)
+        {
+            Brio.Log.Info("[MCDF] {plugin} FileReplacements type={type}", pluginKey, fileReplacements.GetType().Name);
+            ExtractFileReplacements(result, fileReplacements, fileCache);
+        }
 
         var fileReplacements = GetProperty(characterData, "FileReplacements");
         if(fileReplacements is IEnumerable list)
@@ -548,6 +556,60 @@ public class MareCaptureService
     }
 
 }
+
+
+    private static string? GetDataAsString(object target, params string[] props)
+    {
+        foreach(var prop in props)
+        {
+            var val = GetProperty(target, prop);
+            if(val is null) continue;
+            if(val is string s) return s;
+            // JObject or similar - try ToString or serialization.
+            var toString = val.GetType().GetMethod("ToString", Type.EmptyTypes);
+            if(toString is not null)
+            {
+                var str = toString.Invoke(val, null) as string;
+                if(!string.IsNullOrEmpty(str) && str != val.GetType().FullName)
+                    return str;
+            }
+        }
+        return null;
+    }
+
+    private static void ExtractFileReplacements(MareCaptureResult result, object fileReplacements, object? fileCache)
+    {
+        // FileReplacements is typically Dictionary<ObjectKind, Dictionary<string, FileReplacementData>>
+        // or a similar nested structure.
+        if(fileReplacements is not IEnumerable outer) return;
+        foreach(var entry in outer)
+        {
+            if(entry is null) continue;
+            var value = entry.GetType().GetProperty("Value")?.GetValue(entry) ?? entry;
+            if(value is not IEnumerable inner) continue;
+            foreach(var innerEntry in inner)
+            {
+                if(innerEntry is null) continue;
+                var gamePath = innerEntry.GetType().GetProperty("Key")?.GetValue(innerEntry) as string;
+                var data = innerEntry.GetType().GetProperty("Value")?.GetValue(innerEntry) ?? innerEntry;
+                if(string.IsNullOrEmpty(gamePath) || data is null) continue;
+
+                var hash = GetStringProp(data, "Hash", "FileHash");
+                if(string.IsNullOrEmpty(hash)) continue;
+
+                var resolved = fileCache is not null ? ResolveHash(fileCache, hash) : null;
+                if(resolved is not null)
+                {
+                    result.FileReplacements.Add(new FileReplacement
+                    {
+                        GamePaths = [gamePath],
+                        Hash = hash,
+                        ResolvedPath = resolved,
+                    });
+                }
+            }
+        }
+    }
 
 public sealed class MareCaptureResult
 {
