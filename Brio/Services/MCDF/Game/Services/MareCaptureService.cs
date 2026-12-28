@@ -200,6 +200,9 @@ public class MareCaptureService
         if(scope is not null)
         {
             Brio.Log.Info("[MCDF] serviceScope type={type}", scope.GetType().FullName);
+            var scopeFlags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+            var scopeFields = string.Join(", ", scope.GetType().GetFields(scopeFlags).Select(f => f.Name).Take(10));
+            Brio.Log.Info("[MCDF] serviceScope fields=[{fields}]", scopeFields);
             var sp = GetFieldOrProp(scope, "ServiceProvider") ?? GetProperty(scope, "ServiceProvider");
             if(sp is not null)
                 return sp;

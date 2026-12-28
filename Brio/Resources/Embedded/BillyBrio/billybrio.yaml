@@ -450,6 +450,11 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.37"
+    date: "December 28th 2026"
+    tagline: "ServiceScope field dump"
+    items:
+      - "Right-click Save MCDF now logs ServiceScopeImpl field names when the provider lookup fails."
   - version: "1.1.36"
     date: "December 28th 2026"
     tagline: "Use LocalPlugin.serviceScope directly"
