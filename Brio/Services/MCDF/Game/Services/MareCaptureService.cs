@@ -170,7 +170,14 @@ public class MareCaptureService
                     ? GetStringProp(manifest, "InternalName", "Name")
                     : null;
                 if(Normalize(name) == normKey || Normalize(internalName) == normKey)
-                    return GetProperty(p, "Plugin") ?? p;
+                {
+                    // ExposedPlugin wraps the real instance. Prefer the Plugin property,
+                    // then the compiler backing field <plugin>P.
+                    var real = GetProperty(p, "Plugin")
+                               ?? GetFieldOrProp(p, "<plugin>P")
+                               ?? GetFieldOrProp(p, "plugin");
+                    return real ?? p;
+                }
             }
         }
         catch
