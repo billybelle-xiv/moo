@@ -157,10 +157,17 @@ public static class NearbyPlayerPicker
                                     string? savedPath = null;
                                     if(linked)
                                     {
-                                        Brio.Log.Info($"[Nearby] {(global::Brio.Services.ProblemReport.Who(source.Name.TextValue))}: live Penumbra link ok — snapshot only, no MCDF re-apply.");
+                                        // Capture from the GPose *copy*, not the overworld source.
+                                        // The source is often Glamourer-locked by Mare (empty design, partial
+                                        // resource list). The copy is unlocked, already got Glamourer CopyTo,
+                                        // and resolves mods via the Penumbra cutscene-parent link.
+                                        Brio.Log.Info($"[Nearby] {(global::Brio.Services.ProblemReport.Who(source.Name.TextValue))}: live Penumbra link ok — snapshot from GPose copy.");
                                         try
                                         {
-                                            savedPath = await mcdf.SavePlayerSnapshotAsync(source, source.Name.TextValue).ConfigureAwait(false);
+                                            await Task.Delay(500).ConfigureAwait(false); // let copy finish drawing linked mods
+                                            savedPath = await mcdf.SavePlayerSnapshotAsync(copy, source.Name.TextValue).ConfigureAwait(false);
+                                            if(string.IsNullOrEmpty(savedPath))
+                                                savedPath = await mcdf.SavePlayerSnapshotAsync(source, source.Name.TextValue).ConfigureAwait(false);
                                         }
                                         catch(Exception ex)
                                         {
@@ -336,15 +343,12 @@ public static class NearbyPlayerPicker
         {
             Brio.Log.Info($"[Nearby] Saving an MCDF of {(global::Brio.Services.ProblemReport.Who(name))} so scenes can bring them back.");
 
-            // Prefer reading the overworld source while they're still present (full Penumbra data).
-            string? path = await mcdf.SavePlayerSnapshotAsync(source, name).ConfigureAwait(false);
-
-            // If the source is Glamourer-locked, try the GPose copy (may still have readable data
-            // if BillyBrio has not locked it yet, or if Penumbra still exposes paths).
+            // Prefer the GPose copy: not Mare-locked, has Penumbra parent link + any Glamourer CopyTo.
+            string? path = await mcdf.SavePlayerSnapshotAsync(copy, name).ConfigureAwait(false);
             if(string.IsNullOrEmpty(path))
             {
-                Brio.Log.Info($"[Nearby] Source snapshot failed for {name}; trying the GPose copy.");
-                path = await mcdf.SavePlayerSnapshotAsync(copy, name).ConfigureAwait(false);
+                Brio.Log.Info($"[Nearby] Copy snapshot failed for {name}; trying the overworld source.");
+                path = await mcdf.SavePlayerSnapshotAsync(source, name).ConfigureAwait(false);
             }
 
             if(!string.IsNullOrEmpty(path) && System.IO.File.Exists(path))

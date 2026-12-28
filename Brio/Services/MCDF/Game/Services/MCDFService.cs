@@ -820,13 +820,20 @@ public class MCDFService : IDisposable
         // penumbra call, it's currently broken (How is this broken?) (KEN)
         Dictionary<string, HashSet<string>>? resolvedPaths;
 
+        // Nudge Penumbra to finish resolving resources before we snapshot paths.
+        try { await _penumbraService.Redraw(playerRelatedObject).ConfigureAwait(false); }
+        catch { /* ignore */ }
+        await Task.Delay(300, ct).ConfigureAwait(false);
+
         resolvedPaths = (await _penumbraService.GetCharacterData(playerRelatedObject).ConfigureAwait(false));
         if(resolvedPaths == null) throw new InvalidOperationException("Penumbra returned null data");
 
         ct.ThrowIfCancellationRequested();
+        Brio.Log.Info("[MCDF] Penumbra resource paths for snapshot: {count}", resolvedPaths.Count);
 
         fragment.FileReplacements = [.. new HashSet<FileReplacement>(resolvedPaths.Select(c => new FileReplacement([.. c.Value], c.Key)), FileReplacementComparer.Instance).Where(p => p.HasFileReplacement)];
-        fragment.FileReplacements.RemoveWhere(c => c.GamePaths.Any(g => !AllowedFileExtensions.Any(e => g.EndsWith(e, StringComparison.OrdinalIgnoreCase))));
+        // Only drop a replacement when *none* of its game paths are allowed (old Any() dropped valid multi-path entries).
+        fragment.FileReplacements.RemoveWhere(c => c.GamePaths.All(g => !AllowedFileExtensions.Any(e => g.EndsWith(e, StringComparison.OrdinalIgnoreCase))));
 
         ct.ThrowIfCancellationRequested();
 

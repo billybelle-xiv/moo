@@ -450,7 +450,14 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.20"
+    date: "December 28th 2026"
+    tagline: "Snapshot from GPose copy"
+    items:
+      - "Nearby/Yoink scene MCDFs are saved from the GPose copy (unlocked, Penumbra-linked) instead of the Mare-locked overworld player, so design + more mod files are included."
+      - "MCDF capture: redraw before reading paths; don't drop multi-path file entries incorrectly."
   - version: "1.1.19"
+
     date: "December 28th 2026"
     tagline: "MCDF full mod capture"
     items:
