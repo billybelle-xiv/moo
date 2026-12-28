@@ -564,13 +564,24 @@ public class MareCaptureService
         {
             var val = GetProperty(target, prop);
             if(val is null) continue;
-            if(val is string s) return s;
-            // JObject or similar - try ToString or serialization.
+            if(val is string s && !string.IsNullOrEmpty(s)) return s;
+
+            // Dictionary<ObjectKind, string> - get the first/player value.
+            if(val is IDictionary dict && dict.Count > 0)
+            {
+                foreach(var value in dict.Values)
+                {
+                    if(value is string ds && !string.IsNullOrEmpty(ds))
+                        return ds;
+                }
+            }
+
+            // Try ToString for other types.
             var toString = val.GetType().GetMethod("ToString", Type.EmptyTypes);
             if(toString is not null)
             {
                 var str = toString.Invoke(val, null) as string;
-                if(!string.IsNullOrEmpty(str) && str != val.GetType().FullName)
+                if(!string.IsNullOrEmpty(str) && str != val.GetType().FullName && str != val.GetType().Name)
                     return str;
             }
         }
@@ -579,36 +590,60 @@ public class MareCaptureService
 
     private static void ExtractFileReplacements(MareCaptureResult result, object fileReplacements, object? fileCache)
     {
-        // FileReplacements is typically Dictionary<ObjectKind, Dictionary<string, FileReplacementData>>
-        // or a similar nested structure.
+        // FileReplacements is Dictionary<ObjectKind, HashSet<FileReplacement>> or similar.
+        // FileReplacement has GamePaths, Hash, ResolvedPath.
         if(fileReplacements is not IEnumerable outer) return;
         foreach(var entry in outer)
         {
             if(entry is null) continue;
+            // Dictionary entry: get Value
             var value = entry.GetType().GetProperty("Value")?.GetValue(entry) ?? entry;
             if(value is not IEnumerable inner) continue;
-            foreach(var innerEntry in inner)
+
+            foreach(var fileRep in inner)
             {
-                if(innerEntry is null) continue;
-                var gamePath = innerEntry.GetType().GetProperty("Key")?.GetValue(innerEntry) as string;
-                var data = innerEntry.GetType().GetProperty("Value")?.GetValue(innerEntry) ?? innerEntry;
-                if(string.IsNullOrEmpty(gamePath) || data is null) continue;
+                if(fileRep is null) continue;
+                var hash = GetStringProp(fileRep, "Hash");
+                var resolvedPath = GetStringProp(fileRep, "ResolvedPath");
+                var gamePaths = GetProperty(fileRep, "GamePaths");
 
-                var hash = GetStringProp(data, "Hash", "FileHash");
-                if(string.IsNullOrEmpty(hash)) continue;
-
-                var resolved = fileCache is not null ? ResolveHash(fileCache, hash) : null;
-                if(resolved is not null)
+                // If no resolved path, try FileCacheManager.GetFileCacheByHash
+                if(string.IsNullOrEmpty(resolvedPath) && fileCache is not null && !string.IsNullOrEmpty(hash))
                 {
-                    result.FileReplacements.Add(new FileReplacement
-                    {
-                        GamePaths = [gamePath],
-                        Hash = hash,
-                        ResolvedPath = resolved,
-                    });
+                    var cacheEntity = InvokeMethodWithArg(fileCache, "GetFileCacheByHash", hash);
+                    if(cacheEntity is not null)
+                        resolvedPath = GetStringProp(cacheEntity, "ResolvedFilepath");
                 }
+
+                if(string.IsNullOrEmpty(resolvedPath)) continue;
+
+                var paths = new List<string>();
+                if(gamePaths is IEnumerable gpEnum)
+                {
+                    foreach(var gp in gpEnum)
+                        if(gp is string gps) paths.Add(gps);
+                }
+
+                result.FileReplacements.Add(new FileReplacement
+                {
+                    GamePaths = paths.Count > 0 ? paths.ToArray() : [resolvedPath],
+                    Hash = hash ?? string.Empty,
+                    ResolvedPath = resolvedPath,
+                });
             }
         }
+    }
+
+    private static object? InvokeMethodWithArg(object target, string methodName, string arg)
+    {
+        try
+        {
+            var method = target.GetType().GetMethod(methodName,
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+                null, [typeof(string)], null);
+            return method?.Invoke(target, [arg]);
+        }
+        catch { return null; }
     }
 
 public sealed class MareCaptureResult
