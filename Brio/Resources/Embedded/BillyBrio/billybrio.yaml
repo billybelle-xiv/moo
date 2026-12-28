@@ -450,6 +450,11 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.21"
+    date: "December 28th 2026"
+    tagline: "Right-click full look"
+    items:
+      - "Right-click Save MCDF outside GPose now briefly enters GPose, makes a linked temporary copy (same as Nearby/Yoink), captures from that unlocked copy, then leaves. You get the full modded look without manually going into GPose."
   - version: "1.1.20"
     date: "December 28th 2026"
     tagline: "Snapshot from GPose copy"

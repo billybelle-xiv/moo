@@ -1,3 +1,6 @@
+using Brio.Game.Actor;
+using Brio.Game.GPose;
+using Brio.IPC;
 using Brio.MCDF.Game.Services;
 using Brio.UI.Controls.Core;
 using Brio.UI.Controls.Stateless;
@@ -123,8 +126,9 @@ public class SaveMcdfNameModal : Modal
                 path = Path.Combine(SavedMcdfFolder, $"{name} {DateTime.Now:yyyy-MM-dd HH-mm-ss}.mcdf");
 
             var description = $"{_playerName} (saved by BillyBrio)";
-            // keepAllEffects so VFX/effects on the look are kept when you load this later.
-            var data = await _mcdfService.CreatePlayerData(source, keepAllEffects: true).ConfigureAwait(false);
+            // Right-click outside GPose: temporarily enter GPose, clone+link like Nearby/Yoink,
+            // capture from the unlocked copy, then leave. Gives the full modded look.
+            var data = await CaptureFullLookAsync(source).ConfigureAwait(false);
             var ok = data != null && await _mcdfService.WriteCharacterDataToFileAsync(data, description, path).ConfigureAwait(false);
 
             await _framework.RunOnFrameworkThread(() =>
@@ -147,6 +151,81 @@ public class SaveMcdfNameModal : Modal
         finally
         {
             _busy = false;
+        }
+    }
+
+    /// <summary>
+    /// Captures a full MCDF. Outside GPose, briefly enters GPose, makes a linked copy
+    /// (same path as Nearby/Yoink), reads from the copy, then exits. Inside GPose it
+    /// just reads the actor directly.
+    /// </summary>
+    private async Task<global::Brio.MCDF.API.Data.CharacterData?> CaptureFullLookAsync(IGameObject source)
+    {
+        if(!Brio.TryGetService<GPoseService>(out var gpose) || !Brio.TryGetService<ActorSpawnService>(out var spawn))
+            return await _mcdfService.CreatePlayerData(source, keepAllEffects: true).ConfigureAwait(false);
+
+        bool wasInGPose = gpose.IsGPosing;
+        ICharacter? tempCopy = null;
+
+        try
+        {
+            if(!wasInGPose)
+            {
+                Brio.Log.Info("[MCDF] Right-click save outside GPose — entering temporarily to capture full look.");
+                await _framework.RunOnFrameworkThread(() => gpose.EnterGPose()).ConfigureAwait(false);
+                // Give the game a moment to finish entering.
+                for(int i = 0; i < 40 && !gpose.IsGPosing; i++)
+                    await Task.Delay(50).ConfigureAwait(false);
+                if(!gpose.IsGPosing)
+                {
+                    Brio.Log.Warning("[MCDF] Couldn't enter GPose for right-click save; falling back to direct read.");
+                    return await _mcdfService.CreatePlayerData(source, keepAllEffects: true).ConfigureAwait(false);
+                }
+            }
+
+            // Clone + link the same way Nearby does.
+            bool cloned = false;
+            await _framework.RunOnFrameworkThread(() =>
+            {
+                cloned = source is ICharacter ic && spawn.CloneCharacter(ic, out tempCopy, SpawnFlags.CopyPosition | SpawnFlags.InFrontOfCamera, disableSpawnCompanion: true);
+            }).ConfigureAwait(false);
+
+            if(!cloned || tempCopy is null)
+            {
+                Brio.Log.Warning("[MCDF] Couldn't spawn a temporary copy; falling back to direct read.");
+                return await _mcdfService.CreatePlayerData(source, keepAllEffects: true).ConfigureAwait(false);
+            }
+
+            await Task.Delay(250).ConfigureAwait(false);
+
+            try { await _mcdfService.LinkCopyToPlayerAsync(source, tempCopy).ConfigureAwait(false); }
+            catch(Exception ex) { Brio.Log.Debug(ex, "[MCDF] Temporary link failed (continuing)."); }
+
+            if(Brio.TryGetService<GlamourerService>(out var glam))
+            {
+                try { await _framework.RunOnFrameworkThread(() => glam.CopyTo(source, tempCopy)).ConfigureAwait(false); }
+                catch { /* locked is fine */ }
+            }
+
+            await Task.Delay(400).ConfigureAwait(false);
+            try { await _mcdfService.LinkCopyToPlayerAsync(source, tempCopy).ConfigureAwait(false); }
+            catch { /* ignore */ }
+
+            // Read from the unlocked, linked copy.
+            return await _mcdfService.CreatePlayerData(tempCopy, keepAllEffects: true).ConfigureAwait(false);
+        }
+        finally
+        {
+            if(tempCopy is not null)
+            {
+                try { await _framework.RunOnFrameworkThread(() => spawn.DestroyObject(tempCopy)).ConfigureAwait(false); }
+                catch { /* ignore */ }
+            }
+            if(!wasInGPose && gpose.IsGPosing)
+            {
+                try { await _framework.RunOnFrameworkThread(() => gpose.ExitGPose()).ConfigureAwait(false); }
+                catch { /* ignore */ }
+            }
         }
     }
 

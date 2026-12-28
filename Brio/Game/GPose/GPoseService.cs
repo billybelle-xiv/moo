@@ -159,6 +159,33 @@ public unsafe class GPoseService : MediatorSubscriberBase
 
     }
 
+    /// <summary>BillyBrio: enter GPose from code (right-click Save MCDF outside GPose).</summary>
+    public unsafe bool EnterGPose()
+    {
+        if(IsGPosing)
+            return true;
+        var uiModule = Framework.Instance()->UIModule;
+        if(uiModule == null)
+            return false;
+        // Call original then update our state (detour is skipped when we call Original directly).
+        bool didEnter = _enterGPoseHook.Original.Invoke(uiModule);
+        HandleGPoseStateChange(didEnter);
+        return didEnter;
+    }
+
+    /// <summary>BillyBrio: leave GPose from code after a temporary capture.</summary>
+    public unsafe void ExitGPose()
+    {
+        if(!IsGPosing)
+            return;
+        var uiModule = Framework.Instance()->UIModule;
+        if(uiModule == null)
+            return;
+        _exitGPoseHook.Original.Invoke(uiModule);
+        HandleGPoseStateChange(false);
+    }
+
+
     private void ExitingGPoseDetour(UIModule* uiModule)
     {
         _exitGPoseHook.Original.Invoke(uiModule);
