@@ -21,10 +21,12 @@ public class MareCaptureService
     private static readonly string[] PluginKeys =
     [
         "MareSempiterne",
+        "Sundouleia",
+        "PlayerSync",
         "LightlessSync",
         "Snowcloak",
         "LaciSynchroni",
-        "PlayerSync",
+        "MareSynchronos",
     ];
 
     public MareCaptureService(IDalamudPluginInterface pluginInterface)

@@ -450,7 +450,13 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.25"
+    date: "December 28th 2026"
+    tagline: "More sync services"
+    items:
+      - "Right-click Save MCDF now also tries Sundouleia, PlayerSync, and the other common Mare forks for the full package before falling back to the brief GPose path."
   - version: "1.1.24"
+
     date: "December 28th 2026"
     tagline: "Mare package capture"
     items:
