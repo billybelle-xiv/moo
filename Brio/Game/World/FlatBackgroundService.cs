@@ -17,7 +17,7 @@ namespace Brio.Game.World;
 
 [Serializable]
 [MessagePackObject(keyAsPropertyName: true)]
-public class FlatBackgroundSettings
+public partial class FlatBackgroundSettings
 {
     public bool Enabled { get; set; } = false;
 
@@ -92,7 +92,7 @@ public class FlatBackgroundSettings
 ///     color that lighting and shadows don't touch. With auto distance, the fog always
 ///     starts just behind your farthest character, so they're clear from any angle.
 /// </summary>
-public class FlatBackgroundService : IDisposable
+public partial class FlatBackgroundService : IDisposable
 {
     private readonly EntityManager _entityManager;
     private readonly VirtualCameraManager _cameraManager;
@@ -119,8 +119,10 @@ public class FlatBackgroundService : IDisposable
     /// <summary>The distance actually in use this frame (auto or manual).</summary>
     public float CurrentDistance { get; private set; } = 10f;
 
-    /// <summary>True while any Brio prop is spawned (checked every frame).</summary>
-    public bool HasBrioProps { get; private set; }
+    /// <summary>The space everything you spawned takes up (every frame): what's in there stays in front of the color.</summary>
+    public List<global::Brio.Resources.Extra.PieceBounds.Box> SolidBoxes { get; } = [];
+    /// <summary>Around your effects: whatever the game draws over the color there stays.</summary>
+    public List<global::Brio.Resources.Extra.PieceBounds.Box> EffectBoxes { get; } = [];
 
     /// <summary>The game marks characters with this stencil bit (found with the stencil debug view).</summary>
     public const int CharacterStencilBit = 8;
@@ -131,8 +133,6 @@ public class FlatBackgroundService : IDisposable
         get
         {
             if(!Settings.OnlyKeepCharacters)
-                return 0;
-            if(Settings.KeepSpawnedProps && HasBrioProps)
                 return 0;
             return CharacterStencilBit;
         }
@@ -196,7 +196,13 @@ public class FlatBackgroundService : IDisposable
             if(st.Padding < 1f) st.Padding = 3f;
         }
 
-        HasBrioProps = IsActive && _worldObjectService.GetSpawnedObjectSpots().Count > 0;
+        if(IsActive && Settings.KeepSpawnedProps && _worldObjectService.HasAny)
+            _worldObjectService.GetSpawnedBoxes(SolidBoxes, EffectBoxes);
+        else
+        {
+            SolidBoxes.Clear();
+            EffectBoxes.Clear();
+        }
 
         // Keep the background pass running when the HUD is hidden.
         global::Brio.UI.UIManager.Instance?.SetKeepDrawingWhenHidden(IsActive && Settings.ExactColor);
@@ -274,8 +280,10 @@ public class FlatBackgroundService : IDisposable
         // Your props count too, so they're never painted over.
         if(settings.KeepMyStuffAnyDistance)
         {
-            foreach(var (_, propPosition) in _worldObjectService.GetSpawnedObjectSpots())
-                farthest = MathF.Max(farthest, Vector3.Distance(cameraPos, propPosition));
+            foreach(var box in SolidBoxes)
+                farthest = MathF.Max(farthest, FarCorner(cameraPos, box.Min, box.Max));
+            foreach(var box in EffectBoxes)
+                farthest = MathF.Max(farthest, FarCorner(cameraPos, box.Min, box.Max));
         }
 
         // If every character is past 'Ignore past' (camera pulled far back), fit the closest
@@ -285,6 +293,9 @@ public class FlatBackgroundService : IDisposable
 
         CurrentDistance = farthest < 0 ? settings.Distance : farthest + settings.Padding;
     }
+
+    private static float FarCorner(Vector3 from, Vector3 min, Vector3 max)
+        => Vector3.Max(Vector3.Abs(min - from), Vector3.Abs(max - from)).Length();
 
     // ---------- Fog tuning (for perfect hair) ----------
     // The game's lighting and color grading change the fog color on its way to the screen,
@@ -335,7 +346,7 @@ public class FlatBackgroundService : IDisposable
         // and fine strands blend into it naturally.
         var opacity = s.ExactColor ? 1f : Math.Clamp(s.Opacity, 0f, 1f);
 
-        var fogColor = s.ExactColor ? TunedFogColor(s.Color) : s.Color;
+        var fogColor = s.ExactColor ? TunedFogColor(BackColor) : s.Color;
         state->Fog.Color = new Vector4(fogColor, 1f);
         state->Fog.Distance = MathF.Max(0f, CurrentDistance);
         state->Fog.Thickness = MathF.Max(0.01f, s.Softness);
@@ -780,6 +791,7 @@ public class FlatBackgroundService : IDisposable
         var brioAddresses = _brioAddresses; brioAddresses.Clear();
         foreach(var (address, _) in brioProps)
             brioAddresses.Add(address);
+        _worldObjectService.AddGroupPieces(brioAddresses);
 
         WalkScene((SceneObject*)world, (address, type) =>
         {

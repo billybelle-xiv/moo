@@ -64,11 +64,6 @@ public class ActorContainerWidget(ActorContainerCapability capability) : Widget<
                 Capability.WorldObjectService.SpawnBgObject("bg/ffxiv/fst_f1/twn/common/bgparts/f1t0_a0_taru1.mdl");
             }
 
-            if(ImGui.MenuItem("VFX###containerwidgetpopup_spawnVFX"))
-            {
-                Capability.WorldObjectService.SpawnStaticVfx("bgcommon/world/common/vfx_for_bg/eff/val_obj001_o.avfx");
-            }
-
             ImGui.EndMenu();
         }
 

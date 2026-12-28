@@ -93,6 +93,7 @@ public unsafe class FurnitureObject : WorldObject
             _isReady = (delegate* unmanaged<SharedGroupLayoutInstance*, byte>)vtable[IsReadyVTable];
 
         _tries = _settled = 0;
+        _placed = false;
         _sGLService.SetupStains(SGL);
 
         SGL->SetTransformImpl(&sglTransform);
@@ -152,6 +153,7 @@ public unsafe class FurnitureObject : WorldObject
     }
 
     private int _tries, _settled;
+    private bool _placed;
 
     /// <summary>Every frame until it's done loading: gives it the color and see-through you picked (not the default ones).</summary>
     public void Settle()
@@ -159,6 +161,14 @@ public unsafe class FurnitureObject : WorldObject
         SGL->Instances.SetCollidersActive(false);
         if(!IsReady())
             return;
+        if(!_placed)
+        {
+            // Its pieces are only there now: once more where they stand, and that they show.
+            _placed = true;
+            SetTransform(Transform);
+            if(IsVisible)
+                SGL->SetActive(true);
+        }
         if(VsualStateDirty)
         {
             // Some things can't be dyed at all: no need to try forever.
@@ -279,6 +289,28 @@ public unsafe class FurnitureObject : WorldObject
             drawObject->SetTransparency(transparency);
             drawObject->UpdateMaterials();
             drawObject->UpdateCulling();
+        }
+    }
+
+    /// <summary>BillyBrio: the drawn pieces it's made of.</summary>
+    public void AddPieces(System.Collections.Generic.HashSet<nint> into)
+    {
+        if(IsValid && IsReady())
+            Add(&SGL->Instances, into, 0);
+
+        static void Add(ChildNodeContainer* container, System.Collections.Generic.HashSet<nint> into, int depth)
+        {
+            foreach(var child in container->Instances)
+            {
+                var node = child.Value;
+                if(node == null || node->Instance == null)
+                    continue;
+                into.Add((nint)node->Instance->GetGraphics());
+                into.Add((nint)node->Instance->GetGraphics2());
+                if(depth < 6 && node->Instance->Id.Type == InstanceType.SharedGroup)
+                    Add(&((SharedGroupLayoutInstance*)node->Instance)->Instances, into, depth + 1);
+            }
+            into.Remove(0);
         }
     }
 

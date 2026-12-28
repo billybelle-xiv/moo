@@ -1608,7 +1608,7 @@ public class SettingsWindow : Window
             _configurationService.Configuration.Interface.SpawnInFrontOfCamera = inFront;
             _configurationService.ApplyChange();
         }
-        ImBrio.AttachToolTip("New actors, clones and Nearby Player copies appear about 3 m in front of the camera,\non the floor and facing it. Off: they appear where the person they're copied from is standing.");
+        ImBrio.AttachToolTip("New actors, clones, objects, furniture and effects appear about 3 m in front of the camera,\non the floor and facing it. Off: they appear where the person they're copied from is standing.");
 
         bool nearbyMcdf = _configurationService.Configuration.Interface.SaveNearbyPlayerMcdfs;
         FindHere("Save an MCDF of Nearby Player copies");

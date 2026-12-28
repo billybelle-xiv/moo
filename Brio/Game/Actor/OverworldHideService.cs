@@ -205,7 +205,7 @@ public class OverworldHideService : IDisposable
     private static readonly HashSet<ulong> s_clearedIds = [];
 
     /// <summary>A GPose actor that Clear scene hid (not BillyBrio's): left off the list and the overlay.</summary>
-    public static bool IsClearedActor(IGameObject? obj) => obj is not null && s_clearedIds.Contains(obj.GameObjectId);
+    public static bool IsClearedActor(IGameObject? obj) => s_clearedIds.Count > 0 && obj is not null && obj.Address != 0 && s_clearedIds.Contains(obj.GameObjectId);
 
     /// <summary>Keep this GPose actor (and its weapons, props and effects) hidden until GPose ends.</summary>
     public void HideGPoseActor(IGameObject obj)

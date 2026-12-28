@@ -50,7 +50,7 @@ public static class PinnedTools
             () => ClipRecorder.Instance?.Toggle(), () => ClipRecorder.Instance?.Recording == true),
         new("yoink", FontAwesomeIcon.HandSparkles, "Yoink", "Opens or closes the Yoink window.",
             () => { if(YoinkWindow.Instance is { } yoink) yoink.IsOpen = !yoink.IsOpen; }, () => YoinkWindow.Instance?.IsOpen == true),
-        new("catalog", FontAwesomeIcon.Couch, "Catalog", "Opens the furniture and prop catalog.", () => UIManager.Instance.ToggleCatalogWindow()),
+        new("catalog", FontAwesomeIcon.Couch, "Catalog", "Everything you can spawn: furniture, objects, effects and creatures.", () => UIManager.Instance.ToggleCatalogWindow()),
         new("timeline", FontAwesomeIcon.Stream, "Timeline", "Opens the timeline.", () => UIManager.Instance.ToggleTimelineWindow()),
         new("paint", FontAwesomeIcon.Palette, "Paint", "Opens BillyBrio Paint.", () => TexturePaintService.Instance?.Open()),
         new("autosaves", FontAwesomeIcon.History, "Auto-saves", "Opens the list of auto-saves.", () => UIManager.Instance.ToggleAutoSaveWindow()),

@@ -70,6 +70,31 @@ public unsafe partial class FlatBackgroundRenderer
         return true;
     }
 
+    /// <summary>The camera, and the way from it into the picture (1 metre deep): at the top left corner, and what's added going right and down.</summary>
+    private static bool CameraRays(out Vector4 from, out Vector4 ray0, out Vector4 rayX, out Vector4 rayY)
+    {
+        from = ray0 = rayX = rayY = default;
+        var cams = FFXIVClientStructs.FFXIV.Client.Graphics.Scene.CameraManager.Instance();
+        if(cams == null || cams->CurrentCamera == null || cams->CurrentCamera->RenderCamera == null)
+            return false;
+        Matrix4x4 view = cams->CurrentCamera->ViewMatrix;
+        view.M44 = 1f;
+        Matrix4x4 proj = cams->CurrentCamera->RenderCamera->ProjectionMatrix;
+        if(MathF.Abs(proj.M34) < 0.5f || MathF.Abs(proj.M11) < 1e-5f || MathF.Abs(proj.M22) < 1e-5f || !Matrix4x4.Invert(view, out var inverse))
+            return false;
+        float sign = proj.M34 < 0 ? -1f : 1f;
+        var right = new Vector3(view.M11, view.M21, view.M31);
+        var up = new Vector3(view.M12, view.M22, view.M32);
+        var forward = new Vector3(view.M13, view.M23, view.M33) * sign;
+        Vector3 Way(float x, float y) => forward + (right * ((x - (proj.M31 * sign)) / proj.M11)) + (up * ((y - (proj.M32 * sign)) / proj.M22));
+        var corner = Way(-1f, 1f);
+        from = new(inverse.Translation, 0f);
+        ray0 = new(corner, 0f);
+        rayX = new(Way(1f, 1f) - corner, 0f);
+        rayY = new(Way(-1f, -1f) - corner, 0f);
+        return true;
+    }
+
     private bool EnsureFloor(uint width, uint height)
     {
         if(_floorBroken)

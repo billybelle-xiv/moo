@@ -184,7 +184,7 @@ public class ActorSpawnService : MediatorSubscriberBase
     /// About 3 m in front of the current GPose camera, dropped onto the floor below, turned to
     /// face the camera. False if there's no camera (or the option is off).
     /// </summary>
-    private unsafe bool TryInFrontOfCamera(System.Numerics.Vector3 fallback, out System.Numerics.Vector3 position, out float rotation)
+    internal static unsafe bool TryInFrontOfCamera(System.Numerics.Vector3 fallback, out System.Numerics.Vector3 position, out float rotation)
     {
         position = fallback;
         rotation = 0;

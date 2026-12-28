@@ -97,7 +97,7 @@ public class FaceCameraService : IDisposable
     /// <summary>Actors that can use Face Control (player-type characters).</summary>
     public IEnumerable<(ActorEntity Actor, ActorDynamicPoseCapability Face)> GetActors(bool hiddenToo = false)
     {
-        foreach(var actor in _entityManager.TryGetAllActors())
+        foreach(var actor in _entityManager.TryGetAllActors(clearedToo: hiddenToo))
         {
             if(actor.GameObject.ObjectKind != ObjectKind.Pc || (!hiddenToo && IsAway(actor.GameObject)))
                 continue;

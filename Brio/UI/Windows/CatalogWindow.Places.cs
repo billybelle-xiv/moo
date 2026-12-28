@@ -445,7 +445,7 @@ public partial class CatalogWindow
                 return;
             }
 
-            var made = await _worldObjectService.SpawnPieceAsync(piece.Kind, piece.Path, piece.Name, piece.Scale, _tryOneByOne ? _tried : null);
+            var made = await _worldObjectService.SpawnPieceAsync(piece.Kind, piece.Path, piece.Name, piece.Scale, _tryOneByOne ? _tried : null, await global::Brio.Resources.Extra.PieceBounds.Read(piece.Path));
             if(made is null)
             {
                 Brio.NotifyError($"{piece.Name} couldn't be spawned.");

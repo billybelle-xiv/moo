@@ -310,6 +310,9 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
             {
                 case ActorEntity actorEntity:
 
+                    if(EntityManager.IsClearedAway(actorEntity))
+                        break; // Clear Scene took them away: loading this scene must not bring them back
+
                     ActorDTO actorDto = actorEntity;
                     actorDto.ParentFolderId = FolderOf(actorEntity);
                     actorDto.ColorTag = actorEntity.ColorTag;

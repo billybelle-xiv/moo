@@ -997,6 +997,14 @@ public partial class CatalogWindow : Window, IDisposable
             return;
         }
 
+        // A piece of the map: loaded, put on the ground and out of your way, like in Other Places. (Furniture is made for standing where you are.)
+        if(kind == ObjectPathKind.Model || (kind == ObjectPathKind.SharedGroup && !path.StartsWith("bgcommon/hou/", StringComparison.OrdinalIgnoreCase)))
+        {
+            SpawnPiece(kind, path, name);
+            _quickAccess.PushRecent(MakeEntry(kind, path, name, iconId));
+            return;
+        }
+
         switch(kind)
         {
             case ObjectPathKind.SharedGroup: _worldObjectService.SpawnFurniture(path); break;
@@ -1006,6 +1014,20 @@ public partial class CatalogWindow : Window, IDisposable
 
         _quickAccess.PushRecent(MakeEntry(kind, path, name, iconId));
     }
+    private async void SpawnPiece(ObjectPathKind kind, string path, string name)
+    {
+        try
+        {
+            if(await _worldObjectService.SpawnPieceAsync(kind, path, name, Vector3.One, null, await global::Brio.Resources.Extra.PieceBounds.Read(path)) is null)
+                Brio.NotifyError($"{name} couldn't be spawned.");
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Error(ex, "[Catalog] Couldn't spawn something.");
+            Brio.NotifyError($"{name} couldn't be spawned.");
+        }
+    }
+
     private void SpawnEntry(QuickAccessEntry entry)
     {
         // We shouldn't asume this is a valid path, but we can for now

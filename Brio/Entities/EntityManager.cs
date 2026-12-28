@@ -411,15 +411,26 @@ public partial class EntityManager : MediatorSubscriberBase
         }
     }
 
-    public IEnumerable<ActorEntity> TryGetAllActors()
+    /// <summary>Everyone in your scene. BillyBrio: without the people Clear Scene took away; they're only hidden, but no longer part of it.</summary>
+    public IEnumerable<ActorEntity> TryGetAllActors() => TryGetAllActors(false);
+    public IEnumerable<ActorEntity> TryGetAllActors(bool clearedToo)
     {
         foreach(var entity in _entityMap.Values)
         {
-            if(entity is ActorEntity actor)
+            if(entity is ActorEntity actor && (clearedToo || !IsClearedAway(actor)))
             {
                 yield return actor;
             }
         }
+    }
+
+    /// <summary>They, or whoever they belong to (a mount, a minion), were taken away by Clear Scene.</summary>
+    public static bool IsClearedAway(Entity entity)
+    {
+        for(var e = entity; e is not null; e = e.Parent)
+            if(e is ActorEntity actor && Game.Actor.OverworldHideService.IsClearedActor(actor.GameObject))
+                return true;
+        return false;
     }
 
     public IEnumerable<LightEntity> TryGetAllLights()

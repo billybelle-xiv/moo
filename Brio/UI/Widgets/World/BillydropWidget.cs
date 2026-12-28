@@ -12,7 +12,7 @@ using System.Numerics;
 namespace Brio.UI.Widgets.World;
 
 /// <summary>BillyDrop: the solid color backdrop's settings (its own entity in the list).</summary>
-public class BillydropWidget(BillydropCapability capability) : Widget<BillydropCapability>(capability)
+public partial class BillydropWidget(BillydropCapability capability) : Widget<BillydropCapability>(capability)
 {
     public override string HeaderName => "BillyDrop";
     public override WidgetFlags Flags => WidgetFlags.DefaultOpen | WidgetFlags.DrawBody;
@@ -445,17 +445,25 @@ public class BillydropWidget(BillydropCapability capability) : Widget<BillydropC
             s.FloorReach = reach;
         ImBrio.AttachToolTip("How far up your character is mirrored before it fades. Low = just the shoes.");
 
-        float offset = s.FloorOffset;
-        ImGui.SetNextItemWidth(width);
-        if(ImGui.DragFloat("Height###flatbg_floor_offset", ref offset, 0.002f, -3f, 3f, "%.3f m"))
-            s.FloorOffset = Math.Clamp(offset, -3f, 3f);
-        ImBrio.AttachToolTip("Is there a gap under the shoes, or do they sink in? Drag this until they touch\n(long heels, sitting poses). Hold Alt for small steps.");
-
         if(ImGui.SmallButton("Reset floor###flatbg_floor_reset"))
         {
-            s.FloorStrength = 0.45f; s.FloorBlur = 0.35f; s.FloorReach = 0.8f; s.FloorOffset = 0f;
+            s.FloorStrength = 0.45f; s.FloorBlur = 0.35f; s.FloorReach = 0.8f;
         }
         ImGui.Unindent();
+    }
+
+    // The shadow, the studio wall and the glossy floor all lie on it.
+    private static void DrawFloorHeight(FlatBackgroundSettings s)
+    {
+        if(!s.FloorEnabled && !s.ShadowEnabled && !s.StudioEnabled)
+            return;
+        float offset = s.FloorOffset;
+        ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - (90 * ImGuiHelpers.GlobalScale));
+        if(ImGui.DragFloat("Floor height###flatbg_floor_offset", ref offset, 0.002f, -3f, 3f, "%.3f m"))
+            s.FloorOffset = Math.Clamp(offset, -3f, 3f);
+        ImBrio.AttachToolTip("Is there a gap under the shoes, or do they sink in? Drag this until they touch\n(long heels, sitting poses). Hold Alt for small steps. Right-click: back to 0.");
+        if(ImGui.IsItemClicked(ImGuiMouseButton.Right))
+            s.FloorOffset = 0f;
     }
 
     private static void DrawExactColorControls(FlatBackgroundSettings s)
@@ -617,7 +625,9 @@ public class BillydropWidget(BillydropCapability capability) : Widget<BillydropC
         {
             DrawGradientControls(s);
             DrawWallTextureControls(s);
+            DrawStudioControls(s);
             DrawFloorControls(s);
+            DrawFloorHeight(s);
         }
 
         // Only for the soft gradient look (solid color off).

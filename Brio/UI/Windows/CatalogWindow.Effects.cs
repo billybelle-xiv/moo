@@ -148,7 +148,7 @@ public partial class CatalogWindow
                 return;
             }
             // Most are over in a second or two: again and again, until you scrub to a moment you like.
-            vfx.VfxRefreshIntervalSeconds = Math.Clamp((length + 59) / 60, 2, 15);
+            vfx.VfxRefreshIntervalSeconds = Math.Clamp((length + 59) / 60, 2, 31);
             vfx.Expires = DateTime.Now.AddSeconds(vfx.VfxRefreshIntervalSeconds);
             vfx.IsLooping = true;
             _triedEffect = _oneEffect ? made : null;

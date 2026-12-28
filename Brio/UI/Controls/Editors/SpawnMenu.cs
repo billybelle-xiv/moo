@@ -93,13 +93,6 @@ public class SpawnMenu
                     _actorSpawnService.CreateCharacter(out _, SpawnFlags.WithCompanionSlot, false);
                 }
 
-                if(ImBrio.IconButtonWithText(FontAwesomeIcon.Dragon, "Creature...", buttonSize))
-                {
-                    UIManager.Instance.ShowCreatures();
-                    ImGui.CloseCurrentPopup();
-                }
-                ImBrio.AttachToolTip("Any monster, mount, minion or character of the game, like Alphinaud or a goblin.");
-
                 if(ImBrio.IconButtonWithText(FontAwesomeIcon.Globe, "Actor from World...", buttonSize))
                 {
                     ImGui.OpenPopup("FromWorldPopup");
@@ -163,11 +156,12 @@ public class SpawnMenu
                 ImGui.Spacing();
                 ImBrio.SeparatorText("Objects");
 
-                if(ImBrio.IconButtonWithText(FontAwesomeIcon.Couch, "Open Object Catalog", buttonSize))
+                if(ImBrio.IconButtonWithText(FontAwesomeIcon.Couch, "Catalog", buttonSize))
                 {
                     UIManager.Instance.ToggleCatalogWindow();
                     ImGui.CloseCurrentPopup();
                 }
+                ImBrio.AttachToolTip("Everything you can spawn, with pictures: furniture, objects, effects and creatures.");
 
                 if(ImBrio.IconButtonWithText(FontAwesomeIcon.MapMarkedAlt, "From Another Place", buttonSize))
                 {
@@ -216,11 +210,6 @@ public class SpawnMenu
                 if(ImBrio.IconButtonWithText(FontAwesomeIcon.Boxes, "World Object", buttonSize))
                 {
                     _worldObjectService.SpawnBgObject("bg/ffxiv/fst_f1/twn/common/bgparts/f1t0_a0_taru1.mdl");
-                }
-
-                if(ImBrio.IconButtonWithText(FontAwesomeIcon.Burst, "VFX", buttonSize))
-                {
-                    _worldObjectService.SpawnStaticVfx("bgcommon/world/common/vfx_for_bg/eff/val_obj001_o.avfx");
                 }
 
                 // BillyBrio: pick pieces of the map itself (Ktisis style)

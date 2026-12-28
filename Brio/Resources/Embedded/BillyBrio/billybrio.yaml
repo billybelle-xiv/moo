@@ -121,7 +121,9 @@ guide:
       - "Color swatches: the + button saves the current color. Click a swatch to use it, right-click to remove it."
       - "Gradient: blend your color into a second one, as a straight fade at any angle or a circle (spotlight) with its own center and size. Midpoint, Softness and Balance shape the blend; Swap and Reset are one click. Normal screenshots include it; transparent ones aren't affected."
       - "Wall textures: give the backdrop some surface (Paper, Canvas, Venetian plaster, Orange peel, Knockdown, Sponged, Rag rolled, Brushed, Concrete, Film grain) with Strength, Size and Shuffle. Works with the gradient; transparent screenshots ignore it."
-      - "Glossy floor (with Solid color on): your characters are mirrored softly in the floor, like in a photo studio. Shoes float above their reflection, or sink into it? Drag Height until they touch. It can only mirror what the camera sees, and transparent screenshots leave it out."
+      - "Glossy floor (with Solid color on): your characters are mirrored softly in the floor, like in a photo studio. Shoes float above their reflection, or sink into it? Drag Floor height until they touch. It can only mirror what the camera sees, and transparent screenshots leave it out."
+      - "Your own picture: any picture from your PC as the backdrop, with zoom, blur and brightness. A little blur makes your character stand out."
+      - "Curved studio wall: the floor bends up into the wall without a line, like in a photo studio. Soft shadow puts a shadow under your characters and props that follows the pose. Backdrop light is a glow behind them: drag the little sun on the screen while the settings are open."
       - "Your hair, tails and see-through clothes render exactly like the game draws them, because the color is painted inside the game's own drawing."
       - "Every actor gets a fitting area from its own skeleton, so long flyaway strands, tall characters and Lalafells are all kept whole."
       - "Solid color (no gradient): every background pixel is exactly your color, perfect for Photoshop. Turn it off for a soft sky gradient from the game instead."
@@ -331,7 +333,7 @@ guide:
     intro: "Any monster, mount, minion or character of the game."
     show: ["spawn"]
     steps:
-      - "Press the plus button and choose Creature."
+      - "Press the plus button, choose Catalog and open Creatures."
       - "Pick Monsters, Main characters, People, Mounts, Minions or Accessories, or search a name."
       - "Click a picture. It stands in front of your camera."
     items:
@@ -443,6 +445,28 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.4"
+    date: "December 27th 2026"
+    tagline: "Everything has a name"
+    testing: true
+    items:
+      - "Fixed: things from another place didn't show up when you spawned them. The game was still loading them when it got told where they stand."
+      - "Better: what you spawn stands on the ground, right in front of your camera and facing it, just like a new actor. Big things go a bit further back, so you can see them."
+      - "New: a photo studio in BillyDrop (with Solid color on). Soft shadow makes your characters stand instead of float, Curved studio wall bends the floor into the wall, Backdrop light is a glow you drag around with the little sun, and Your own picture puts any picture from your PC behind them, with zoom, blur and brightness."
+      - "Test this: turn on Soft shadow, Curved studio wall and Backdrop light, move the camera around, and take a normal screenshot. Then try a picture of your own, and look closely at the hair."
+      - "Fixed: spawning anything broke the BillyDrop. Your characters keep their clean edges and hair now, big things aren't cut off anymore, and all pieces of a group stay (a whole market stall, not just its middle)."
+      - "Better: BillyDrop leaves your effects and see-through things like glass alone, and the glossy floor mirrors what you spawned too."
+      - "Fixed: effects stopped after playing once. They play again and again now, until you turn Looping off."
+      - "Tidier: Creature and VFX are gone from the plus menu, because everything is in the Catalog."
+      - "Test this: turn BillyDrop on, open the Catalog, Other Places, and spawn a few big and small things."
+      - "New: over 4,300 more things in From Another Place have real names, everything up to about 10 meters wide. Try dragon statue, market stall, grand piano, hot tub, monster truck, hammock or giant mushrooms."
+      - "Fixed: people Clear Scene took away were still saved with your scenes and auto-saves, so loading one brought them all back."
+      - "Fixed: hidden people also counted in Freeze All Actors, Play and Stop all, the lists where you pick an actor, screenshot names and where the backdrop goes. They're left out everywhere now."
+      - "Fixed: an effect in a moving hand, or one with keyframes in a clip, started over every single frame and never got past its first moment. It goes on playing while it moves now."
+      - "Faster: changing someone's look could wait 6 seconds for them to show up when they were hidden. It goes on as soon as their model is there."
+      - "Test this: play an effect that lasts a while, put it in someone's hand and play an animation. It should follow the hand and keep going."
+      - "Test this: press Clear Scene with people around, save the scene and load it again. Only you and what you spawned should be there."
+
   - version: "1.1.3"
     date: "December 27th 2026"
     tagline: "Look at me"

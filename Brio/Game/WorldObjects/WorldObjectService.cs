@@ -6,6 +6,7 @@ using Brio.Game.Camera;
 using Brio.Game.Core;
 using Brio.Game.GPose;
 using Brio.Game.WorldObjects.Objects;
+using Brio.Resources.Extra;
 using Brio.Services;
 using Brio.Services.MediatorMessages;
 using Brio.Services.Models;
@@ -111,6 +112,7 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                     break;
 
                 case BGOObject bgObj:
+                    bgObj.Settle();
                     if(bgObj.IsValid && bgObj.IsDirty)
                     {
                         bgObj.BgObject->UpdateCulling();
@@ -155,6 +157,40 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
         return spots;
     }
 
+    /// <summary>
+    /// BillyBrio: the space every solid thing in your scene takes up, and where your effects are. The BillyDrop keeps what's in there.
+    /// </summary>
+    public void GetSpawnedBoxes(List<PieceBounds.Box> solid, List<PieceBounds.Box> effects)
+    {
+        solid.Clear();
+        effects.Clear();
+        for(int i = 0; i < _spawnedObjects.Reach; i++)
+        {
+            if(_spawnedObjects.Components[i] is not WorldObject { IsValid: true } obj || !obj.IsVisible)
+                continue;
+            var at = obj.GetTransform();
+            if(!float.IsFinite(at.Position.X + at.Position.Y + at.Position.Z))
+                continue;
+            if(obj is StaticVfxObject)
+            {
+                // (an effect's file doesn't say how far it reaches)
+                var reach = new Vector3(4f * MathF.Max(0.1f, MathF.Max(at.Scale.X, MathF.Max(at.Scale.Y, at.Scale.Z))));
+                effects.Add(new(at.Position - reach, at.Position + reach));
+                continue;
+            }
+            var size = obj is BrioPropObject ? null : PieceBounds.Known(obj.Path);
+            solid.Add((size ?? new(new(-2.5f), new(2.5f))).Placed(at.Position, at.Rotation, at.Scale));
+        }
+    }
+
+    /// <summary>BillyBrio: every piece of the groups you spawned (a market stall is a roof, a table, crates...), as the game draws them.</summary>
+    public void AddGroupPieces(HashSet<nint> into)
+    {
+        for(int i = 0; i < _spawnedObjects.Reach; i++)
+            if(_spawnedObjects.Components[i] is FurnitureObject { IsValid: true } group)
+                group.AddPieces(into);
+    }
+
     /// <summary>Where furniture you spawned is (its own effects, like a lamp's glow, sit right on it).</summary>
     public List<Vector3> GetSpawnedFurnitureSpots()
     {
@@ -183,7 +219,7 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
     /// BillyBrio: something from the Other Places list, as big as it is there. With "instead" it takes that one's place.
     /// Null when the game couldn't make it (then "instead" stays).
     /// </summary>
-    public Task<IWorldObject?> SpawnPieceAsync(ObjectPathKind kind, string path, string name, Vector3 scale, IWorldObject? instead) =>
+    public Task<IWorldObject?> SpawnPieceAsync(ObjectPathKind kind, string path, string name, Vector3 scale, IWorldObject? instead, PieceBounds.Box? size = null) =>
         _framework.RunOnFrameworkThread(() =>
         {
             IWorldObject? made = kind switch
@@ -204,12 +240,21 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
             made.SetName(name);
             var spot = made.Transform;
             spot.Scale = scale;
-            if(instead is WorldObject { IsValid: true } last)
+            // Trying things one by one: the next one is in front of the camera too, unless you gave the last one a place.
+            if(instead is WorldObject { IsValid: true } last && Moved(last))
             {
                 var had = last.GetTransform();
                 spot.Position = had.Position;
                 spot.Rotation = had.Rotation;
+                // It goes where the last one really stood, not where that one's own middle is.
+                if(size is { } next && PieceBounds.Known(last.Path) is { } before)
+                {
+                    var stood = before.Placed(had.Position, had.Rotation, had.Scale);
+                    spot.Position = OnTheGround(next, new Vector3(stood.Middle.X, stood.Min.Y, stood.Middle.Z), spot);
+                }
             }
+            else if(size is { } box)
+                spot.Position = OutOfTheWay(box, spot);
             made.OriginalTransform = spot;
             made.SetTransform(spot);
 
@@ -242,6 +287,41 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
 
     public void RemovePainted(IWorldObject obj) => DestroyWhenLoaded(obj);
 
+    private static bool Moved(WorldObject thing)
+    {
+        var (now, was) = (thing.GetTransform(), thing.OriginalTransform);
+        return Vector3.DistanceSquared(now.Position, was.Position) > 1e-6f || Vector3.DistanceSquared(now.Scale, was.Scale) > 1e-6f
+            || MathF.Abs(Quaternion.Dot(now.Rotation, was.Rotation)) < 0.99999f;
+    }
+
+    // Its middle above this spot, its bottom on the ground.
+    private static Vector3 OnTheGround(PieceBounds.Box size, Vector3 ground, Transform spot)
+    {
+        var around = size.Placed(Vector3.Zero, spot.Rotation, spot.Scale);
+        // A floor goes under your feet. (A rug or a mat lies on the ground.)
+        bool floor = MathF.Max(around.Size.X, around.Size.Z) > 2f && around.Size.Y is > 0.15f and < 0.8f;
+        return ground - new Vector3(around.Middle.X, floor ? around.Max.Y : around.Min.Y, around.Middle.Z);
+    }
+
+    // Something big would stand around the camera, and from the inside you can't see it: it goes further back, until its front is 2 metres away.
+    private static Vector3 OutOfTheWay(PieceBounds.Box size, Transform spot)
+    {
+        var ground = spot.Position;
+        var whole = size.Size * spot.Scale;
+        float half = MathF.Max(MathF.Abs(whole.X), MathF.Abs(whole.Z)) * 0.5f;
+        var cameras = FFXIVClientStructs.FFXIV.Client.Game.Control.CameraManager.Instance();
+        var camera = cameras == null ? null : cameras->GetActiveCamera();
+        if(half > 1f && MathF.Abs(whole.Y) >= 0.8f && camera != null)
+        {
+            var viewport = Dalamud.Bindings.ImGui.ImGui.GetMainViewport();
+            Vector3 way = camera->CameraBase.SceneCamera.ScreenPointToRay(viewport.Pos + (viewport.Size / 2)).Direction;
+            way.Y = 0f;
+            if(way.LengthSquared() > 1e-4f && float.IsFinite(way.X))
+                ground += Vector3.Normalize(way) * (half - 1f);
+        }
+        return OnTheGround(size, ground, spot);
+    }
+
     // Taking a group away while the game is still loading its pieces is asking for trouble.
     private void DestroyWhenLoaded(IWorldObject obj)
     {
@@ -260,8 +340,20 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
             600);
     }
 
+    /// <summary>BillyBrio: where something new appears: right in front of the camera, on the floor and facing it, just like a new actor.</summary>
+    private Transform SpawnPlace()
+    {
+        bool front = global::Brio.Game.Actor.ActorSpawnService.TryInFrontOfCamera(_gameObjects.LocalPlayer?.Position ?? Vector3.Zero, out var spot, out var facing);
+        return new Transform
+        {
+            Position = front ? spot : SpawnSpot(),
+            Rotation = front ? Quaternion.CreateFromAxisAngle(Vector3.UnitY, facing) : Quaternion.Identity,
+            Scale = Vector3.One
+        };
+    }
+
     /// <summary>
-    /// BillyBrio: where a new object, VFX or furniture appears: at the actor you have selected. Otherwise where
+    /// BillyBrio: with "Spawn in front of the camera" off, where a new object, VFX or furniture appears: at the actor you have selected. Otherwise where
     /// your real character stands, unless the camera is somewhere else (a scene built further away): then right
     /// in front of the camera, so it's never spawned out of sight.
     /// </summary>
@@ -296,12 +388,7 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
     {
         if(string.IsNullOrWhiteSpace(path)) return null;
 
-        var handle = new BGOObject(path, new Transform
-        {
-            Position = SpawnSpot(),
-            Rotation = Quaternion.Identity,
-            Scale = new Vector3(1, 1, 1)
-        });
+        var handle = new BGOObject(path, SpawnPlace());
         handle.SetIndex(_spawnedObjects.Add(handle));
         CreateAndAttachEntity(handle);
 
@@ -311,12 +398,8 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
     {
         if(string.IsNullOrWhiteSpace(path)) return null;
 
-        var handle = new StaticVfxObject(path, _vfxService, new Transform
-        {
-            Position = SpawnSpot(),
-            Rotation = Quaternion.Identity,
-            Scale = new Vector3(1, 1, 1)
-        });
+        var handle = new StaticVfxObject(path, _vfxService, SpawnPlace());
+        handle.LoopLikeItsFile();
         handle.SetIndex(_spawnedObjects.Add(handle));
         CreateAndAttachEntity(handle);
 
@@ -326,12 +409,7 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
     {
         if(wci is null) return null;
 
-        var handle = new BrioPropObject(wci.Value, new Transform
-        {
-            Position = SpawnSpot(),
-            Rotation = Quaternion.Identity,
-            Scale = new Vector3(1, 1, 1)
-        });
+        var handle = new BrioPropObject(wci.Value, SpawnPlace());
         handle.SetIndex(_spawnedObjects.Add(handle));
         CreateAndAttachEntity(handle);
 
@@ -339,12 +417,7 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
     }
     private FurnitureObject SpawnFurnitureInternal(string path)
     {
-        var handle = new FurnitureObject(path, _sglService, new Transform
-        {
-            Position = SpawnSpot(),
-            Rotation = Quaternion.Identity,
-            Scale = new Vector3(1, 1, 1)
-        });
+        var handle = new FurnitureObject(path, _sglService, SpawnPlace());
         handle.SetIndex(_spawnedObjects.Add(handle));
         CreateAndAttachEntity(handle);
 

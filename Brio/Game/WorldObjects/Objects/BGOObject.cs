@@ -58,8 +58,24 @@ public unsafe class BGOObject : WorldObject
         BgObject = BrioBgObjectEx.Create(path);
         if(!IsValid) return;
 
+        _toSettle = 30;
         SetTransform(Transform);
 
+        BgObject->UpdateCulling();
+    }
+
+    private int _toSettle;
+
+    /// <summary>
+    /// BillyBrio: every frame. Something the game hadn't loaded yet when it was made never heard where it stands, so the game
+    /// didn't draw it. Told again once it's there (for a few frames: its parts can come in one by one).
+    /// </summary>
+    public void Settle()
+    {
+        if(_toSettle <= 0 || !IsValid || !BgObject->IsLoaded)
+            return;
+        _toSettle--;
+        BgObject->UpdateTransforms();
         BgObject->UpdateCulling();
     }
 
@@ -89,8 +105,8 @@ public unsafe class BGOObject : WorldObject
         bg->Rotation = transform.Rotation;
         bg->Scale = transform.Scale;
 
-        BgObject->UpdateCulling();
         BgObject->UpdateTransforms();
+        BgObject->UpdateCulling();
     }
 
     public override void Destroy()

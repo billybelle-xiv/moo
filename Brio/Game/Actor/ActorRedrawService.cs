@@ -153,6 +153,7 @@ public class ActorRedrawService(IFramework framework, IObjectTable objectTable)
     public unsafe Task WaitForDrawing(IGameObject go)
     {
         var stillThere = WatchObject(go);
+        int waited = 0;
         return _framework.RunUntilSatisfied(
            () =>
            {
@@ -163,7 +164,8 @@ public class ActorRedrawService(IFramework framework, IObjectTable objectTable)
                if(drawObject == null)
                    return false;
 
-               return drawObject->IsVisible;
+               // BillyBrio: someone hidden never becomes visible. Once their model is there, there's nothing left to wait for.
+               return drawObject->IsVisible || ((++waited > 45 || OverworldHideService.IsClearedActor(go)) && go.Native()->IsReadyToDraw());
            },
            (_) => { },
            100,

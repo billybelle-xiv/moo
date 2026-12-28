@@ -23,11 +23,14 @@ public unsafe struct BgObjectEx
     [FieldOffset(144)]
     public ModelResourceHandle* ModelResourceHandle;
 
+    /// <summary>BillyBrio: the game loads models in the background; before that, telling it where one stands does nothing.</summary>
+    public readonly bool IsLoaded => ModelResourceHandle != null && ModelResourceHandle->LoadState == 7;
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void UpdateCulling()
     {
         fixed(BgObject* bg = &BaseObject)
-            if(ModelResourceHandle->LoadState == 7)
+            if(IsLoaded)
             {
                 VirtualTable->UpdateCulling(bg);
             }
@@ -37,7 +40,7 @@ public unsafe struct BgObjectEx
     public void UpdateTransforms()
     {
         fixed(BgObject* bg = &BaseObject)
-            if(ModelResourceHandle->LoadState == 7)
+            if(IsLoaded)
             {
                 VirtualTable->UpdateTransforms(bg, false);
             }

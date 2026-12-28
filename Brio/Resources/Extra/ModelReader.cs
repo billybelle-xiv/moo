@@ -61,7 +61,7 @@ public sealed class ModelReader(IDataManager dataManager)
         }
     }
 
-    private static Matrix4x4 Spot(Lumina.Data.Parsing.Common.Transformation t)
+    internal static Matrix4x4 Spot(Lumina.Data.Parsing.Common.Transformation t)
         => Matrix4x4.CreateScale(t.Scale.X, t.Scale.Y, t.Scale.Z)
             * Matrix4x4.CreateRotationX(t.Rotation.X) * Matrix4x4.CreateRotationY(t.Rotation.Y) * Matrix4x4.CreateRotationZ(t.Rotation.Z)
             * Matrix4x4.CreateTranslation(t.Translation.X, t.Translation.Y, t.Translation.Z);

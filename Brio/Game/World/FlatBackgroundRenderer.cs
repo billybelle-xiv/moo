@@ -29,6 +29,7 @@ public unsafe partial class FlatBackgroundRenderer : IDisposable
     private const int MaxUiRects = 32;
     private const int MaxCharRects = 32;
     private const int MaxCapColors = 12;
+    private const int MaxProps = 48;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Params
@@ -55,7 +56,7 @@ public unsafe partial class FlatBackgroundRenderer : IDisposable
         public uint CharRectCount;   // where your own actors are on screen (0 = don't check)
         public uint HasTiles;        // 1 = the near-character tile map (t9) is ready
         public uint CapDone;         // transparent screenshot: how many colors are in the running sums
-        public uint Pad7;
+        public uint PropCount;       // things you spawned: solid things inside one of these boxes stay
         public fixed float CharRects[MaxCharRects * 4];
         public Vector4 BgShift;      // w = 1: the game already drew the color; just nudge the background by rgb
         public fixed float CapBack[MaxCapColors * 4]; // transparent screenshot: measured background of each shot (w = 1: known)
@@ -69,6 +70,13 @@ public unsafe partial class FlatBackgroundRenderer : IDisposable
         public Vector4 GradLine;
         public Vector4 GradShape;
         public Vector4 GradType;
+        // From a spot on the screen to where it is in the world.
+        public Vector4 PropCam;
+        public Vector4 PropRay0;
+        public Vector4 PropRayX;
+        public Vector4 PropRayY;
+        public fixed float PropMin[MaxProps * 4];
+        public fixed float PropMax[MaxProps * 4];
     }
 
     private const string ShaderSource = @"
@@ -96,7 +104,7 @@ cbuffer Params : register(b0)
     uint   CharRectCount;
     uint   HasTiles;
     uint   CapDone;
-    uint   Pad7;
+    uint   PropCount;
     float4 CharRects[32];
     float4 BgShift;
     float4 CapBack[12];
@@ -108,6 +116,12 @@ cbuffer Params : register(b0)
     float4 GradLine;
     float4 GradShape;
     float4 GradType;
+    float4 PropCam;
+    float4 PropRay0;
+    float4 PropRayX;
+    float4 PropRayY;
+    float4 PropMin[48];
+    float4 PropMax[48];
 };
 
 Texture2D DepthTex : register(t0);
@@ -163,6 +177,27 @@ bool InGameWindow(int2 px)
     return false;
 }
 
+// Part of something you spawned? The world is hidden, but bits of it can be left (grass, someone's umbrella):
+// only what really is where your things are counts.
+bool IsProp(int2 px)
+{
+    if (PropCount == 0 || px.x < 0 || px.y < 0 || px.x >= (int)ScreenSize.x || px.y >= (int)ScreenSize.y)
+        return false;
+    float2 uv = (float2(px) + 0.5) / ScreenSize;
+    float d = DepthTex.SampleLevel(PointSampler, uv * DepthUvScale, 0).r;
+    if (d <= Epsilon || d >= 1.0 - Epsilon)
+        return false;
+    float away = ViewDistance(d);
+    float3 p = PropCam.xyz + (PropRay0.xyz + PropRayX.xyz * uv.x + PropRayY.xyz * uv.y) * away;
+    float slack = 0.03 + away * 0.002;
+    [loop] for (uint i = 0; i < PropCount; i++)
+    {
+        if (all(p >= PropMin[i].xyz - slack) && all(p <= PropMax[i].xyz + slack))
+            return true;
+    }
+    return false;
+}
+
 // Is a character pixel (stencil) within about 12 pixels?
 bool NearCharacter(float2 uv)
 {
@@ -199,6 +234,8 @@ bool IsBackground(int2 px)
         uint stencil = StencilTex.Load(int3(int2(uv * DepthUvScale * DepthSize), 0)).g;
         bool character = (stencil & StencilKeepMask) != 0 && InMyActorArea(px);
         background = !character || (isFar && KeepCharacters == 0);
+        if (background && IsProp(px))
+            background = false;
     }
     else
     {
@@ -454,7 +491,7 @@ float WallMul(float2 px)
     return 1.0 + v * strength * 0.5;
 }
 
-// The backdrop color at a pixel: the solid color, or the gradient when it's on.
+" + StudioShader + @"// The backdrop color at a pixel: the solid color, or the gradient when it's on.
 float3 Paint(int2 px)
 {
     if (GradColor.w < 0.5)
@@ -474,6 +511,7 @@ float3 Paint(int2 px)
     t = pow(t, max(GradShape.w, 0.05));
     t = t * t * (3.0 - 2.0 * t);
     float3 c = lerp(Color.rgb, GradColor.rgb, t);
+    c = StudioColor(c, px);
     c *= g_Wall;
     // A touch of noise so the blend has no visible bands.
     float n = frac(sin(dot(float2(px), float2(12.9898, 78.233))) * 43758.5453) - 0.5;
@@ -760,7 +798,7 @@ Texture2D CapBright : register(t8);    // running: share of colors where the pix
 bool IsSubject(int2 px)
 {
     if (StencilKeepMask != 0 && HasStencil != 0)
-        return CloseCharFast(px);
+        return CloseCharFast(px) || IsProp(px);
     return !IsBackground(px);
 }
 
@@ -1004,12 +1042,11 @@ float2 FloorPixel(float3 c)
 
 Texture2D FloorTex : register(t14); // the first pass: color, and how high up it is (+1; 0 = nothing there)
 
-// Something that shows in the floor? With props out, characters aren't told apart by their mark, so it's
-// everything that isn't background.
+// Something that shows in the floor? Your characters and the things you spawned.
 bool FloorSolid(int2 p)
 {
     if (StencilKeepMask != 0 && HasStencil != 0)
-        return CloseCharFast(p);
+        return CloseCharFast(p) || IsProp(p);
     return OnScreen(p) && !IsBackground(p);
 }
 
@@ -1256,6 +1293,7 @@ float4 PSMain(VSOut i) : SV_Target
 {
     int2 px = int2(i.pos.xy);
     g_Wall = WallMul(float2(px) + 0.5);
+    StudioAt((float2(px) + 0.5) / ScreenSize);
 
     // The game's own windows (GPose settings etc.) are already in the image. Inside a
     // window's box, keep what's window and paint what's just background showing through
@@ -1591,7 +1629,7 @@ float4 PSMain(VSOut i) : SV_Target
         if(_device == null && !Initialize())
             return;
 
-        PaintColor = flat.Settings.Color;
+        PaintColor = flat.BackColor;
         Gradient = flat.Settings;
         StencilKeepMask = (uint)Math.Clamp(flat.EffectiveStencilKeepMask, 0, 255);
         KeepGameWindows = flat.Settings.KeepGameWindows;
@@ -1599,7 +1637,9 @@ float4 PSMain(VSOut i) : SV_Target
         KeepSeeThrough = false; // the game's see-through layer isn't hair-only; it left a band around characters
         CollectGameWindows();
         CollectMyActors(flat);
+        CollectProps(flat);
         _uiDisplay = ImGui.GetIO().DisplaySize;
+        CollectStudio(flat);
         DrawCaptureProgressBar();
         BeyondDistance = flat.Settings.PaintBehindCharacters ? flat.CurrentDistance : 0f;
         SeeThroughMax = flat.CurrentDistance;
@@ -1608,7 +1648,8 @@ float4 PSMain(VSOut i) : SV_Target
         if(injector is not null && UseInGamePainting && injector.EnsureReady())
         {
             injector.MainPicture = BackgroundInjector.FindMainPicture();
-            injector.StencilMode = StencilKeepMask != 0;
+            // With things you spawned out, everything farther than all of them: the game has no mark for those.
+            injector.StencilMode = StencilKeepMask != 0 && flat.SolidBoxes.Count == 0;
             // Just behind your farthest character (the same distance the background fits to).
             injector.DepthValue = DepthForDistance(BeyondDistance > 0 ? BeyondDistance : flat.CurrentDistance);
             injector.LinearColor = CaptureOverrideLinear ?? TunedInjectColor(PaintColor);
@@ -2758,7 +2799,11 @@ float4 PSMain(VSOut i) : SV_Target
 
         // Each actor's own size: the box around its whole skeleton (hair, tails, weapons and
         // all), so tall, tiny and long-haired characters all get a fitting area.
-        foreach(var (bmin, bmax) in flat.MyActorBounds())
+        // Also around your effects, and things small enough to have glass or light on them: what the game draws over the
+        // color there is yours.
+        foreach(var (bmin, bmax) in flat.MyActorBounds()
+            .Concat(flat.EffectBoxes.Select(b => (b.Min, b.Max)))
+            .Concat(flat.SolidBoxes.Where(b => b.Size.Length() < 12f).Select(b => (b.Min, b.Max))))
         {
             if(_charRectCount >= MaxCharRects)
                 break;
@@ -2791,6 +2836,34 @@ float4 PSMain(VSOut i) : SV_Target
                 _charRects[o + 2] = x1 + padX; _charRects[o + 3] = y1 + padY;
             }
             _charRectCount++;
+        }
+    }
+
+    private readonly Vector4[] _propMin = new Vector4[MaxProps], _propMax = new Vector4[MaxProps];
+    private int _propCount;
+
+    /// <summary>The boxes around the things you spawned. More than fit: the last ones share.</summary>
+    private void CollectProps(FlatBackgroundService flat)
+    {
+        _propCount = 0;
+        foreach(var box in flat.SolidBoxes)
+        {
+            Vector4 min = new(box.Min, 0f), max = new(box.Max, 0f);
+            if(_propCount < MaxProps)
+            {
+                (_propMin[_propCount], _propMax[_propCount]) = (min, max);
+                _propCount++;
+                continue;
+            }
+            int best = 0;
+            float least = float.MaxValue;
+            for(int i = 0; i < MaxProps; i++)
+            {
+                float grows = (Vector4.Max(_propMax[i], max) - Vector4.Min(_propMin[i], min)).LengthSquared() - (_propMax[i] - _propMin[i]).LengthSquared();
+                if(grows < least)
+                    (least, best) = (grows, i);
+            }
+            (_propMin[best], _propMax[best]) = (Vector4.Min(_propMin[best], min), Vector4.Max(_propMax[best], max));
         }
     }
 
@@ -2902,7 +2975,7 @@ float4 PSMain(VSOut i) : SV_Target
             if(EnsureSceneCopy(rtDesc))
             {
                 _context->OMSetRenderTargets(0, null, null);
-                if(injectedNow && !measureDue && !IsCapturing && !(floor && StencilKeepMask == 0) && TryActorCopyBox(rtDesc, out var box))
+                if(injectedNow && !measureDue && !IsCapturing && !(floor && StencilKeepMask == 0) && _propCount == 0 && TryActorCopyBox(rtDesc, out var box))
                     _context->CopySubresourceRegion((ID3D11Resource*)_sceneCopy, 0, box.left, box.top, 0, rtResource, 0, &box);
                 else
                     _context->CopyResource((ID3D11Resource*)_sceneCopy, rtResource);
@@ -2931,8 +3004,11 @@ float4 PSMain(VSOut i) : SV_Target
             // #3: a screenshot reads the game's picture, not this pass, so it's skipped then. A normal one still
             // needs it when there's something the game itself doesn't draw: a gradient, a texture or the floor.
             bool paintedShot = IsCapturing && s_normalShot && !_captureOnly && hasScene
-                && (floor || !injectedNow || Gradient is { GradientEnabled: true } or { WallTexture: > 0, WallTextureStrength: > 0f });
+                && (floor || _studioOn || !injectedNow || Gradient is { GradientEnabled: true } or { WallTexture: > 0, WallTextureStrength: > 0f });
             bool skipScreenPass = IsCapturing && !paintedShot;
+
+            TakePicture();
+            bool studio = false;
 
             // Constants
             D3D11_MAPPED_SUBRESOURCE mapped;
@@ -2969,11 +3045,22 @@ float4 PSMain(VSOut i) : SV_Target
                     HasTiles = tilesReady ? 1u : 0u,
                     CapDone = (uint)Math.Max(1, _capDone),
                 };
+                if(_propCount > 0 && projection != Vector4.Zero && CameraRays(out var from, out var ray0, out var rayX, out var rayY))
+                {
+                    prm.PropCount = (uint)_propCount;
+                    (prm.PropCam, prm.PropRay0, prm.PropRayX, prm.PropRayY) = (from, ray0, rayX, rayY);
+                    for(int i = 0; i < _propCount; i++)
+                    {
+                        *(Vector4*)(prm.PropMin + (i * 4)) = _propMin[i];
+                        *(Vector4*)(prm.PropMax + (i * 4)) = _propMax[i];
+                    }
+                }
                 // Gradient backdrop (never during a transparent shot: that needs the plain colors).
                 var g = Gradient;
                 bool wallTexture = g is { WallTexture: > 0 } && g.WallTextureStrength > 0f;
-                if(g is not null && (g.GradientEnabled || wallTexture) && !(IsCapturing && !s_normalShot))
+                if(g is not null && (g.GradientEnabled || wallTexture || _studioOn) && !(IsCapturing && !s_normalShot))
                 {
+                    studio = _studioOn;
                     if(g.GradientEnabled)
                     {
                         float a = g.GradientAngle * MathF.PI / 180f;
@@ -3074,7 +3161,11 @@ float4 PSMain(VSOut i) : SV_Target
             // screenshot the on-screen pass is skipped too: the shot is taken from the game's own
             // picture before this pass, so it's pure extra work then, at up to 8K.)
             if(!_captureOnly && !skipScreenPass)
+            {
+                BindStudio(studio);
                 _context->Draw(3, 0);
+                UnbindStudio();
+            }
             if(floor && hasScene && !skipScreenPass)
                 DrawFloor(floorValues, rtv, viewport);
 
@@ -4758,6 +4849,7 @@ float4 PSMain(VSOut i) : SV_Target
         _psTile = null; _psDilate = null; _psBlock4 = null; _psMeasureCell = null; _psProbe = null; _psClean = null;
         ReleaseTiles();
         ReleaseFloor();
+        ReleaseStudio();
         ReleasePic(ref _measureCells);
         ReleaseFingerprint();
         if(_blendAdd != null) _blendAdd->Release();
