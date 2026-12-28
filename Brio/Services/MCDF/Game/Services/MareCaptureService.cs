@@ -82,7 +82,11 @@ public class MareCaptureService
         var serviceProvider = GetServiceProvider(plugin);
         if(serviceProvider is null)
         {
-            Brio.Log.Info("[MCDF] {plugin} has no service provider (_host.Services)", pluginKey);
+            var pluginType = plugin.GetType();
+            var flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+            var fields = string.Join(", ", pluginType.GetFields(flags).Select(f => f.Name).Take(15));
+            Brio.Log.Info("[MCDF] {plugin} has no service provider. Type={type}, fields=[{fields}]",
+                pluginKey, pluginType.FullName, fields);
             return null;
         }
 
