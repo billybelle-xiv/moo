@@ -130,10 +130,35 @@ public class FileCacheService : IDisposable
         if(!fi.Exists) return null;
         //Brio.Log.Verbose("Creating file entry for {path}", path);
         var fullName = fi.FullName.ToLowerInvariant();
-        if(!fullName.Contains(_penumbraService.ModDirectory!.ToLowerInvariant(), StringComparison.Ordinal)) return null;
-        string prefixedPath = fullName.Replace(_penumbraService.ModDirectory!.ToLowerInvariant(), PenumbraPrefix + "\\", StringComparison.Ordinal).Replace("\\\\", "\\", StringComparison.Ordinal);
-        return CreateFileCacheEntity(fi, prefixedPath);
+        var modDir = _penumbraService.ModDirectory;
+        if(!string.IsNullOrEmpty(modDir) && fullName.Contains(modDir.ToLowerInvariant(), StringComparison.Ordinal))
+        {
+            string prefixedPath = fullName.Replace(modDir.ToLowerInvariant(), PenumbraPrefix + "\\", StringComparison.Ordinal).Replace("\\\\", "\\", StringComparison.Ordinal);
+            return CreateFileCacheEntity(fi, prefixedPath);
+        }
+
+        // Sync services (Mare etc.) resolve files outside Penumbra's mod folder.
+        // Old code returned null here, so those files never got a hash and were dropped
+        // from the MCDF (e.g. 61 of ~600). Copy into Brio cache and hash so export includes them.
+        try
+        {
+            var hash = BLAKE3.HashFile(fi.FullName);
+            var dest = Path.Combine(CacheFolder, $"ext_{hash}.bin");
+            if(!File.Exists(dest))
+                File.Copy(fi.FullName, dest, overwrite: false);
+            var destFi = new FileInfo(dest);
+            var cachePrefixed = destFi.FullName.ToLowerInvariant()
+                .Replace(CacheFolder.ToLowerInvariant(), CachePrefix + "\\", StringComparison.Ordinal)
+                .Replace("\\\\", "\\", StringComparison.Ordinal);
+            return CreateFileCacheEntity(destFi, cachePrefixed, hash);
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Warning(ex, "Couldn't cache external mod file {path}", path);
+            return null;
+        }
     }
+
     public FileCacheEntity? CreateCacheEntry(string path)
     {
         FileInfo fi = new(path);

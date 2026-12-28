@@ -930,11 +930,13 @@ public class MCDFService : IDisposable
             file.Hash = computedPaths[file.ResolvedPath]?.Hash ?? string.Empty;
         }
 
+        var beforeHash = fragment.FileReplacements.Count;
         var removed = fragment.FileReplacements.RemoveWhere(f => !f.IsFileSwap && string.IsNullOrEmpty(f.Hash));
         if(removed > 0)
         {
-            Brio.Log.Verbose("Removed {amount} of invalid files", removed);
+            Brio.Log.Info("[MCDF] Dropped {amount} of {before} paths that could not be hashed (missing on disk).", removed, beforeHash);
         }
+        Brio.Log.Info("[MCDF] File replacements kept for export: {kept}", fragment.FileReplacements.Count);
 
         ct.ThrowIfCancellationRequested();
 
