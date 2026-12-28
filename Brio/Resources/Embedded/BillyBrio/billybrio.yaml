@@ -450,6 +450,11 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.51"
+    date: "December 28th 2026"
+    tagline: "Handle FileReplacementData structure"
+    items:
+      - "Right-click Save MCDF now reads FileReplacementData (Hash, GamePaths, FileSwapPath) and resolves paths via FileCacheManager."
   - version: "1.1.50"
     date: "December 28th 2026"
     tagline: "Handle dictionary data and FileCacheManager"

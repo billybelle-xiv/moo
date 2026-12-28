@@ -590,13 +590,14 @@ public class MareCaptureService
 
     private static void ExtractFileReplacements(MareCaptureResult result, object fileReplacements, object? fileCache)
     {
-        // FileReplacements is Dictionary<ObjectKind, HashSet<FileReplacement>> or similar.
-        // FileReplacement has GamePaths, Hash, ResolvedPath.
+        // FileReplacements is Dictionary<ObjectKind, List<FileReplacementData>>.
+        // FileReplacementData has: Hash, GamePaths[], FileSwapPath.
+        // Resolved path comes from FileCacheManager.GetFileCacheByHash(hash).ResolvedFilepath.
         if(fileReplacements is not IEnumerable outer) return;
+        int count = 0;
         foreach(var entry in outer)
         {
             if(entry is null) continue;
-            // Dictionary entry: get Value
             var value = entry.GetType().GetProperty("Value")?.GetValue(entry) ?? entry;
             if(value is not IEnumerable inner) continue;
 
@@ -604,11 +605,15 @@ public class MareCaptureService
             {
                 if(fileRep is null) continue;
                 var hash = GetStringProp(fileRep, "Hash");
-                var resolvedPath = GetStringProp(fileRep, "ResolvedPath");
+                var fileSwapPath = GetStringProp(fileRep, "FileSwapPath");
                 var gamePaths = GetProperty(fileRep, "GamePaths");
 
-                // If no resolved path, try FileCacheManager.GetFileCacheByHash
-                if(string.IsNullOrEmpty(resolvedPath) && fileCache is not null && !string.IsNullOrEmpty(hash))
+                string? resolvedPath = null;
+                // File swaps have the path directly.
+                if(!string.IsNullOrEmpty(fileSwapPath))
+                    resolvedPath = fileSwapPath;
+                // Otherwise resolve via FileCacheManager.
+                else if(fileCache is not null && !string.IsNullOrEmpty(hash))
                 {
                     var cacheEntity = InvokeMethodWithArg(fileCache, "GetFileCacheByHash", hash);
                     if(cacheEntity is not null)
@@ -630,8 +635,10 @@ public class MareCaptureService
                     Hash = hash ?? string.Empty,
                     ResolvedPath = resolvedPath,
                 });
+                count++;
             }
         }
+        Brio.Log.Info("[MCDF] extracted {count} file replacements", count);
     }
 
     private static object? InvokeMethodWithArg(object target, string methodName, string arg)
