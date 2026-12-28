@@ -109,10 +109,21 @@ public class MareCaptureService
             return null;
         }
 
-        var characterData = GetProperty(pair, "CharacterData") ?? GetProperty(pair, "Data");
+        // Snappy: LastReceivedCharacterData or GetCopyOfPairCharacterData().
+        var characterData = GetProperty(pair, "LastReceivedCharacterData")
+                            ?? InvokeMethod(pair, "GetCopyOfPairCharacterData");
         if(characterData is null)
         {
-            Brio.Log.Info("[MCDF] {plugin} pair has no CharacterData", pluginKey);
+            var handler = GetProperty(pair, "Handler");
+            if(handler is not null && !ReferenceEquals(handler, pair))
+            {
+                characterData = GetProperty(handler, "LastReceivedCharacterData")
+                                ?? InvokeMethod(handler, "GetCopyOfPairCharacterData");
+            }
+        }
+        if(characterData is null)
+        {
+            Brio.Log.Info("[MCDF] {plugin} pair has no CharacterData (type={type})", pluginKey, pair.GetType().Name);
             return null;
         }
 
@@ -488,4 +499,20 @@ public sealed class MareCaptureResult
     public string ManipulationString { get; set; } = string.Empty;
     public string CustomizePlusString { get; set; } = string.Empty;
     public List<FileReplacement> FileReplacements { get; } = [];
+
+    private static object? InvokeMethod(object target, string methodName)
+    {
+        try
+        {
+            var method = target.GetType().GetMethod(methodName,
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+                null, Type.EmptyTypes, null);
+            return method?.Invoke(target, null);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
 }

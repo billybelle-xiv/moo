@@ -450,6 +450,11 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.44"
+    date: "December 28th 2026"
+    tagline: "Use LastReceivedCharacterData"
+    items:
+      - "Right-click Save MCDF now reads LastReceivedCharacterData (or GetCopyOfPairCharacterData) like Snappy does."
   - version: "1.1.43"
     date: "December 28th 2026"
     tagline: "Get PairManager type from plugin assembly"
