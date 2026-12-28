@@ -58,6 +58,8 @@ guide:
     items:
       - "GPose starts with your character in its idle stance instead of carrying over whatever emote you were doing (Settings: Start GPose in your idle stance)."
       - "Were you being carried with Slappy & Grabby? You can pose on top of it, and its own settings keep working. Want your copy to stand by itself? Click any idle stance in Animation Control."
+      - "Moving faces: pick one next to Face in Animation Control. They blink, look around and move by themselves, and you can pause them, drag the bar to any moment, and change the strength and speed."
+      - "Slappy & Grabby faces: while one plays, Animation Control has a bar for it. Pause the face, or drag back through its last 10 seconds."
       - "Idle row (top of Animation Control): every /cpose stance. Pick standing, weapon drawn, sitting in a chair or on the ground, or sleeping, and they switch right away, wherever they are. The numbers are the different stances."
       - "Emote picker: every body emote by name, with icons and a search box. Click one to play it. Star your favorites to keep them at the top; your recent ones are listed too."
       - "Play on every selected actor: one click plays the emote on everyone you've selected, for group shots."
@@ -448,6 +450,19 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.8"
+    date: "December 27th 2026"
+    tagline: "Hold that face"
+    testing: true
+    items:
+      - "New: 64 moving faces, built in. Smile, Laugh, Talking, Chewing, Wink, Eepy, Puppy Eyes and more. Pick one next to Face in Animation Control. They keep going when the body is frozen, and everyone can have their own."
+      - "Pause a face or drag its bar to any moment, make it stronger or softer, faster or slower. They're saved with your scenes, and in a looping clip the end meets the start."
+      - "The faces come from Slappy & Grabby by CandyApple (open source, GPL-3.0). You don't need that plugin for them. Thank you!"
+      - "Test this: pick a face, drag the bar, move an eyebrow, then save the scene and load it again. Try it on a few races, especially Tongue Out."
+      - "New: when Slappy & Grabby itself plays a face, that shows up in Animation Control. Pause one, or drag the bar to go back through its last 10 seconds and stop at the moment you like."
+      - "A paused face stays on that character, also when you target someone else, so everyone can have a different one. You can pose on top of it. It isn't saved with your pose or scene."
+      - "Test this: target someone in GPose, pick a face with /slappy face, then pause and drag it in Animation Control. Turn their head, move an eyebrow, then target someone else: the face should stay."
+
   - version: "1.1.7"
     date: "December 27th 2026"
     tagline: "Step into the studio"

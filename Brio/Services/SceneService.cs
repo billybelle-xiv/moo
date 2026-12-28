@@ -326,6 +326,14 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
                             actorDto.Breathing = alive.Breath;
                             actorDto.Blinking = alive.Blink;
                         }
+                        if(global::Brio.Game.Posing.MovingFace.Get(actorSkeletonPosing) is { } face)
+                        {
+                            actorDto.MovingFace = face.Look.Id;
+                            actorDto.MovingFaceStrength = face.Strength;
+                            actorDto.MovingFaceSpeed = face.Speed;
+                            actorDto.MovingFacePosition = face.Position;
+                            actorDto.MovingFacePlaying = face.Playing;
+                        }
                     }
 
                     // Also remember a Customize+ profile applied outside Brio.
@@ -1172,6 +1180,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
                     {
                         global::Brio.Game.Posing.ExpressionSliders.SetAllWeights(sliderPosing, actorFile.ExpressionWeights);
                         global::Brio.Game.Posing.Alive.Set(sliderPosing, actorFile.Breathing, actorFile.Blinking);
+                        global::Brio.Game.Posing.MovingFace.Restore(sliderPosing, actorFile.MovingFace, actorFile.MovingFaceStrength, actorFile.MovingFaceSpeed, actorFile.MovingFacePosition, actorFile.MovingFacePlaying);
                     }
 
                     onFinished?.Invoke();

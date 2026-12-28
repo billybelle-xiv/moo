@@ -86,15 +86,20 @@ public unsafe partial class SkeletonService
     private bool GoesLast(Skeleton skeleton)
         => _afterOthersHook is not null && LetGo.IsRunning && _together.TryGetValue(skeleton, out var t) && Environment.TickCount64 - t.MovedAt < KeepGoing;
 
+    /// <summary>Is a face of the other plugin paused on this one? Then that has to go on last too, also when nobody moves them any more.</summary>
+    private bool HoldsFace(Skeleton skeleton, SkeletonPosingCapability posing)
+        => _afterOthersHook is not null && FaceReplay.IsHeld(posing) && ReferenceEquals(posing.CharacterSkeleton, skeleton);
+
     private static bool HasEdits(SkeletonPosingCapability posing)
         => posing.HasTransitiveActions || posing.PoseInfo.HasAnyStacks;
 
     private static bool HasExtras(Skeleton skeleton, SkeletonPosingCapability posing)
-        => FaceCameraAim.HasWork(skeleton) || ExpressionSliders.HasWork(posing) || Alive.HasWork(posing);
+        => FaceCameraAim.HasWork(skeleton) || ExpressionSliders.HasWork(posing) || Alive.HasWork(posing) || MovingFace.HasWork(posing);
 
     private void SaveBefore(Skeleton skeleton)
     {
-        var t = _together[skeleton];
+        if(!_together.TryGetValue(skeleton, out var t))
+            _together[skeleton] = t = new Together();
         for(int i = 0; i < skeleton.Partials.Count; i++)
         {
             if(t.Parts.Count <= i)
@@ -152,6 +157,7 @@ public unsafe partial class SkeletonService
                 _together.Clear();
                 s_carried.Clear();
             }
+            FaceReplay.Clear();
             return;
         }
         if(!LetGo.IsRunning && _together.Count == 0)
@@ -175,6 +181,8 @@ public unsafe partial class SkeletonService
                     if(carried)
                         s_carried[(nint)skeleton.CharacterBase] = now;
                 }
+                if(LetGo.IsRunning)
+                    WatchFace(skeleton, posing, t);
                 if(t is not { Before: true })
                     continue;
                 t.Before = false;
@@ -193,6 +201,20 @@ public unsafe partial class SkeletonService
                 LogProblem(ex, "putting a pose on top of another plugin's");
             }
         }
+    }
+
+    // What it made of the face, before your own edits go on top.
+    private static void WatchFace(Skeleton skeleton, SkeletonPosingCapability posing, Together? t)
+    {
+        if(skeleton.Partials.Count < 2)
+            return;
+        if(t is not { Before: true })
+        {
+            FaceReplay.Watch(skeleton, posing, null);
+            return;
+        }
+        if(t.Parts.Count > 1 && t.Parts[1] is { } saved && saved.Pose != null && saved.Pose == skeleton.Partials[1].GetBestPose())
+            FaceReplay.Watch(skeleton, posing, saved.Model);
     }
 
     private static bool MovedByOthers(Skeleton skeleton, Together? t, out bool carried)
@@ -247,8 +269,11 @@ public unsafe partial class SkeletonService
             pose->LocalInSync = 0;
         }
 
+        FaceReplay.Apply(skeleton, posing); // a paused face: under your edits
+
         if(posing.PoseInfo.HasAnyStacks)
         {
+            MovingFace.Before(skeleton, posing);
             var slot = posing.GetSlot(skeleton);
             foreach(var partial in skeleton.Partials)
             {

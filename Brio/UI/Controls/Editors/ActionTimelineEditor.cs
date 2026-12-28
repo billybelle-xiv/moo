@@ -91,10 +91,12 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
 
         DrawIdlePoses(); // most used: first
         DrawEmotePicker();
+        DrawMovingFace();
         DrawBaseOverride();
         DrawBlend();
         DrawOverallSpeed(drawAdvanced);
         DrawAlive();
+        DrawOtherFace();
 
         if(!drawAdvanced)
         {
@@ -152,9 +154,12 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
         ImGui.SameLine();
         ImBrio.HorizontalPadding(2);
 
-        if(ImBrio.FontIconButtonRight("reset", FontAwesomeIcon.Undo, 1, "Reset Animation", _capability.HasOverride))
+        _capability.Entity.TryGetCapability<global::Brio.Capabilities.Posing.SkeletonPosingCapability>(out var posing);
+        if(ImBrio.FontIconButtonRight("reset", FontAwesomeIcon.Undo, 1, "Reset Animation", _capability.HasOverride || (posing is not null && FaceReplay.IsHeld(posing))))
         {
             _capability.Reset();
+            if(posing is not null)
+                FaceReplay.Release(posing);
             if(_cutsceneManager is not null) // (the small section in the main window has no cutscene part)
             {
                 _cutsceneManager.StopPlayback();
@@ -610,6 +615,116 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
         _configService.ApplyChange();
     }
 
+    // ---------- BillyBrio: moving faces ----------
+
+    private static string s_faceSearch = string.Empty;
+
+    private void DrawMovingFace()
+    {
+        if(!_capability.Entity.TryGetCapability<global::Brio.Capabilities.Posing.SkeletonPosingCapability>(out var posing))
+            return;
+        var face = MovingFace.Get(posing);
+
+        if(ImGui.Button($"{face?.Look.Name ?? "Pick a moving face"}  \u25BC###moving_face_button", new Vector2(MaxItemWidth, 0)))
+        {
+            s_faceSearch = string.Empty;
+            ImGui.OpenPopup("moving_face_popup");
+        }
+        ImBrio.AttachToolTip("Faces that keep moving by themselves, also when the body is frozen. They take the place of the emote's own expression.\nWhat you posed on the face goes on top, so reset the face first if it looks odd.\nNeeds a newer (Dawntrail) face.");
+        ImGui.SameLine();
+        ImGui.SetCursorPosX(LabelStart);
+        ImGui.Text("Face");
+        DrawMovingFacePopup(face);
+
+        if(face is null)
+            return;
+
+        if(ImBrio.FontIconButton("moving_face_play", face.Playing ? FontAwesomeIcon.Pause : FontAwesomeIcon.Play, face.Playing ? "Pause the face" : "Play the face"))
+            face.Playing = !face.Playing;
+        ImGui.SameLine();
+        if(ImBrio.FontIconButton("moving_face_off", FontAwesomeIcon.Times, "Take the face off"))
+        {
+            MovingFace.Forget(posing);
+            return;
+        }
+        ImGui.SameLine();
+        float at = face.Position;
+        ImGui.SetNextItemWidth(ImGui.GetContentRegionAvail().X);
+        if(ImBrio.FillSlider($"###moving_face_at_{_capability.Entity.Id}", ref at, 0f, face.Look.Length, "%.2f s", ImGuiSliderFlags.AlwaysClamp))
+            face.Position = Math.Clamp(at, 0f, face.Look.Length);
+        if(ImGui.IsItemActive()) // like the scrubber for the animation
+            face.Playing = false;
+        ImBrio.AttachToolTip("Drag to any moment of the face. It pauses there.");
+
+        float strength = face.Strength;
+        ImGui.SetNextItemWidth(MaxItemWidth);
+        if(ImBrio.FillSlider("###moving_face_strength", ref strength, 0f, MovingFace.MostStrength, "%.2f", ImGuiSliderFlags.AlwaysClamp))
+            face.Strength = strength;
+        ImBrio.AttachToolTip("1 = as it was made. Above 1 exaggerates it.");
+        ImGui.SameLine();
+        ImGui.SetCursorPosX(LabelStart);
+        ImGui.Text("Strength");
+
+        float speed = face.Speed;
+        ImGui.SetNextItemWidth(MaxItemWidth);
+        if(ImBrio.FillSlider("###moving_face_speed", ref speed, 0f, MovingFace.MostSpeed, "%.2f", ImGuiSliderFlags.AlwaysClamp))
+            face.Speed = speed;
+        ImGui.SameLine();
+        ImGui.SetCursorPosX(LabelStart);
+        ImGui.Text("Face speed");
+    }
+
+    private void DrawMovingFacePopup(MovingFace.State? face)
+    {
+        using var popup = ImRaii.Popup("moving_face_popup");
+        if(!popup.Success)
+            return;
+
+        var ui = _configService.Configuration.Interface;
+        if(ImGui.IsWindowAppearing())
+            ImGui.SetKeyboardFocusHere();
+        ImGui.SetNextItemWidth(280 * ImGuiHelpers.GlobalScale);
+        ImGui.InputTextWithHint("###moving_face_search", "Search faces (e.g. smile, sad, wink)...", ref s_faceSearch, 64);
+
+        bool all = ui.EmoteOnAllSelected;
+        if(ImBrio.Checkbox("Play on every selected actor###moving_face_all", ref all))
+        {
+            ui.EmoteOnAllSelected = all;
+            _configService.ApplyChange();
+        }
+
+        using var child = ImRaii.Child("###moving_face_list", new Vector2(280 * ImGuiHelpers.GlobalScale, 320 * ImGuiHelpers.GlobalScale), true);
+        if(!child.Success)
+            return;
+        if(ImGui.Selectable("None", face is null, ImGuiSelectableFlags.DontClosePopups))
+            WearFace(0);
+        foreach(var look in MovingFace.Looks)
+        {
+            if(s_faceSearch.Length > 0 && !look.Name.Contains(s_faceSearch, StringComparison.OrdinalIgnoreCase))
+                continue;
+            if(ImGui.Selectable($"{look.Name}###moving_face_{look.Id}", face?.Look.Id == look.Id, ImGuiSelectableFlags.DontClosePopups))
+                WearFace(look.Id);
+        }
+    }
+
+    private void WearFace(int id)
+    {
+        var targets = new List<ActionTimelineCapability> { _capability };
+        if(_configService.Configuration.Interface.EmoteOnAllSelected)
+            foreach(var selected in _entityManager.SelectedEntities)
+                if(_entityManager.TryGetEntity(selected, out var entity) && entity.TryGetCapability<ActionTimelineCapability>(out var other) && !targets.Contains(other))
+                    targets.Add(other);
+        foreach(var target in targets)
+        {
+            if(!target.Entity.TryGetCapability<global::Brio.Capabilities.Posing.SkeletonPosingCapability>(out var posing))
+                continue;
+            if(id == 0)
+                MovingFace.Forget(posing);
+            else
+                MovingFace.Wear(posing, id);
+        }
+    }
+
     private void DrawBlend()
     {
         const string blendLabel = "Blend";
@@ -863,6 +978,34 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
         if(ImBrio.Checkbox("Blink now and then###alive_blink", ref blink))
             Alive.Set(posing, breath, blink);
         ImBrio.AttachToolTip("Needs a newer (Dawntrail) face. Leave it off if the pose has its eyes closed already.\nEyes are always open in a screenshot.");
+    }
+
+    // Only there while Slappy & Grabby has a face on this one, or one of those is paused.
+    private void DrawOtherFace()
+    {
+        if(!_capability.Entity.TryGetCapability<global::Brio.Capabilities.Posing.SkeletonPosingCapability>(out var posing) || FaceReplay.Get(posing) is not { } face)
+            return;
+
+        ImBrio.SeparatorText("Slappy & Grabby Face");
+
+        bool held = face.Held;
+        if(ImBrio.FontIconButton("other_face_pause", held ? FontAwesomeIcon.Play : FontAwesomeIcon.Pause, held ? "Let the face play again" : "Pause the face"))
+        {
+            if(held)
+                FaceReplay.Release(posing);
+            else
+                FaceReplay.Hold(posing);
+        }
+
+        ImGui.SameLine();
+        float length = MathF.Max(face.Length, 0.001f);
+        float at = Math.Clamp(face.Position, 0f, length);
+        ImGui.SetNextItemWidth(ImGui.GetContentRegionAvail().X);
+        bool moved = ImBrio.FillSlider($"###other_face_{_capability.Entity.Id}", ref at, 0f, length, held ? "%.2f s" : "Playing", ImGuiSliderFlags.AlwaysClamp);
+        // Holding the bar pauses it too, like the scrubber for the animation.
+        if(moved || (ImGui.IsItemActive() && !held))
+            FaceReplay.HoldAt(posing, at);
+        ImBrio.AttachToolTip($"Drag to go back through the last {FaceReplay.Seconds:0} seconds of this face. It pauses there.\nA paused face stays on this character, also when you target someone else, and you can pose on top of it.\nIt isn't saved with your pose or scene.");
     }
 
     private void DrawOverallSpeed(bool drawAdvanced)

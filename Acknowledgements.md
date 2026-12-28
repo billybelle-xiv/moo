@@ -5,6 +5,7 @@ Brio wouldn't be possible without the tireless work of many devs across many pro
 A special thanks goes to:
 * [Anamnesis](https://github.com/imchillin/Anamnesis)
 * [Ktisis](https://github.com/ktisis-tools/Ktisis)
+* [Slappy & Grabby](https://github.com/CandyAppleUwU/SlappyGrabby) by CandyApple (GPL-3.0): the moving faces
 * [Dalamud](https://github.com/goatcorp/Dalamud/)
 * [Penumbra](https://github.com/xivdev/Penumbra)
 * [Glamourer](https://github.com/Ottermandias/Glamourer)

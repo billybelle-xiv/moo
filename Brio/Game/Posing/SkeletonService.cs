@@ -292,13 +292,16 @@ public unsafe partial class SkeletonService : IDisposable
     {
         // Someone else moves them after us: this time only for the menus, it goes on for real later (see AfterOthers).
         // Only for bones you moved yourself: facing the camera, the sliders and breathing go on right here, like they always did.
-        bool last = GoesLast(skeleton) && HasEdits(posing);
+        bool last = (GoesLast(skeleton) && HasEdits(posing)) || HoldsFace(skeleton, posing);
         if(last)
             SaveBefore(skeleton);
 
         // Nobody's bones were touched? Then there's nothing to put on them: reading where they are is enough.
         if(posing.HasTransitiveActions || posing.PoseInfo.HasAnyStacks)
+        {
+            MovingFace.Before(skeleton, posing);
             ApplyBrioTransforms(skeleton, posing);
+        }
         skeleton.UpdateCachedTransforms(bodyOnly: true); // the face, hair and so on hang on these
         ReparentPartials(skeleton);
 
@@ -324,6 +327,7 @@ public unsafe partial class SkeletonService : IDisposable
         Alive.ApplyBreath(skeleton, posing);
         skeleton.UpdateCachedTransforms(CacheTypes.LastTransform, bodyOnly: true);
         ReparentPartials(skeleton);          // the face follows the turned head
+        MovingFace.Apply(skeleton, posing);
         ExpressionSliders.Apply(skeleton, posing); // Ktisis-style expression sliders
         FaceCameraAim.ApplyEyes(skeleton);   // "Face this camera": eyes (face skeleton)
     }

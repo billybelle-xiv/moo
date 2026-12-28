@@ -73,6 +73,6 @@ Want new things before everyone else? In `/xlsettings` → **Experimental**, tur
 
 BillyBrio is built on **Brio** by Minmoose, Asgard and the Brio contributors. All the core posing tools are theirs.
 Please support them: [Ko-fi](https://ko-fi.com/minmoosexiv) · [Brio Discord](https://discord.gg/GCb4srgEaH).
-Expression slider data comes from **Ktisis**, and so does the way Yoink asks the game for someone (GPL-3.0). The HQ Bloom style of BillyBloom is ported from **prod80**'s ReShade shaders (MIT). BillyBrio is licensed under GPL-3.0, like Brio.
+Expression slider data comes from **Ktisis**, and so does the way Yoink asks the game for someone (GPL-3.0). The moving faces come from **Slappy & Grabby** by CandyApple ([source](https://github.com/CandyAppleUwU/SlappyGrabby), GPL-3.0). The HQ Bloom style of BillyBloom is ported from **prod80**'s ReShade shaders (MIT). BillyBrio is licensed under GPL-3.0, like Brio.
 
 Problems or ideas? Click the **(i)** at the top of BillyBrio's main window, then **Report a problem** or **Suggest something**. No account needed. BillyBrio is made by one person in their spare time, so fixes and ideas happen when they can. You can also open an issue here, but please **not** on Brio's repo.

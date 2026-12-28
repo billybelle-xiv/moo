@@ -71,6 +71,13 @@ public class ActorDTO
     public float Breathing { get; set; }
     public bool Blinking { get; set; }
 
+    // The moving face they wear (0 = none).
+    public int MovingFace { get; set; }
+    public float MovingFaceStrength { get; set; }
+    public float MovingFaceSpeed { get; set; }
+    public float MovingFacePosition { get; set; }
+    public bool MovingFacePlaying { get; set; }
+
     public string? GlamourerDesignBase64 { get; set; }
 
 
