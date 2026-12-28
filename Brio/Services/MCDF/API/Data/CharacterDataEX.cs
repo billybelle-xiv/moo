@@ -16,6 +16,7 @@ public class CharacterDataEX
     public string ManipulationString { get; set; } = string.Empty;
     public string MoodlesData { get; set; } = string.Empty;
     public string PetNamesData { get; set; } = string.Empty;
+    public string BrioAppearanceData { get; set; } = string.Empty;
 
     public void SetFragment(ObjectKind kind, CharacterDataFragment? fragment)
     {
@@ -27,6 +28,7 @@ public class CharacterDataEX
             ManipulationString = playerFragment?.ManipulationString ?? string.Empty;
             MoodlesData = playerFragment?.MoodlesData ?? string.Empty;
             PetNamesData = playerFragment?.PetNamesData ?? string.Empty;
+            BrioAppearanceData = fragment?.BrioAppearanceData ?? string.Empty;
         }
 
         if(fragment is null)
@@ -34,6 +36,7 @@ public class CharacterDataEX
             CustomizePlusScale.Remove(kind);
             FileReplacements.Remove(kind);
             GlamourerString.Remove(kind);
+            if(kind == ObjectKind.Player) BrioAppearanceData = string.Empty;
         }
         else
         {
@@ -72,7 +75,8 @@ public class CharacterDataEX
             CustomizePlusData = CustomizePlusScale.ToDictionary(d => d.Key, d => d.Value),
             HonorificData = HonorificData,
             MoodlesData = MoodlesData,
-            PetNamesData = PetNamesData
+            PetNamesData = PetNamesData,
+            BrioAppearanceData = BrioAppearanceData
         };
     }
 }

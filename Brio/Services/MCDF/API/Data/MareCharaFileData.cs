@@ -18,6 +18,8 @@ public class MareCharaFileData
     public string GlamourerData { get; set; } = string.Empty;
     public string CustomizePlusData { get; set; } = string.Empty;
     public string ManipulationData { get; set; } = string.Empty;
+    /// <summary>BillyBrio: equipment/customize when GlamourerData is empty (JSON).</summary>
+    public string BrioAppearanceData { get; set; } = string.Empty;
 
     public List<FileData> Files { get; set; } = [];
     public List<FileSwap> FileSwaps { get; set; } = [];
@@ -35,6 +37,7 @@ public class MareCharaFileData
         dto.CustomizePlusData.TryGetValue(ObjectKind.Player, out var customizePlusData);
         CustomizePlusData = customizePlusData ?? string.Empty;
         ManipulationData = dto.ManipulationData;
+        BrioAppearanceData = dto.BrioAppearanceData ?? string.Empty;
 
         if(dto.FileReplacements.TryGetValue(ObjectKind.Player, out var fileReplacements))
         {

@@ -450,7 +450,14 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.17"
+    date: "December 28th 2026"
+    tagline: "MCDF gear fallback"
+    items:
+      - "When Glamourer is locked (sync services), saves now also store equipment and face from the drawn character. Load applies that before Penumbra mods, so you no longer get a vanilla body with missing feet from a full-size MCDF."
+      - "Re-save any MCDF made while locked — older files only had mod files, not the gear slots those files belong to."
   - version: "1.1.16"
+
     date: "December 28th 2026"
     tagline: "Load MCDF sticks"
     items:

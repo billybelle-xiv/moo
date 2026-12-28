@@ -33,4 +33,7 @@ public class CharacterData
     public string ManipulationData { get; set; } = string.Empty;
     public string MoodlesData { get; set; } = string.Empty;
     public string PetNamesData { get; set; } = string.Empty;
+
+    /// <summary>BillyBrio: equipment/customize snapshot when Glamourer data is missing.</summary>
+    public string BrioAppearanceData { get; set; } = string.Empty;
 }

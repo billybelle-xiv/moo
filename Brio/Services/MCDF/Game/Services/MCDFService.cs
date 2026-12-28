@@ -23,6 +23,8 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json;
+using Brio.Game.Actor.Appearance;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -201,7 +203,8 @@ public class MCDFService : IDisposable
 
                 await ApplyDataAsync(applicationId, (name, gameObject), isSelf, charaFile.FilePath,
                     extractedFiles, charaFile.CharaFileData.ManipulationData, charaFile.CharaFileData.GlamourerData,
-                    charaFile.CharaFileData.CustomizePlusData, CancellationToken.None, logger).ConfigureAwait(false);
+                    charaFile.CharaFileData.CustomizePlusData, CancellationToken.None, logger,
+                    charaFile.CharaFileData.BrioAppearanceData).ConfigureAwait(false);
                 applied = true;
             }
             catch(Exception ex)
@@ -306,7 +309,8 @@ public class MCDFService : IDisposable
     }
 
     private async Task ApplyDataAsync(Guid applicationId, (string Name, IGameObject GameObject) tempHandler, bool isSelf, string UID,
-        Dictionary<string, string> modPaths, string? manipData, string? glamourerData, string? customizeData, CancellationToken token, ILogger logger)
+        Dictionary<string, string> modPaths, string? manipData, string? glamourerData, string? customizeData, CancellationToken token, ILogger logger,
+        string? brioAppearanceData = null)
     {
         Guid? cPlusId = null;
         Guid penumbraCollection = Guid.Empty;
@@ -336,6 +340,26 @@ public class MCDFService : IDisposable
             await _penumbraService.AssignTemporaryCollectionAsync(penumbraCollection, idx).ConfigureAwait(false);
             await _penumbraService.SetTemporaryModsAsync(applicationId, penumbraCollection, modPaths).ConfigureAwait(false);
             await _penumbraService.SetManipulationDataAsync(applicationId, penumbraCollection, manipData ?? string.Empty).ConfigureAwait(false);
+
+            // Equipment + face when the MCDF had no Glamourer design (locked save).
+            if(string.IsNullOrEmpty(glamourerData) && !string.IsNullOrEmpty(brioAppearanceData)
+               && tempHandler.GameObject is ICharacter appearanceTarget)
+            {
+                DataApplicationProgress = "Applying saved equipment and face";
+                logger.Debug("{Progress}", DataApplicationProgress);
+                try
+                {
+                    ActorAppearance appearance = default;
+                    bool ok = await _framework.RunOnFrameworkThread(() =>
+                        TryBuildAppearance(brioAppearanceData, appearanceTarget, out appearance)).ConfigureAwait(false);
+                    if(ok)
+                        await _actorAppearanceService.SetCharacterAppearance(appearanceTarget, appearance, AppearanceImportOptions.Default, forceRedraw: false).ConfigureAwait(false);
+                }
+                catch(Exception ex)
+                {
+                    logger.Warning(ex, "Couldn't apply Brio appearance fallback");
+                }
+            }
 
             DataApplicationProgress = "Applying Glamourer and redrawing Character";
             logger.Debug("{Progress}", DataApplicationProgress);
@@ -846,6 +870,23 @@ public class MCDFService : IDisposable
 
         fragment.CustomizePlusScale = await getCustomizeData.ConfigureAwait(false) ?? string.Empty;
         Brio.Log.Verbose("Customize is now: {data}", fragment.CustomizePlusScale);
+
+        // Sync locks: Glamourer often returns nothing. Capture equipment + face from the
+        // drawn character so Load MCDF can still put the right gear slots on (Penumbra paths
+        // alone load as a vanilla body with holes — e.g. missing feet).
+        if(string.IsNullOrEmpty(fragment.GlamourerString) && playerRelatedObject is ICharacter asChar)
+        {
+            try
+            {
+                fragment.BrioAppearanceData = await _framework.RunOnFrameworkThread(() => CaptureAppearanceSnapshot(asChar)).ConfigureAwait(false);
+                Brio.Log.Info("[MCDF] Glamourer was empty/locked; saved equipment+customize fallback ({Len} chars).",
+                    fragment.BrioAppearanceData?.Length ?? 0);
+            }
+            catch(Exception ex)
+            {
+                Brio.Log.Warning(ex, "[MCDF] Couldn't capture appearance fallback.");
+            }
+        }
 
         if(objectKind == ObjectKind.Pc)
         {
