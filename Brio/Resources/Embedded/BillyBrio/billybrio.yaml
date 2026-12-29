@@ -450,6 +450,12 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.74"
+    date: "December 28th 2026"
+    tagline: "Fix the /bb command"
+    testing: true
+    items:
+      - "/bb now opens the nearby player MCDF saver outside GPose and toggles the main window inside GPose."
   - version: "1.1.73"
     date: "December 28th 2026"
     tagline: "Builds again"
