@@ -122,7 +122,8 @@ public class AutoSaveService : MediatorSubscriberBase, IDisposable
 
     private void OnConfirmationOpened(Dalamud.Game.Addon.Lifecycle.AddonEvent type, Dalamud.Game.Addon.Lifecycle.AddonArgTypes.AddonArgs args)
     {
-        if(!IsEnabled || !_gPoseService.IsGPosing || _sceneService.IsLoading || global::Brio.Game.World.FlatBackgroundRenderer.IsCapturing)
+        // (Also with the auto-save list open: the list doesn't change, but leaving still keeps your work.)
+        if(!_gPoseService.IsGPosing || _sceneService.IsLoading || global::Brio.Game.World.FlatBackgroundRenderer.IsCapturing)
             return;
         if(DateTime.Now - _lastConfirmSave < TimeSpan.FromSeconds(10))
             return;
@@ -140,6 +141,8 @@ public class AutoSaveService : MediatorSubscriberBase, IDisposable
     }
 
     private bool _waitingToSave;
+    private long _comparingSince;
+    private static bool Configured => ConfigurationService.Instance.Configuration.AutoSave.AutoSaveSystemEnabled;
 
     // BillyBrio: not in the middle of a screenshot or clip. Saving takes a moment, which would show as a hitch.
     private void AutoSaveWhenFree()
@@ -150,7 +153,14 @@ public class AutoSaveService : MediatorSubscriberBase, IDisposable
             return;
         }
         // Nor while a scene is loading: that would keep only the half that has arrived.
-        if(global::Brio.Game.World.FlatBackgroundRenderer.IsCapturing || _sceneService.IsLoading || _mCDFService.IsApplyingMCDF)
+        // Nor in the middle of comparing before and now: saving ends that. (After two minutes the save goes first.)
+        bool comparing = Configured && global::Brio.Core.BeforeView.AnyOpen;
+        if(!comparing)
+            _comparingSince = 0;
+        else if(_comparingSince == 0)
+            _comparingSince = Environment.TickCount64;
+        comparing &= Environment.TickCount64 - _comparingSince < 120_000;
+        if(comparing || global::Brio.Game.World.FlatBackgroundRenderer.IsCapturing || _sceneService.IsLoading || _mCDFService.IsApplyingMCDF)
         {
             if(_waitingToSave)
                 return;
@@ -165,7 +175,7 @@ public class AutoSaveService : MediatorSubscriberBase, IDisposable
     {
         if(!_gPoseService.IsGPosing)
             return; // you left while it was waiting: everything's gone, and an empty save would push out a good one
-        if(global::Brio.Core.BeforeView.EndAll())
+        if(Configured && global::Brio.Core.BeforeView.EndAll()) // (with auto-save off it still ended your comparing, once a minute)
         {
             _ = _framework.RunOnTick(AutoSave, delayTicks: 4);
             return;

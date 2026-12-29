@@ -70,9 +70,9 @@ public class CleanupService : MediatorSubscriberBase
             return;
 
         var mcdf = MCDFService.Instance;
-        if(mcdf is not null && (mcdf.IsApplyingMCDF || mcdf.IsSavingMCDF))
+        if((mcdf is not null && (mcdf.IsApplyingMCDF || mcdf.IsSavingMCDF)) || CopySnapshots.AnyPending)
         {
-            _sinceRequest.Restart(); // never while an MCDF is loading or saving
+            _sinceRequest.Restart(); // never while an MCDF is loading or saving (the auto-save you leave with still reads the temp files)
             return;
         }
 
@@ -83,6 +83,8 @@ public class CleanupService : MediatorSubscriberBase
 
     public async Task RunAsync(bool full)
     {
+        // In GPose those collections and files are what your MCDF people are wearing. ("Clean up now" took their looks away.)
+        full &= !_gPoseService.IsGPosing && !CopySnapshots.AnyPending;
         try
         {
             long before = GC.GetTotalMemory(false);

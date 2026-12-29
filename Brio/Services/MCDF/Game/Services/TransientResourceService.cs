@@ -250,7 +250,7 @@ public class TransientResourceService : IDisposable
         _sendTransientCts?.Dispose();
 
         TransientResources.Clear();
-        SemiTransientResources.Clear();
+        _semiTransientResources?.Clear(); // (not the property: that would first ask the game for your name, while the plugin is closing)
     }
 
     private void DalamudUtil_FrameworkUpdate()
@@ -296,6 +296,10 @@ public class TransientResourceService : IDisposable
 
     private void Manager_PenumbraResourceLoadEvent(IntPtr GameObject, string GamePath, string FilePath)
     {
+        // Penumbra calls this for every file of everybody around you. Nobody to remember files for: nothing to work out.
+        if(_cachedFrameAddresses.IsEmpty)
+            return;
+
         (IntPtr GameObject, string GamePath, string FilePath) msg = (GameObject, GamePath, FilePath);
 
         var gamePath = msg.GamePath.ToLowerInvariant();

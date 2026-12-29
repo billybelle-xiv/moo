@@ -119,6 +119,8 @@ public unsafe class VFXService : MediatorSubscriberBase
 
     private nint VfxResourceLoadDetour(void* aJob, nint unk1, byte* filePath, byte* avfxData, uint dataSize, ResourceHandle* resourceHandle, uint unk2)
     {
+        ReadAgain(filePath);
+
         if(_gPoseService.IsGPosing == false) // TODO we should really disabled this Detour once we are out of Gpose, not just this 
         {
             return _vfxResourceLoadDetour.Original(aJob, unk1, filePath, avfxData, dataSize, resourceHandle, unk2)!;
@@ -153,6 +155,17 @@ public unsafe class VFXService : MediatorSubscriberBase
     // so they were nowhere to be seen. EffectSense.Free does them all.
     private readonly HashSet<ulong> _freed = [];
 
+    // The game reads this one's file again, so what was let go of in the last copy doesn't count any more.
+    private void ReadAgain(byte* filePath)
+    {
+        lock(_handledVfxLock)
+        {
+            if(_freed.Count == 0 || filePath == null)
+                return;
+            _freed.Remove(ObjectPath.HashPath(Encoding.UTF8.GetString(MemoryMarshal.CreateReadOnlySpanFromNullTerminated(filePath))));
+        }
+    }
+
     /// <summary>False when the game had this one open already (someone near you is using it): it still wants to hang on a caster.</summary>
     public bool IsFree(string path)
     {
@@ -178,10 +191,7 @@ public unsafe class VFXService : MediatorSubscriberBase
             if(HandledVFX.TryGetValue(hash, out var left) && left > 1)
                 HandledVFX[hash] = left - 1;
             else
-            {
-                HandledVFX.Remove(hash);
-                _freed.Remove(hash);
-            }
+                HandledVFX.Remove(hash); // (still free: the game may keep the file for the next one. ReadAgain forgets it when it doesn't)
         }
     }
 

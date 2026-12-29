@@ -1287,7 +1287,18 @@ public class LibraryWindow : Window, IDisposable
             return;
 
         _isRefreshing = true;
+        try
+        {
+            RefreshNow(filter);
+        }
+        finally
+        {
+            _isRefreshing = false; // (one folder that couldn't be read kept the library from ever refreshing again)
+        }
+    }
 
+    private void RefreshNow(bool filter)
+    {
         Stopwatch sw = new();
         sw.Start();
 
@@ -1332,7 +1343,6 @@ public class LibraryWindow : Window, IDisposable
         _currentEntries = found?.ToList(); // worked out once, not again every frame
         sw.Stop();
         _lastRefreshTimeMs = sw.ElapsedMilliseconds;
-        _isRefreshing = false;
     }
 
     public void Dispose()

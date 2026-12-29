@@ -130,6 +130,7 @@ public class Brio(IDalamudPluginInterface pluginInterface) : IAsyncDalamudPlugin
                         _services.GetRequiredService<GPoseService>().TriggerGPoseChange();
 
                         _perfTracker.Log();
+                        global::Brio.Core.WarmUp.Start();
 
                     }, delayTicks: 2); // TODO: Why do we need to wait several frames for some users?
                 }
@@ -146,6 +147,7 @@ public class Brio(IDalamudPluginInterface pluginInterface) : IAsyncDalamudPlugin
 
     public async ValueTask DisposeAsync()
     {
+        global::Brio.Core.WarmUp.Stop();
         await Framework.RunOnFrameworkThread(() =>
         {
             foreach(var service in _services?.GetServices<IDisposable>() ?? [])

@@ -102,9 +102,10 @@ public sealed class WorldCatalog : IDisposable
 
     private void Load()
     {
+        // Read first, and only then hold the lock: a window that asks for a name would wait for all of it.
+        List<Entry> read = [];
         try
         {
-            lock(_lock)
             {
                 using(var packed = typeof(WorldCatalog).Assembly.GetManifestResourceStream(ListName))
                 {
@@ -113,7 +114,7 @@ public sealed class WorldCatalog : IDisposable
                         using var lines = new StreamReader(new System.IO.Compression.GZipStream(packed, System.IO.Compression.CompressionMode.Decompress));
                         while(lines.ReadLine() is { } line)
                             if(JsonSerializer.Deserialize<Entry>(line) is { Path.Length: > 0 } entry)
-                                _shipped[entry.Path] = entry;
+                                read.Add(entry);
                     }
                 }
             }
@@ -122,10 +123,14 @@ public sealed class WorldCatalog : IDisposable
         {
             Brio.Log.Warning(ex, "[World catalog] Couldn't read the list that comes with the plugin.");
         }
+        lock(_lock)
+            foreach(var entry in read)
+                _shipped[entry.Path] = entry;
+        read.Clear();
 
         try
         {
-            lock(_lock)
+            Dictionary<string, string>? names = null;
             {
                 if(File.Exists(IndexFile))
                 {
@@ -134,13 +139,19 @@ public sealed class WorldCatalog : IDisposable
                         try
                         {
                             if(JsonSerializer.Deserialize<Entry>(line) is { Path.Length: > 0 } entry)
-                                _known[entry.Path] = entry;
+                                read.Add(entry);
                         }
                         catch(JsonException) { _damaged = true; } // half a line, from when the game closed: that one is done again
                     }
                 }
                 if(File.Exists(NamesFile))
-                    _betterNames = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(NamesFile)) ?? _betterNames;
+                    names = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(NamesFile));
+            }
+            lock(_lock)
+            {
+                foreach(var entry in read)
+                    _known[entry.Path] = entry;
+                _betterNames = names ?? _betterNames;
             }
             Version++;
         }

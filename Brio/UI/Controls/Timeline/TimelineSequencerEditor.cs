@@ -171,8 +171,9 @@ public class TimelineSequencerEditor(TimelineService timelineService, Configurat
 
             if(hasSelection)
             {
-                foreach(var sk in state.SelectedKeyframes.OrderBy(sk =>
-                    host.Tracks[sk.TrackIndex].Keyframes.First(k => k.Id == sk.KeyframeId).Frame))
+                // (one that's gone meanwhile has no frame any more)
+                foreach(var sk in state.SelectedKeyframes.OrderBy(sk => sk.TrackIndex < 0 || sk.TrackIndex >= host.Tracks.Count ? int.MaxValue
+                    : host.Tracks[sk.TrackIndex].Keyframes.Find(k => k.Id == sk.KeyframeId)?.Frame ?? int.MaxValue))
                 {
                     var duplicate = DuplicateKeyframe(host, sk.TrackIndex, sk.KeyframeId);
                     if(duplicate != null)

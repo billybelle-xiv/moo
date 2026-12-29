@@ -51,6 +51,7 @@ public class TimelineService : MediatorSubscriberBase
 
     private double _currentTime;
     private double _lastAppliedTime = double.NaN;
+    private long _lastProblem = -10000;
 
     public TimelineService(Mediator mediator, GPoseService gPoseService, ConfigurationService configurationService) : base(mediator)
     {
@@ -97,7 +98,19 @@ public class TimelineService : MediatorSubscriberBase
             return;
 
         foreach(var host in _activeHosts)
-            host.Apply((float)_currentTime);
+        {
+            try
+            {
+                host.Apply((float)_currentTime);
+            }
+            catch(Exception ex)
+            {
+                // One that can't move right now doesn't stop the others.
+                if(Environment.TickCount64 - _lastProblem > 10000)
+                    Brio.Log.Warning(ex, "[Timeline] Something on the timeline skipped a moment.");
+                _lastProblem = Environment.TickCount64;
+            }
+        }
 
         _lastAppliedTime = _currentTime;
     }

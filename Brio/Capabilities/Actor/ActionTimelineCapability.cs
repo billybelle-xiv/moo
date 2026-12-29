@@ -349,6 +349,8 @@ public class ActionTimelineCapability : ActorCharacterCapability
     {
         Brio.Log.Verbose($"StopSpeedAndResetTimeline {postStopAction is not null} {resetSpeedAfterAction}");
 
+        if(Gone)
+            return;
         if(_resetting++ == 0)
             _speedBefore = SpeedMultiplier;
         var oldSpeed = _speedBefore;
@@ -369,7 +371,11 @@ public class ActionTimelineCapability : ActorCharacterCapability
                 await _framework.RunOnTick(() => { }, delayTicks: 2);
             _resetting--;
             if(resetSpeedAfterAction && _resetting == 0) // the last one starts them up again
-                await _framework.RunOnFrameworkThread(() => SetOverallSpeedOverride(oldSpeed));
+                await _framework.RunOnFrameworkThread(() =>
+                {
+                    if(!Gone)
+                        SetOverallSpeedOverride(oldSpeed);
+                });
         }
         catch(Exception ex)
         {
@@ -386,6 +392,8 @@ public class ActionTimelineCapability : ActorCharacterCapability
 
         await _framework.RunOnTick(() =>
         {
+            if(Gone)
+                return;
             unsafe
             {
                 var drawObj = Character.Native()->GameObject.DrawObject;
@@ -431,8 +439,16 @@ public class ActionTimelineCapability : ActorCharacterCapability
             }
         }, delayTicks: 4);
 
-        postStopAction?.Invoke();
+        await _framework.RunOnFrameworkThread(() =>
+        {
+            if(!Gone)
+                postStopAction?.Invoke();
+        });
     }
+
+    // Loading a pose takes a few frames. Destroy them meanwhile, and their place in memory belongs to nobody, or to someone else.
+    private bool _disposed;
+    private bool Gone => _disposed || !Character.IsValid();
 
     public unsafe void ResetBaseOverride()
     {
@@ -575,6 +591,7 @@ public class ActionTimelineCapability : ActorCharacterCapability
 
     public override void Dispose()
     {
+        _disposed = true;
         ReleaseAnimations();
         _pausedRide.Clear();
         SpeedMultiplierOverride = null;

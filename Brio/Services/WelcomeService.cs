@@ -25,6 +25,8 @@ public class WelcomeService : IDisposable
 
         #region Configuration Reestablishment
 
+        bool save = configService.NewSettings || configService.Configuration.Version != Configuration.CurrentVersion;
+
         // Version 1
         if(configService.Configuration.Version == 1)
         {
@@ -53,7 +55,7 @@ public class WelcomeService : IDisposable
             configService.Configuration.Version = Configuration.CurrentVersion;
         }
 
-        configService.ApplyChange();
+        configService.ApplyChange(save); // (writing the same settings again at every start only cost a hitch)
 
         #endregion
 

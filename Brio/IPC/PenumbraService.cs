@@ -204,7 +204,7 @@ public class PenumbraService : BrioIPC
 
     private void ResourceLoaded(IntPtr ptr, string arg1, string arg2)
     {
-        if(ptr != IntPtr.Zero && string.Compare(arg1, arg2, ignoreCase: true, System.Globalization.CultureInfo.InvariantCulture) != 0)
+        if(ptr != IntPtr.Zero && !string.Equals(arg1, arg2, StringComparison.OrdinalIgnoreCase))
         {
             OnPenumbraResourceLoaded?.Invoke(ptr, arg1, arg2);
         }

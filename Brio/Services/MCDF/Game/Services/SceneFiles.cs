@@ -163,7 +163,7 @@ internal static class SceneFiles
                 lock(Disk)
                 {
                     var folder = Path.GetDirectoryName(path)!;
-                    var sources = files.Select(f =>
+                    string Prepare(KeyValuePair<string, string> f)
                     {
                         if(Managed(f.Key) && Valid(Path.GetFileName(f.Key))) return Locate(f.Key);
                         // An explicit import was verified during extraction. Keep
@@ -171,10 +171,43 @@ internal static class SceneFiles
                         var copy = Locate(Path.Combine(_autos, f.Value));
                         if(!File.Exists(copy)) CopyAtomic(f.Key, copy, f.Value);
                         return copy;
-                    }).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-                    foreach(var source in sources)
-                        if(!File.Exists(source))
-                            throw new FileNotFoundException("An actor's MCDF is unavailable. Retry once the look has loaded.", source);
+                    }
+                    // One look that can't be found must not cost the whole scene: poses, lights and everyone else are still saved.
+                    var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    var lost = new Dictionary<string, string?>(StringComparer.Ordinal);
+                    foreach(var file in files)
+                    {
+                        try
+                        {
+                            var source = Prepare(file);
+                            if(!File.Exists(source)) throw new FileNotFoundException("An actor's MCDF is unavailable.", source);
+                            found.Add(source);
+                        }
+                        catch(Exception ex) when(ex is IOException or InvalidDataException or UnauthorizedAccessException)
+                        {
+                            // Your own file keeps its old address: put it back there and it loads again.
+                            var own = Managed(file.Key) && Valid(Path.GetFileName(file.Key));
+                            lost[file.Value] = lost[Path.GetFileName(Canonical(file.Key))] = own ? null : file.Key;
+                            Brio.Log?.Warning(ex, "[MCDF] A scene is saved without one look.");
+                        }
+                    }
+                    // (two actors can share one look: it isn't lost when either of them still has it)
+                    foreach(var source in found) lost.Remove(Path.GetFileName(source));
+                    if(lost.Count > 0)
+                    {
+                        var without = service.Deserialize(bytes);
+                        var names = new List<string>();
+                        foreach(var actor in without.Actors)
+                        {
+                            if(actor.McdfPath is not { } relative || Path.GetDirectoryName(relative) != Assets
+                                || !lost.TryGetValue(Path.GetFileName(relative), out var original)) continue;
+                            actor.McdfPath = original;
+                            names.Add(actor.Name);
+                        }
+                        bytes = service.Serialize(without);
+                        if(!auto) SayWithout(names);
+                    }
+                    var sources = found.ToArray();
                     Directory.CreateDirectory(folder);
                     var rollback = new Stack<Action>();
                     try
@@ -194,6 +227,12 @@ internal static class SceneFiles
                 }
             });
         }
+    }
+
+    private static void SayWithout(List<string> names)
+    {
+        if(names.Count == 0 || UI.UIManager.Instance is null) return;
+        Brio.NotifyError($"Saved, but without the MCDF of {string.Join(", ", names.Distinct())}: that file isn't there. Their pose and place are in it.");
     }
 
     private static void Store(string source, string folder, bool auto, bool export, Stack<Action> rollback)

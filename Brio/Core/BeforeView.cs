@@ -17,6 +17,9 @@ public static class BeforeView
 
     public static void Begin(object key, Action back, bool settings = false) => s_open[key] = (back, settings);
 
+    /// <summary>Someone is comparing right now.</summary>
+    public static bool AnyOpen => s_open.Count > 0;
+
     /// <summary>Is it still showing its "before"? (Not after leaving GPose.)</summary>
     public static bool IsOpen(object key) => s_open.ContainsKey(key);
 

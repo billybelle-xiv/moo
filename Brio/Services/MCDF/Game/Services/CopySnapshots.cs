@@ -21,6 +21,8 @@ internal static class CopySnapshots
     public static string? PathFor(nint address) => Copies.TryGetValue(address, out var path) ? path : null;
     public static void Forget(nint address) => Copies.TryRemove(address, out _);
     public static void Clear() => Copies.Clear();
+    /// <summary>Is a look still on its way to its file? It may be read from the temp files until then.</summary>
+    public static bool AnyPending => !Pending.IsEmpty;
     public static Task WaitForWrite(string path) => Pending.TryGetValue(path, out var task) ? task : Task.CompletedTask;
 
     // Called on the framework thread as soon as the copy exists. Scene capture can

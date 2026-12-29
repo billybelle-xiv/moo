@@ -387,6 +387,10 @@ public unsafe class FestivalService : MediatorSubscriberBase
 
     public override void Dispose()
     {
+        // Left GPose a moment ago, and the decorations are still waiting to go back: that has to happen now.
+        if(_originalState == null && _pendingChanges.Count > 0)
+            _originalState = _pendingChanges.Last();
+        _pendingChanges.Clear();
         ResetFestivals(true);
 
         base.Dispose();

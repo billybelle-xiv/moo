@@ -468,6 +468,21 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.83"
+    date: "December 29th 2026"
+    tagline: "Safer saves, and less work in crowded places"
+    items:
+      - "One person's missing or unfinished MCDF no longer stops the whole project or auto-save. Everyone's poses and places are saved, and BillyBrio tells you whose MCDF is missing."
+      - "Clean up now, pressed in GPose, no longer takes away the looks of people wearing an MCDF."
+      - "The auto-save made as you leave GPose can finish its MCDFs before the temp files are cleaned up."
+      - "BillyBrio gets its windows ready in the background after loading, for a shorter hitch the first time you enter GPose."
+      - "Spawning an effect again right after deleting it no longer warns that someone near you is using it."
+      - "The library can refresh again after a refresh fails, and duplicating timeline keyframes no longer trips over one that's already gone."
+      - "Destroying an actor while a pose is still loading on them can no longer write to a character that isn't there."
+      - "Less work in crowded places: BillyBrio stopped looking into every mod file that Penumbra loads for the people around you."
+      - "The auto-save made as you leave GPose also works with the Auto-Save window open. Auto-saves wait while you compare before and now, for up to two minutes."
+      - "The settings file is no longer written again at every start, and the Catalog no longer waits while its list of names is being read."
+      - "One object that can't move no longer stops the rest of the timeline, and holiday decorations go back if BillyBrio is closed right after GPose."
   - version: "1.1.82"
     date: "December 29th 2026"
     tagline: "50 fixes for MCDFs, scenes, posing, the catalog and effects"

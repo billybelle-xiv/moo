@@ -22,6 +22,9 @@ public class ConfigurationService : IDisposable
 
     public static ConfigurationService Instance { get; private set; } = null!;
 
+    /// <summary>There's no settings file yet, or it was just changed to a newer version: it has to be written.</summary>
+    internal bool NewSettings { get; private set; }
+
     public string ConfigDirectory => _pluginInterface.ConfigDirectory.FullName;
 
     public ConfigurationService(IDalamudPluginInterface pluginInterface, IFramework framework)
@@ -36,6 +39,7 @@ public class ConfigurationService : IDisposable
         try
         {
             Configuration = _pluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
+            NewSettings = !System.IO.File.Exists(_pluginInterface.ConfigFile.FullName);
         }
         catch(Exception ex)
         {
@@ -59,6 +63,7 @@ public class ConfigurationService : IDisposable
         if(appearance.LookVersion < 1)
         {
             appearance.LookVersion = 1;
+            NewSettings = true;
             if(appearance.Theme == "Brio Dark")
                 appearance.Theme = Colorways.Midnight.Name;
             appearance.WindowOpacity = 0.90f;

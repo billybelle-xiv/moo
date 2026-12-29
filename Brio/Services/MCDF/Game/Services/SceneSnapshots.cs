@@ -121,6 +121,7 @@ internal sealed class SceneSnapshots(MCDFService service, GPoseService pose, Gla
 
         if(state.Path is { } path && CopySnapshots.WaitForWrite(path).IsCompleted && now >= state.NextCheck)
         {
+            if(state.Exists is { IsFaulted: true }) state.Exists = null; // couldn't look: look again
             state.Exists ??= Task.Run(() => File.Exists(SceneFiles.Locate(path)));
             if(state.Exists.IsCompletedSuccessfully)
             {

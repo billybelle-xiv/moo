@@ -15,6 +15,7 @@ using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 
 using CharacterCopyFlags = FFXIVClientStructs.FFXIV.Client.Game.Character.CharacterSetupContainer.CopyFlags;
 using ClientObjectManager = FFXIVClientStructs.FFXIV.Client.Game.Object.ClientObjectManager;
@@ -506,7 +507,7 @@ public class ActorSpawnService : MediatorSubscriberBase
             global::Brio.MCDF.Game.Services.CopySnapshots.Clear();
             DestroyAllCreated(newState);
 
-            foreach(var entity in _entityManager.TransformableEntities)
+            foreach(var entity in _entityManager.TransformableEntities.ToArray()) // detaching takes them off that list
             {
                 if(entity is ActorEntity actorEntity && actorEntity.SpawnFlag.HasFlag(SpawnFlags.WorldActor))
                 {

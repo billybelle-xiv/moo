@@ -99,8 +99,9 @@ internal static class SceneStorage
         void WriteImport() => Brio.MCDF.Game.Services.VerifiedMcdf.Write(import, manifest, _ => null, null);
         manifest.GlamourerData = "different";
         WriteImport();
-        try { await Save(Auto(42), true, import); throw new Exception("Changed import was silently accepted"); }
-        catch(InvalidDataException) { }
+        await Save(Auto(41), true, import);
+        if(Count(autos) != 0 || service.Deserialize(File.ReadAllBytes(Auto(41))).Actors.Single().McdfPath != import)
+            throw new Exception("Changed import was silently accepted");
         manifest.GlamourerData = "manual";
         WriteImport();
         var originalBytes = File.ReadAllBytes(import);
@@ -111,6 +112,18 @@ internal static class SceneStorage
         if(!File.ReadAllBytes(import).SequenceEqual(originalBytes) || Count(autos) != 0) throw new Exception("Moved external original");
         File.Delete(import);
         if(Read(Auto(42)) != Read(Project("Imported"))) throw new Exception("Dependent on original");
-        Console.WriteLine("PASS independent imports, pending saves, duplicate captures, cold lookup, cleanup, shared autosaves, rotation, promotion, save as, backups and owner deletion");
+        // One look that never got written: the scene and everybody else are still saved.
+        var never = (string)Call("Reserve")!;
+        var fine = (string)Call("Reserve")!;
+        File.WriteAllText(fine, "fine");
+        ActorDTO Person(string name, string mcdf) => new() { Name = name, AnamnesisCharaFile = default!, PoseFile = default!, WasMCDF = true, McdfPath = mcdf };
+        var pair = new BrioScene { Actors = [Person("Lost", never), Person("Fine", fine), Person("Twin", never)] };
+        await (Task)Call("SaveAsync", service, pair, Project("Half"), false, true, false)!;
+        var half = service.Deserialize(File.ReadAllBytes(Project("Half")));
+        Call("Resolve", half, Project("Half"));
+        if(half.Actors.Count != 3 || half.Actors[0].McdfPath != null || half.Actors[2].McdfPath != null || !half.Actors[0].WasMCDF
+            || File.ReadAllText(half.Actors[1].McdfPath!) != "fine")
+            throw new Exception("A missing look cost the scene");
+        Console.WriteLine("PASS scenes with a missing look, independent imports, pending saves, duplicate captures, cold lookup, cleanup, shared autosaves, rotation, promotion, save as, backups and owner deletion");
     }
 }
