@@ -1,4 +1,6 @@
 ﻿using Brio.Services;
+using Brio.Game.GPose;
+using Brio.UI.Controls.Editors;
 using Brio.UI;
 using Dalamud.Game.Command;
 using Dalamud.Plugin.Services;
@@ -8,6 +10,7 @@ namespace Brio.Game.Chat;
 
 public class CommandHandlerService : IDisposable
 {
+    private const string BillyBrioCommandName = "/bb";
     private const string BrioCommandName = "/brio";
     private const string XATCommandName = "/xat";
     private const string MCDFCommandName = "/mcdf";
@@ -28,6 +31,11 @@ public class CommandHandlerService : IDisposable
         _uiManager = uiManager;
         _mediator = mediator;
 
+        _commandManager.AddHandler(BillyBrioCommandName, new CommandInfo(OnCommand)
+        {
+            HelpMessage = "Toggles Brio in GPose or opens the nearby player MCDF saver outside GPose.",
+            ShowInHelp = true,
+        });
         _commandManager.AddHandler(BrioCommandName, new CommandInfo(OnCommand)
         {
             HelpMessage = "Toggles the Brio window.",
@@ -47,6 +55,15 @@ public class CommandHandlerService : IDisposable
 
     private void OnCommand(string command, string arguments)
     {
+        if(command == BillyBrioCommandName)
+        {
+            if(Brio.TryGetService<GPoseService>(out var gPoseService) && gPoseService.IsGPosing)
+                _uiManager.ToggleMainWindow();
+            else
+                NearbyMcdfSaver.Open();
+            return;
+        }
+
         if(command == MCDFCommandName)
         {
             _uiManager.ToggleMCDFWindow();
@@ -205,6 +222,7 @@ public class CommandHandlerService : IDisposable
 
     public void Dispose()
     {
+        _commandManager.RemoveHandler(BillyBrioCommandName);
         _commandManager.RemoveHandler(BrioCommandName);
         _commandManager.RemoveHandler(XATCommandName);
         _commandManager.RemoveHandler(MCDFCommandName);
