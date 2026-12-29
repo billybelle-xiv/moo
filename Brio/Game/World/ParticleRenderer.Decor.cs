@@ -78,13 +78,14 @@ float Twigs(float2 p, float size, float sway, float n, float s)
     p /= size;
     float2 cell = floor(p);
     float dark = 0.0;
+    float leafFar = 0.532 * 0.532 + (0.066 + s) * (0.066 + s), twigFar = 1.16 + s; // nothing of a leaf or a twig is further out than this
     [loop] for (int y = -1; y <= 1; y++)
         [loop] for (int x = -1; x <= 1; x++)
         {
             float2 c = cell + float2(x, y);
-            if (Rnd(c, n + 9.0) < 0.22)
-                continue;
             float2 at = p - c - float2(Rnd(c, n), Rnd(c, n + 1.0));
+            if (dot(at, at) > twigFar * twigFar || Rnd(c, n + 9.0) < 0.22)
+                continue;
             float a = Rnd(c, n + 2.0) * 6.2832 + sin(sway + Rnd(c, n + 3.0) * 6.2832) * 0.07;
             float2 q = Spin(at, a);
             dark = max(dark, Soft(0.008 - abs(q.y + q.x * q.x * 0.12), s) * step(abs(q.x), 0.75));
@@ -92,6 +93,8 @@ float Twigs(float2 p, float size, float sway, float n, float s)
             {
                 float along = -0.55 + k * 0.27;
                 float2 r = q - float2(along, -along * along * 0.12);
+                if (dot(r, r) > leafFar)
+                    continue;
                 float turn = (k % 2 == 0 ? 0.85 : -0.85) + (Rnd(c, n + 4.0 + k) - 0.5) * 0.7;
                 dark = max(dark, LeafAt(Spin(r, turn), 0.36 + 0.14 * Rnd(c, n + 12.0 + k), 0.062, s));
             }
@@ -102,6 +105,7 @@ float Twigs(float2 p, float size, float sway, float n, float s)
 // Big palm leaves.
 float Palms(float2 p, float size, float sway, float n, float s)
 {
+    float palmHigh = max(0.40, 0.022 + s) + 0.30, palmFar = 0.76 * 0.76 + palmHigh * palmHigh; // nothing of a leaf is further out
     p /= size;
     float2 cell = floor(p);
     float dark = 0.0;
@@ -110,6 +114,8 @@ float Palms(float2 p, float size, float sway, float n, float s)
         {
             float2 c = cell + float2(x, y);
             float2 at = p - c - float2(Rnd(c, n), Rnd(c, n + 1.0));
+            if (dot(at, at) > palmFar)
+                continue;
             float2 q = Spin(at, 0.5 + (Rnd(c, n + 2.0) - 0.5) * 2.6 + sin(sway + Rnd(c, n + 3.0) * 6.2832) * 0.05);
             q.y += (q.x + 0.6) * (q.x + 0.6) * 0.16; // it hangs over
             float t = saturate((q.x + 0.75) / 1.5);
@@ -177,11 +183,18 @@ float LightThrough(float2 uv, float kind, float s, float sway)
     }
     if (kind < 2.5) // leaves
     {
-        float a = Twigs(uv, 0.52, sway, 1.0, s * 1.2 / 0.52), b = Twigs(uv + 3.7, 0.80, sway, 40.0, s * 3.0 / 0.80);
-        return (1.0 - a) * (1.0 - 0.8 * b);
+        float a = Twigs(uv, 0.52, sway, 1.0, s * 1.2 / 0.52);
+        if (a >= 1.0)
+            return 0.0; // dark already
+        return (1.0 - a) * (1.0 - 0.8 * Twigs(uv + 3.7, 0.80, sway, 40.0, s * 3.0 / 0.80));
     }
     if (kind < 3.5) // palms
-        return (1.0 - Palms(uv, 1.25, sway, 1.0, s * 1.2 / 1.25)) * (1.0 - 0.75 * Palms(uv + 5.3, 1.7, sway, 50.0, s * 3.0 / 1.7));
+    {
+        float a = Palms(uv, 1.25, sway, 1.0, s * 1.2 / 1.25);
+        if (a >= 1.0)
+            return 0.0;
+        return (1.0 - a) * (1.0 - 0.75 * Palms(uv + 5.3, 1.7, sway, 50.0, s * 3.0 / 1.7));
+    }
     if (kind < 4.5) // lace
         return 0.14 + 0.86 * LaceAt(uv, s);
     if (kind < 5.5) // garden lattice
@@ -212,6 +225,9 @@ float4 PSWindow(FullOut i) : SV_Target
     float z = DepthAt(at);
     bool someone = Screen.w > 0.5 && (StencilTex.Load(int3(at, 0)).g & 8u) != 0;
     float3 P = RayAt(i.uv) * z, N;
+    bool wall = Misc.z > 0 && z > Misc.z * 0.985;
+    if ((someone && !wall ? On.x * On.z : On.y * On.w) < 0.5 || (!wall && z > 90.0))
+        return 0; // no light there (first: which way everything looks is more work)
     if (Misc.z > 0 && z > Misc.z * 0.985)
     {
         // BillyDrop: it falls on the backdrop, like on a studio wall.
@@ -493,7 +509,8 @@ float4 PSLine(LineOut i) : SV_Target
                 c->VSSetShaderResources(3, 1, &lines);
                 c->VSSetShader(_vsLine, null, 0);
                 c->PSSetShader(_psLine, null, 0);
-                c->DrawInstanced(6, _lineCount, 0, 0);
+                c->IASetIndexBuffer(_corners, DXGI_FORMAT.DXGI_FORMAT_R16_UINT, 0); // (the old one is put back with the rest)
+                c->DrawIndexedInstanced(6, _lineCount, LineCorners, 0, 0);
             }
         }
         finally

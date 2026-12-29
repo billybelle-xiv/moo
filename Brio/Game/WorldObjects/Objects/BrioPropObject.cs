@@ -29,12 +29,17 @@ public unsafe class BrioPropObject : WorldObject
     public override WorldObjectType ObjectType => WorldObjectType.Prop;
     public override string FriendlyName { get; protected set; } = "Weapon | Prop";
 
+    private (ushort, ushort, ushort, byte, byte)? _namedFor;
+
     public override string FriendlyPath
     {
         get
         {
-            if(string.IsNullOrEmpty(field))
+            // (most have no path, so that stays empty: once per model is enough, and a name you gave it isn't written over)
+            var model = (ModelSetId, SecondaryId, Variant, PrimaryDye, SecondaryDye);
+            if(string.IsNullOrEmpty(field) && _namedFor != model)
             {
+                _namedFor = model;
                 var equip = new WeaponModelId { Id = ModelSetId, Type = SecondaryId, Variant = Variant, Stain0 = PrimaryDye, Stain1 = SecondaryDye };
 
                 var info = GameDataProvider.Instance.ModelDatabase.GetModelById(equip, ActorEquipSlot.Prop)?.Name ?? string.Empty;
@@ -43,7 +48,7 @@ public unsafe class BrioPropObject : WorldObject
                 return field = System.IO.Path.GetFileNameWithoutExtension(Path);
             }
             else
-                return field;
+                return field ?? string.Empty;
         }
         set;
     }

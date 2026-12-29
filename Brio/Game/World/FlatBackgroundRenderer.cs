@@ -177,11 +177,18 @@ bool InGameWindow(int2 px)
     return false;
 }
 
+// One pixel per 4x4 block: r = a close character pixel is in it, g = background, b = part of something you spawned.
+Texture2D<float4> Blocks4 : register(t11);
+static bool g_Building = false; // the blocks are being made right now
+
 // Part of something you spawned? The world is hidden, but bits of it can be left (grass, someone's umbrella):
 // only what really is where your things are counts.
 bool IsProp(int2 px)
 {
     if (PropCount == 0 || px.x < 0 || px.y < 0 || px.x >= (int)ScreenSize.x || px.y >= (int)ScreenSize.y)
+        return false;
+    // (going through all the boxes is slow: a block without any answers right away)
+    if (HasTiles != 0 && !g_Building && Blocks4.Load(int3(px / 4, 0)).b < 0.5)
         return false;
     float2 uv = (float2(px) + 0.5) / ScreenSize;
     float d = DepthTex.SampleLevel(PointSampler, uv * DepthUvScale, 0).r;
@@ -218,8 +225,8 @@ bool NearCharacter(float2 uv)
     return false;
 }
 
-// Should this screen pixel become the flat color?
-bool IsBackground(int2 px)
+// Should this screen pixel become the flat color? (prop: 1 or 0 when it's known already if it's something you spawned, else -1)
+bool IsBackgroundIf(int2 px, int prop)
 {
     float2 uv = (float2(px) + 0.5) / ScreenSize;
     float d = DepthTex.SampleLevel(PointSampler, uv * DepthUvScale, 0).r;
@@ -234,8 +241,14 @@ bool IsBackground(int2 px)
         uint stencil = StencilTex.Load(int3(int2(uv * DepthUvScale * DepthSize), 0)).g;
         bool character = (stencil & StencilKeepMask) != 0 && InMyActorArea(px);
         background = !character || (isFar && KeepCharacters == 0);
-        if (background && IsProp(px))
-            background = false;
+        if (background)
+        {
+            bool mine = prop > 0;
+            if (prop < 0)
+                mine = IsProp(px);
+            if (mine)
+                background = false;
+        }
     }
     else
     {
@@ -257,6 +270,8 @@ bool IsBackground(int2 px)
 
     return background;
 }
+
+bool IsBackground(int2 px) { return IsBackgroundIf(px, -1); }
 
 // A close character pixel (not a far-away one that 'Ignore past' paints).
 bool IsCloseCharacter(int2 px)
@@ -280,8 +295,6 @@ struct VSOut2 { float4 pos : SV_Position; float2 uv : TEXCOORD0; };
 // r = a (close) character is in or near this block, g = background is in or next to it.
 Texture2D<float2> NearTiles : register(t9);
 Texture2D<float2> TileMask : register(t10);
-// The same at 4x4 pixels, not grown: r = a close character pixel is in this 4x4 block.
-Texture2D<float2> Blocks4 : register(t11);
 
 // Exactly IsCloseCharacter, but a 4x4 block with no character answers no without the
 // costly reads (most of the samples around hair land in empty blocks).
@@ -292,21 +305,24 @@ bool CloseCharFast(int2 p)
     return IsCloseCharacter(p);
 }
 
-// One pixel per 4x4 block: is any pixel a (close) character (r) / background (g)?
+// One pixel per 4x4 block: is any pixel a (close) character (r) / background (g) / something you spawned (b)?
 float4 PSBlock4(VSOut2 i) : SV_Target
 {
+    g_Building = true;
     int2 origin = int2(i.pos.xy) * 4;
-    float chara = 0, back = 0;
+    float chara = 0, back = 0, thing = 0;
     [unroll] for (int y = 0; y < 4; y++)
     {
         [unroll] for (int x = 0; x < 4; x++)
         {
             int2 p = origin + int2(x, y);
+            bool prop = IsProp(p);
+            if (prop) thing = 1;
             if (IsCloseCharacter(p)) chara = 1;
-            if (IsBackground(p)) back = 1;
+            if (IsBackgroundIf(p, prop ? 1 : 0)) back = 1;
         }
     }
-    return float4(chara, back, 0, 0);
+    return float4(chara, back, thing, 0);
 }
 
 bool MaybeNearCharacter(int2 px)
@@ -338,7 +354,7 @@ float4 PSTile(VSOut2 i) : SV_Target
     {
         [unroll] for (int x = 0; x < 4; x++)
         {
-            float2 m = Blocks4.Load(int3(b0 + int2(x, y), 0));
+            float2 m = Blocks4.Load(int3(b0 + int2(x, y), 0)).rg;
             chara = max(chara, m.x > 0.5 ? 1 : 0);
             back = max(back, m.y > 0.5 ? 1 : 0);
         }
@@ -442,12 +458,12 @@ float WtHeight(int type, float2 q)
 // copy all of this into each of them (a huge shader that took ages to compile).
 static float g_Wall = 1.0;
 
-float WallMul(float2 px)
+// The finish itself, around 0. It never moves, so it's drawn once into a picture (GradType.y below 0: that one is ready).
+Texture2D<float> WallTex : register(t16);
+
+float WallRaw(float2 px)
 {
-    int type = (int)(GradType.y + 0.5);
-    if (type <= 0 || GradColor.w < 0.5)
-        return 1.0;
-    float strength = GradType.z;
+    int type = (int)(abs(GradType.y) + 0.5);
     float seed = floor(GradType.w / 16.0);
     float size = max(GradType.w - seed * 16.0, 0.05);
     float2 q = px / ScreenSize.y * (6.0 / size) + seed * float2(17.31, 7.93);
@@ -488,7 +504,19 @@ float WallMul(float2 px)
     else if (type == 10) // film grain
         v = (WtHash(floor(q * 260.0)) - 0.5) * 2.0;
 
-    return 1.0 + v * strength * 0.5;
+    return v;
+}
+
+float WallMul(float2 px)
+{
+    if (abs(GradType.y) < 0.5 || GradColor.w < 0.5)
+        return 1.0;
+    float v = 0;
+    [branch] if (GradType.y < 0.0)
+        v = WallTex.Load(int3(int2(px), 0));
+    else
+        v = WallRaw(px);
+    return 1.0 + v * GradType.z * 0.5;
 }
 
 " + StudioShader + @"// The backdrop color at a pixel: the solid color, or the gradient when it's on.
@@ -1052,7 +1080,17 @@ float FloorHigh(float a) { return (floor(a) - 1.0) * 0.01; }
 bool FloorSolid(int2 p)
 {
     if (StencilKeepMask != 0 && HasStencil != 0)
-        return CloseCharFast(p) || IsProp(p);
+    {
+        if (HasTiles != 0)
+        {
+            float4 around = Blocks4.Load(int3(p / 4, 0)); // most steps go past nothing at all
+            if (max(around.r, around.b) < 0.5)
+                return false;
+        }
+        if (CloseCharFast(p))
+            return true;
+        return IsProp(p);
+    }
     return OnScreen(p) && !IsBackground(p);
 }
 
@@ -1204,6 +1242,11 @@ float4 PSFloorTrace(VSOut i) : SV_Target
 float4 PSFloorOver(VSOut i) : SV_Target
 {
     int2 px = int2(i.pos.xy);
+    [branch] if (!IsBackground(px) || InGameWindow(px)) // (first: the waves and the looking around are a lot of work)
+    {
+        discard;
+        return float4(0, 0, 0, 0);
+    }
     float2 at = (float2(px) + 0.5) / ScreenSize;
     float3 f, up;
     float ahead, cosv;
@@ -1238,8 +1281,6 @@ float4 PSFloorOver(VSOut i) : SV_Target
             discard;
         high = countH < 1 ? 0.0 : sumH / countH;
     }
-    if (!IsBackground(px) || InGameWindow(px))
-        discard;
 
     // With a set there: only its flat part.
     float level = 1.0;
@@ -1393,10 +1434,40 @@ VSOut VSMain(uint id : SV_VertexID)
     return o;
 }
 
+// The wall's finish, for WallTex.
+float4 PSWall(VSOut i) : SV_Target
+{
+    return float4(WallRaw(i.pos.xy), 0, 0, 1);
+}
+
+// The picture out of focus, at half the size, for StBlurTex.
+float4 PSBlurPic(VSOut i) : SV_Target
+{
+    g_NoShadow = true;
+    StudioAt(i.pos.xy * 2.0 / ScreenSize);
+    return float4(g_Pic.rgb / max(StPicLook.w, 0.0001), 1);
+}
+
+// The soft shadows at half the size, for StShadeTex.
+float4 PSShade(VSOut i) : SV_Target
+{
+    if (StSetRig.z < 0.5 && !MaybeNearBackground(min(int2(i.pos.xy * 2.0), int2(ScreenSize) - 1)))
+        return float4(0, 0, 0, 1); // the middle of a character: nobody looks there
+    StudioAt(i.pos.xy * 2.0 / ScreenSize);
+    return float4(g_Plain, 0, 0, 1);
+}
+
 float4 PSMain(VSOut i) : SV_Target
 {
     int2 px = int2(i.pos.xy);
+    // The middle of a character: nothing below would paint there, so don't work out the backdrop behind it.
+    [branch] if (Mode != 1 && !MaybeNearBackground(px) && !InGameWindow(px))
+    {
+        discard;
+        return float4(0, 0, 0, 0);
+    }
     g_Wall = WallMul(float2(px) + 0.5);
+    g_Ready = StudioReady(px);
     StudioAt((float2(px) + 0.5) / ScreenSize);
 
     // The game's own windows (GPose settings etc.) are already in the image. Inside a
@@ -1633,6 +1704,8 @@ float4 PSMain(VSOut i) : SV_Target
         public static double CpuMs { get; private set; }  // BillyDrop's own work on the CPU, per frame
         public static double GpuMs { get; private set; }  // BillyDrop's passes on the GPU, per frame
         public static bool GpuKnown { get; private set; }
+        /// <summary>Only for looking into something: nothing shows it, and asking the graphics card every frame isn't free.</summary>
+        public static bool TimeTheGpu = false;
 
         public static void AddCpu(long ticks) => System.Threading.Interlocked.Add(ref s_cpuTicks, ticks);
 
@@ -1714,6 +1787,8 @@ float4 PSMain(VSOut i) : SV_Target
             if(injector is not null)
                 injector.Enabled = false;
             LetGoOfPicture();
+            if(!IsCapturing)
+                LetGoOfAhead();
 
             // A normal screenshot works without the BillyDrop: just run the capture steps.
             if(IsCapturing && s_normalShot && !_initFailed && (_device != null || Initialize()))
@@ -2171,7 +2246,11 @@ float4 PSMain(VSOut i) : SV_Target
         s_retrySoon = false;
         var flat = FlatBackgroundService.Instance;
         if(flat is null || IsCapturing || s_saving)
+        {
+            if(isRetry && !IsCapturing && !s_saving)
+                NoRetry();
             return;
+        }
 
         s_finished = false;
         s_isRetry = isRetry;
@@ -2201,6 +2280,7 @@ float4 PSMain(VSOut i) : SV_Target
         }
 
         FreezeForCapture();
+        WorldStop.HoldForShot(); // the moment you pressed it, not the one when everything is ready
         global::Brio.Game.Core.PosingQualityService.Instance?.FullQualityForScreenshot(true);
         global::Brio.Game.GPose.GameWindowHider.CaptureHideAll = true;
         s_newCapture = true;
@@ -2228,7 +2308,7 @@ float4 PSMain(VSOut i) : SV_Target
             // otherwise take it at normal size right away instead of failing half-way.
             if(doubleSize && Instance is { } r && r.TryGetFreeVideoMemory(out long free))
             {
-                long needDouble = EstimateCaptureBytes(outW * 2, outH * 2, outW, outH, ghostGuard: false);
+                long needDouble = EstimateCaptureBytes(outW * 2, outH * 2, outW, outH, ghostGuard: false, s_normalShot);
                 if(needDouble > free * 0.85)
                 {
                     doubleSize = false;
@@ -2256,7 +2336,7 @@ float4 PSMain(VSOut i) : SV_Target
             int scale = s_forceScale > 0 ? s_forceScale : 1;
             if(rw > 0 && rh > 0)
             {
-                long withGuard = EstimateCaptureBytes(rw, rh, rw / scale, rh / scale, ghostGuard: true);
+                long withGuard = EstimateCaptureBytes(rw, rh, rw / scale, rh / scale, ghostGuard: true, normal: false);
                 s_wantGhostGuard = withGuard <= freeNow * 0.85;
             }
         }
@@ -2285,12 +2365,12 @@ float4 PSMain(VSOut i) : SV_Target
     /// Rough video memory a screenshot needs: the game and ReShade growing to the render size,
     /// plus BillyBrio's own pictures at the PNG size.
     /// </summary>
-    private static long EstimateCaptureBytes(int renderW, int renderH, int outW, int outH, bool ghostGuard)
+    private static long EstimateCaptureBytes(int renderW, int renderH, int outW, int outH, bool ghostGuard, bool normal)
     {
         long current = (long)Math.Max(1, s_lastBackW) * Math.Max(1, s_lastBackH);
         long growth = Math.Max(0, (long)renderW * renderH - current) * 140; // game + ReShade render targets per extra pixel (rough)
         long sceneCopy = (long)renderW * renderH * 8;
-        long perOut = 8 + 16 + 16 + 2 + 4 + 4 + (ghostGuard ? 34 : 0); // avg, sums, bright, out, readback (+ guard copies)
+        long perOut = 16 + 4 + 4 + (normal ? 0 : 16 + 16 + 2 + 4) + (ghostGuard ? 34 : 0); // avg, out, readback, transparent: sums, bright, cleanup (+ guard copies)
         return growth + sceneCopy + (long)outW * outH * perOut;
     }
 
@@ -2298,14 +2378,16 @@ float4 PSMain(VSOut i) : SV_Target
     private bool TryGetFreeVideoMemory(out long free)
     {
         free = 0;
-        if(_device == null)
+        // (BillyDrop may not have been on yet: then it's asked from the same graphics card Dalamud uses)
+        var device = _device != null ? _device : (ID3D11Device*)_pluginInterface.UiBuilder.DeviceHandle;
+        if(device == null)
             return false;
         try
         {
             var iidDevice = new Guid("54ec77fa-1377-44e6-8c32-88fd5f44c84c");   // IDXGIDevice
             var iidAdapter3 = new Guid("645967a4-1392-4310-a798-8053ce3e93fd"); // IDXGIAdapter3
             IDXGIDevice* dxgiDevice = null;
-            if(_device->QueryInterface(&iidDevice, (void**)&dxgiDevice).FAILED || dxgiDevice == null)
+            if(device->QueryInterface(&iidDevice, (void**)&dxgiDevice).FAILED || dxgiDevice == null)
                 return false;
             IDXGIAdapter* adapter = null;
             var hr = dxgiDevice->GetAdapter(&adapter);
@@ -2345,7 +2427,7 @@ float4 PSMain(VSOut i) : SV_Target
             if(Brio.TryGetService<global::Brio.Game.Posing.PhysicsService>(out var physics) && !physics.IsFreezeEnabled)
                 s_frozePhysics = physics.FreezeEnable();
 
-            s_frozenActors.Clear();
+            // (the list is empty, or it's a second try: then the ones from the first are still held, and stay on it)
             if(Brio.TryGetService<global::Brio.Entities.EntityManager>(out var entities))
             {
                 foreach(var actor in entities.TryGetAllActors())
@@ -2367,6 +2449,7 @@ float4 PSMain(VSOut i) : SV_Target
 
     private static void UnfreezeAfterCapture()
     {
+        WorldStop.LetGoOfShot();
         try
         {
             foreach(var (cap, old) in s_frozenActors)
@@ -2463,6 +2546,26 @@ float4 PSMain(VSOut i) : SV_Target
         }
     }
 
+    // The second try isn't coming: put back what was kept for it.
+    private static void NoRetry()
+    {
+        s_retrySoon = false;
+        CustomResolutionLink.Restore();
+        UnfreezeAfterCapture();
+        global::Brio.Game.Core.PosingQualityService.Instance?.FullQualityForScreenshot(false);
+    }
+
+    private static void BillyDropAsItWas()
+    {
+        if(FlatBackgroundService.Instance is { } flat)
+        {
+            if(s_restoreEnabled.HasValue) flat.Settings.Enabled = s_restoreEnabled.Value;
+            if(s_restoreExact.HasValue) flat.Settings.ExactColor = s_restoreExact.Value;
+        }
+        s_restoreEnabled = null;
+        s_restoreExact = null;
+    }
+
     private static void FinishCapture(string message, bool ok, bool vramProblem = false)
     {
         // Always on the game's thread, and only once per screenshot.
@@ -2488,14 +2591,7 @@ float4 PSMain(VSOut i) : SV_Target
             message = "Double size didn't fit in video memory: trying again at normal size...";
 
         CaptureStatus = message;
-        var flat = FlatBackgroundService.Instance;
-        if(flat is not null)
-        {
-            if(s_restoreEnabled.HasValue) flat.Settings.Enabled = s_restoreEnabled.Value;
-            if(s_restoreExact.HasValue) flat.Settings.ExactColor = s_restoreExact.Value;
-        }
-        s_restoreEnabled = null;
-        s_restoreExact = null;
+        BillyDropAsItWas();
         s_expectW = s_expectH = 0;
         s_forceScale = 0;
         // On a retry Custom Resolution goes straight to the smaller size (it still remembers
@@ -2503,9 +2599,11 @@ float4 PSMain(VSOut i) : SV_Target
         if(!retry)
             CustomResolutionLink.Restore();
         global::Brio.Game.GPose.GameWindowHider.CaptureHideAll = false;
-        UnfreezeAfterCapture();
-        if(!retry)
+        if(!retry) // (a second try is of the same moment)
+        {
+            UnfreezeAfterCapture();
             global::Brio.Game.Core.PosingQualityService.Instance?.FullQualityForScreenshot(false);
+        }
 
         var savedPath = ok ? s_lastSavedPath : null;
         s_lastSavedPath = null;
@@ -2525,7 +2623,15 @@ float4 PSMain(VSOut i) : SV_Target
         {
             // Give Custom Resolution a moment to switch back first.
             s_retrySoon = true;
-            _ = Brio.Framework.RunOnTick(() => StartCapture(isRetry: true), TimeSpan.FromSeconds(2));
+            _ = Brio.Framework.RunOnTick(() =>
+            {
+                if(!s_retrySoon)
+                    return; // you took another one yourself in the meantime
+                if(FilmLook.InGPose)
+                    StartCapture(isRetry: true);
+                else
+                    NoRetry();
+            }, TimeSpan.FromSeconds(2));
         }
     }
 
@@ -2549,7 +2655,9 @@ float4 PSMain(VSOut i) : SV_Target
             EndClip();
             return;
         }
-        if(!IsCapturing && !s_saving)
+        // (While it's being saved there's nothing left to stop: the picture is taken, and everything is back already. The file just gets finished.
+        // Stopping it then let a new one start, which the old one's "done" would end half-way.)
+        if(!IsCapturing || s_saving)
             return;
         Brio.Log.Warning($"[BillyBrio] Screenshot stopped: {reason}");
         CaptureRequested = false;
@@ -2657,6 +2765,12 @@ float4 PSMain(VSOut i) : SV_Target
     private int _fpFrame;
     private float[]? _fpLast;
     private int _fpStable;
+    private long _fpStillSince;
+    private long _fpCalmSince;
+    private bool _colorIsOn, _shotHold, _fpWasStill, _shotWatched;
+    // Looked at every frame: new ones each time were big enough to make the .NET memory cleanup pause the game.
+    private readonly float[]?[] _fpStore = new float[]?[2], _probeStore = new float[]?[3];
+    private int _fpTurn, _probeTurn;
     private int _fpWaited;
     private float _fpLastDiff = float.MaxValue;
     private int _capRestarts;
@@ -2688,7 +2802,7 @@ float4 PSMain(VSOut i) : SV_Target
     private const float JumpDiff = 0.03f;        // a change this big while averaging: start that color over
     private uint _capSrcW, _capSrcH;   // the game's picture size when the shot started
     private int _capStrip;            // big steps are done a slice at a time, over several frames
-    private const int CapStrips = 6;
+    private int _capStrips = 6;
     private ID3D11PixelShader* _psAccum;
     private ID3D11PixelShader* _psPhase;
     private ID3D11PixelShader* _psFingerprint;
@@ -2950,10 +3064,17 @@ float4 PSMain(VSOut i) : SV_Target
 
     private readonly Vector4[] _propMin = new Vector4[MaxProps], _propMax = new Vector4[MaxProps];
     private int _propCount;
+    private readonly System.Collections.Generic.List<global::Brio.Resources.Extra.PieceBounds.Box> _propsOf = [];
 
     /// <summary>The boxes around the things you spawned. More than fit: the last ones share.</summary>
     private void CollectProps(FlatBackgroundService flat)
     {
+        // Sharing them out is slow with hundreds of things, and they mostly stand still.
+        var boxes = CollectionsMarshal.AsSpan(flat.SolidBoxes);
+        if(MemoryExtensions.SequenceEqual<global::Brio.Resources.Extra.PieceBounds.Box>(CollectionsMarshal.AsSpan(_propsOf), boxes))
+            return;
+        _propsOf.Clear();
+        _propsOf.AddRange(flat.SolidBoxes);
         _propCount = 0;
         foreach(var box in flat.SolidBoxes)
         {
@@ -3188,7 +3309,7 @@ float4 PSMain(VSOut i) : SV_Target
                     float wtSize = Math.Clamp(g.WallTextureScale, 0.1f, 8f);
                     prm.GradType = new Vector4(
                         g.GradientEnabled && g.GradientRadial ? 1f : 0f,
-                        wallTexture ? g.WallTexture : 0f,
+                        wallTexture ? (WallReady(g, rtDesc) ? -g.WallTexture : g.WallTexture) : 0f,
                         Math.Clamp(g.WallTextureStrength, 0f, 1f),
                         wtSize + (16f * Math.Clamp(g.WallTextureSeed, 0, 999)));
                 }
@@ -3271,8 +3392,20 @@ float4 PSMain(VSOut i) : SV_Target
             // picture before this pass, so it's pure extra work then, at up to 8K.)
             if(!_captureOnly && !skipScreenPass)
             {
+                _blurDue = false;
+                if(studio)
+                    BlurReady(rtDesc);
+                bool shade = studio && EnsureShade(rtDesc.Width, rtDesc.Height), shadeReady = shade && ShadeIsReady(rtDesc.Width, rtDesc.Height);
                 BindStudio(studio);
+                if(shade)
+                    DrawShade(shadeReady, rtv, viewport);
+                var ahead = stackalloc ID3D11ShaderResourceView*[2] { _wallPic.Srv, _blurPic.Srv };
+                _context->PSSetShaderResources(16, 2, ahead);
                 _context->Draw(3, 0);
+                _context->PSSetShaderResources(4, 1, &nullSrv);
+                _context->PSSetShaderResources(16, 1, &nullSrv); // (the picture stays: the water mirrors it. UnbindStudio takes it off)
+                DrawWall(rtv, viewport); // (for the next frames)
+                DrawBlur(rtv, viewport);
             }
             if(floor && hasScene && !skipScreenPass)
                 DrawFloor(floorValues, rtv, viewport);
@@ -3373,7 +3506,7 @@ float4 PSMain(VSOut i) : SV_Target
                     FinishCapture("Couldn't take the transparent screenshot: not enough video memory at this size.", false, vramProblem: true);
                 }
             }
-            else if(hasScene || (IsCapturing && _capPhase > _capCount))
+            else if(hasScene || _capReading || (IsCapturing && _capPhase > _capCount))
             {
                 try
                 {
@@ -3438,11 +3571,16 @@ float4 PSMain(VSOut i) : SV_Target
 
         // A new screenshot while an old one was left half-way (stopped while BillyDrop was off):
         // start clean.
-        if(s_newCapture && _capPhase != 0)
+        if(s_newCapture && (_capPhase != 0 || _capReading))
         {
             _capPhase = 0;
             CaptureOverrideLinear = null;
             ReleaseCaptureTextures();
+        }
+        if(_capReading)
+        {
+            SaveCapture(); // (as soon as it's here)
+            return;
         }
         if(_capPhase == 0)
         {
@@ -3516,11 +3654,17 @@ float4 PSMain(VSOut i) : SV_Target
             _capSrcH = rtDesc.Height;
             float* zero = stackalloc float[4];
             zero[0] = 0; zero[1] = 0; zero[2] = 0; zero[3] = 0;
-            _context->ClearRenderTargetView(_capSumA.Rtv, zero);
-            _context->ClearRenderTargetView(_capSumB.Rtv, zero);
-            _context->ClearRenderTargetView(_capBrightPic.Rtv, zero);
+            if(!s_normalShot)
+            {
+                _context->ClearRenderTargetView(_capSumA.Rtv, zero);
+                _context->ClearRenderTargetView(_capSumB.Rtv, zero);
+                _context->ClearRenderTargetView(_capBrightPic.Rtv, zero);
+            }
 
             _capPhase = 1;
+            _colorIsOn = false;
+            _shotHold = false;
+            _shotWatched = _fpWasStill; // (with moving film grain there's no telling)
             _capFrames = 0;
             _capRestarts = 0;
             _capStrip = 0;
@@ -3558,6 +3702,30 @@ float4 PSMain(VSOut i) : SV_Target
         if(s_normalShot)
         {
             const int normalFrames = 16;
+            // The camera moved, or something popped in: that would be a double picture. Wait until it's still again and start over.
+            // (What's read back is a frame or two old, so also once after the last frame.)
+            if(_shotWatched && _capFrames <= normalFrames)
+            {
+                _fpLastDiff = 0f;
+                StepFingerprint();
+                if(_capFrames > 0 && _fpLastDiff > JumpDiff && _fpLastDiff < float.MaxValue && _capRestarts < 3)
+                {
+                    _capRestarts++;
+                    _capFrames = 0;
+                    _shotHold = true;
+                    s_phaseTimer.Restart();
+                    Brio.Log.Info($"[BillyBrio] Screenshot: the picture changed while it was taken ({_fpLastDiff:0.000}); starting over.");
+                }
+                if(_shotHold)
+                {
+                    if(_fpStable < SettleReadings && s_phaseTimer.Elapsed.TotalSeconds < 5)
+                    {
+                        CaptureStage = "Something moved: waiting until it's still";
+                        return;
+                    }
+                    _shotHold = false;
+                }
+            }
             if(_capFrames == 0)
             {
                 float* clear0 = stackalloc float[4];
@@ -3570,34 +3738,34 @@ float4 PSMain(VSOut i) : SV_Target
             if(_capFrames < normalFrames)
                 DrawCapturePass(_psAccum, _capAvg.Rtv, null, null, 0, 1, matte: false, sceneInput: true);
             else
-                DrawCapturePass(_psOpaque, _capOutRtv, null, null, _capFrames - normalFrames, CapStrips, matte: true, avgInput: true);
+                DrawCapturePass(_psOpaque, _capOutRtv, null, null, _capFrames - normalFrames, _capStrips, matte: true, avgInput: true);
             _capFrames++;
-            CaptureStatus = $"Taking it... {Math.Min(99, _capFrames * 100 / (normalFrames + CapStrips))}% (hold still!)";
-            CaptureProgress = 0.08f + 0.9f * _capFrames / (normalFrames + CapStrips);
+            CaptureStatus = $"Taking it... {Math.Min(99, _capFrames * 100 / (normalFrames + _capStrips))}% (hold still!)";
+            CaptureProgress = 0.08f + 0.9f * _capFrames / (normalFrames + _capStrips);
             CaptureStage = "Taking it";
-            if(_capFrames < normalFrames + CapStrips)
+            if(_capFrames < normalFrames + _capStrips)
                 return;
             _capPhase = 0;
-            SaveCapture();
+            FetchCapture();
             return;
         }
 
-        int perPhase = CapSettleFrames + CapAverageFrames + CapStrips;
-        int total = _capCount * perPhase + CapStrips;
+        int perPhase = CapSettleFrames + CapAverageFrames + _capStrips;
+        int total = _capCount * perPhase + _capStrips;
 
         // All colors done: the final step, a slice per frame, then save.
         if(_capPhase > _capCount)
         {
-            DrawCapturePass(_psMatte, _capOutRtv, null, null, _capStrip, CapStrips, matte: true);
+            DrawCapturePass(_psMatte, _capOutRtv, null, null, _capStrip, _capStrips, matte: true);
             _capStrip++;
             CaptureStatus = $"Taking it... {Math.Min(99, (_capCount * perPhase + _capStrip) * 100 / total)}% (hold still!)";
             CaptureProgress = 0.08f + 0.9f * (_capCount * perPhase + _capStrip) / total;
             CaptureStage = "Finishing up";
-            if(_capStrip < CapStrips)
+            if(_capStrip < _capStrips)
                 return;
             _capCleaned = DrawCleanup();
             _capPhase = 0;
-            SaveCapture();
+            FetchCapture();
             return;
         }
 
@@ -3615,7 +3783,9 @@ float4 PSMain(VSOut i) : SV_Target
         if(_capFrames == 0)
         {
             _fpFrame = 0; _fpLast = null; _fpStable = 0;
-            s_phaseTimer.Restart();
+            if(!_colorIsOn) // (usually it was switched on while the last one was being added: that time counts)
+                s_phaseTimer.Restart();
+            _colorIsOn = false;
         }
         if(_capFrames < CapSettleFrames)
         {
@@ -3699,6 +3869,7 @@ float4 PSMain(VSOut i) : SV_Target
                         _capPhase = k;           // back to that color (phases count from 1)
                         _capFrames = 0;
                         _capRestarts = 0;
+                        _colorIsOn = false;
                         CaptureOverrideLinear = _captureColors[k - 1];
                         return;
                     }
@@ -3728,9 +3899,13 @@ float4 PSMain(VSOut i) : SV_Target
             // Add this color into the running averages, a slice per frame. The background
             // is back to your color meanwhile (so the screen doesn't stay on a test color).
             if(_capFrames == CapSettleFrames + CapAverageFrames)
+            {
                 CaptureOverrideLinear = _capPhase < _capCount ? _captureColors[_capPhase] : null;
+                s_phaseTimer.Restart();
+                _colorIsOn = true;
+            }
             int strip = _capFrames - (CapSettleFrames + CapAverageFrames);
-            DrawCapturePass(_psPhase, _capSumA.Rtv, _capSumB.Rtv, _capBrightPic.Rtv, strip, CapStrips, matte: false, avgInput: true);
+            DrawCapturePass(_psPhase, _capSumA.Rtv, _capSumB.Rtv, _capBrightPic.Rtv, strip, _capStrips, matte: false, avgInput: true);
         }
 
         int done = k * perPhase + _capFrames;
@@ -3811,14 +3986,36 @@ float4 PSMain(VSOut i) : SV_Target
         if(oldDsv != null) oldDsv->Release();
     }
 
+    private bool _capReading;
+    private ParticleRenderer.LayersComing? _layersComing;
+    private readonly System.Diagnostics.Stopwatch _readTimer = new();
+
+    // The graphics card sends it over by itself. Asking for it right away would stop the game until everything it still has to do is done.
+    private void FetchCapture()
+    {
+        // Everything is in the finished picture now: make room.
+        ReleasePic(ref _capSumA); ReleasePic(ref _capSumB); ReleasePic(ref _capBrightPic);
+        ReleasePic(ref _bakA); ReleasePic(ref _bakB); ReleasePic(ref _bakBright);
+        ReleasePic(ref _capAvg);
+        _ghostGuard = false;
+        // The particles as their own transparent pictures, the same size as the shot. Sent over together with it.
+        _layersComing = ParticleRenderer.Instance?.StartLayers((int)_capW, (int)_capH, uncut: !s_normalShot);
+        _context->CopyResource((ID3D11Resource*)_capStaging, _capCleaned ? (ID3D11Resource*)_capClean.Tex : (ID3D11Resource*)_capOut);
+        _capReading = true;
+        _readTimer.Restart();
+    }
+
     private void SaveCapture()
     {
         try
         {
-            // Read it back (this one waits, once).
-            _context->CopyResource((ID3D11Resource*)_capStaging, _capCleaned ? (ID3D11Resource*)_capClean.Tex : (ID3D11Resource*)_capOut);
             D3D11_MAPPED_SUBRESOURCE m;
-            if(_context->Map((ID3D11Resource*)_capStaging, 0, D3D11_MAP.D3D11_MAP_READ, 0, &m).FAILED)
+            bool wait = _readTimer.Elapsed.TotalSeconds > 3; // that's long enough: then the game waits for it after all
+            var asked = _context->Map((ID3D11Resource*)_capStaging, 0, D3D11_MAP.D3D11_MAP_READ, wait ? 0u : 0x100000u /* don't wait */, &m);
+            if(asked.FAILED && !wait)
+                return; // the next frame, then
+            _capReading = false;
+            if(asked.FAILED)
             {
                 ReleaseCaptureTextures();
                 FinishCapture("Couldn't read the screenshot back.", false);
@@ -3853,10 +4050,8 @@ float4 PSMain(VSOut i) : SV_Target
             // Done: put Custom Resolution and the HUD back right away and free the big pictures.
             CustomResolutionLink.Restore();
             global::Brio.Game.GPose.GameWindowHider.CaptureHideAll = false;
+            var layers = _layersComing is { } coming ? ParticleRenderer.ReadLayers(_context, coming) : [];
             ReleaseCaptureTextures();
-
-            // The particles as their own transparent pictures, the same size as the shot.
-            var layers = ParticleRenderer.Instance?.RenderLayers(w, h, uncut: !s_normalShot) ?? [];
             int fullW = w, fullH = h;
 
             var folder = TransparentPngFolder;
@@ -3865,6 +4060,13 @@ float4 PSMain(VSOut i) : SV_Target
             CameraFilter.Values? filter = s_normalShot && CameraFilter.IsActive ? CameraFilter.Snapshot(w, h) : null;
             // Post frame: cut the shot to the frame you posed in.
             bool framed = AethergramFrame.TryGetCrop(s_normalShot, out var frameMin, out var frameMax, out float frameTurn);
+            // Everything that's in the picture is here now: nobody has to hold still until the file is written.
+            Brio.Framework.RunOnFrameworkThread(() =>
+            {
+                BillyDropAsItWas();
+                UnfreezeAfterCapture();
+                global::Brio.Game.Core.PosingQualityService.Instance?.FullQualityForScreenshot(false);
+            });
             CaptureStatus = "Saving...";
             s_saving = true;
             System.Threading.Tasks.Task.Run(() =>
@@ -3924,7 +4126,7 @@ float4 PSMain(VSOut i) : SV_Target
                     if(saved > 0)
                         s_partialNote = (s_partialNote is null ? "" : s_partialNote + "; ") + $"plus {saved} PixieDot layer{(saved == 1 ? "" : "s")} next to it";
                     s_lastSavedPath = path;
-                    Brio.Log.Info($"[FlatBG] Transparent screenshot saved: {path}");
+                    Brio.Log.Info($"[FlatBG] {(s_normalShot ? "Screenshot" : "Transparent screenshot")} saved: {path}");
                     var note = s_partialNote is not null ? $"\n({s_partialNote}.)" : string.Empty;
                     FinishCapture($"{(s_normalShot ? "Screenshot" : "Transparent screenshot")} saved to {path}{note}", true);
                 }
@@ -3955,13 +4157,15 @@ float4 PSMain(VSOut i) : SV_Target
         float halfW = width / 2f, halfH = height / 2f, halfOutW = ow / 2f, halfOutH = oh / 2f;
         System.Threading.Tasks.Parallel.For(0, oh, oy =>
         {
+            var from = MemoryMarshal.Cast<byte, uint>(src.AsSpan());
+            var row = MemoryMarshal.Cast<byte, uint>(dst.AsSpan(oy * ow * 4, ow * 4));
             float v = oy + 0.5f - halfOutH;
             for(int ox = 0; ox < ow; ox++)
             {
                 float u = ox + 0.5f - halfOutW;
                 int sx = Math.Clamp((int)MathF.Floor(halfW + u * c + v * sn), 0, width - 1);
                 int sy = Math.Clamp((int)MathF.Floor(halfH - u * sn + v * c), 0, height - 1);
-                Buffer.BlockCopy(src, (sy * width + sx) * 4, dst, (oy * ow + ox) * 4, 4);
+                row[ox] = from[(sy * width) + sx];
             }
         });
         return dst;
@@ -4078,7 +4282,8 @@ float4 PSMain(VSOut i) : SV_Target
         D3D11_MAPPED_SUBRESOURCE m;
         if(_context->Map((ID3D11Resource*)read, 0, D3D11_MAP.D3D11_MAP_READ, 0x100000 /* don't wait */, &m).FAILED)
             return false;
-        var now = new float[FpW * FpH * 3];
+        _fpTurn ^= 1; // (the other one is the last one)
+        var now = _fpStore[_fpTurn] ??= new float[FpW * FpH * 3];
         for(int y = 0; y < FpH; y++)
         {
             var row = (Half*)((byte*)m.pData + y * m.RowPitch);
@@ -4101,9 +4306,17 @@ float4 PSMain(VSOut i) : SV_Target
         _fpLast = now;
         _fpLastDiff = maxDiff;
 
-        // Still for about half a second (30 checks in a row), and at least a second overall.
+        // Still for half a second, and at least a second overall. (In real time: counted in frames, a slow PC or an 8K shot waited many seconds.)
         _fpStable = maxDiff < 0.008f ? _fpStable + 1 : 0;
-        return _fpStable >= 30 && _fpWaited >= 60;
+        if(_fpStable <= 1)
+            _fpStillSince = Environment.TickCount64;
+        if(!(maxDiff < JumpDiff))
+            _fpCalmSince = Environment.TickCount64;
+        // Moving film grain never stands still. If that's all it is, it goes after ten seconds instead of forty-five: the average takes care of it.
+        _fpWasStill = _fpStable >= 10;
+        if(s_phaseTimer.Elapsed.TotalSeconds >= 10 && Environment.TickCount64 - _fpCalmSince >= 4000 && _fpWaited >= 40)
+            return true;
+        return _fpStable >= 10 && Environment.TickCount64 - _fpStillSince >= 500 && _fpWaited >= 20 && s_phaseTimer.Elapsed.TotalSeconds >= 1;
     }
 
     private bool CreatePic(uint w, uint h, DXGI_FORMAT format, out CapPic pic)
@@ -4156,10 +4369,18 @@ float4 PSMain(VSOut i) : SV_Target
         _capScale = scale;
         _capCount = MaxCapColors; // one color at a time now, so all 12 always fit
 
-        if(!CreatePic(outW, outH, DXGI_FORMAT.DXGI_FORMAT_R16G16B16A16_FLOAT, out _capAvg)
-            || !CreatePic(outW, outH, DXGI_FORMAT.DXGI_FORMAT_R32G32B32A32_FLOAT, out _capSumA)
+        // Big steps in slices, small pictures in fewer of them. (A normal shot has no big steps.)
+        long pixels = (long)outW * outH;
+        _capStrips = s_normalShot ? 1 : pixels <= 2_400_000 ? 2 : pixels <= 4_200_000 ? 3 : 6;
+
+        // The sums are only for transparent shots: at 4K that's 280 MB a normal one doesn't have to find.
+        // Frames are added up in full precision: in half floats every one of them is rounded, and a transparent shot is worked out
+        // from tiny differences. (No room for it: then half floats after all.)
+        if((!CreatePic(outW, outH, DXGI_FORMAT.DXGI_FORMAT_R32G32B32A32_FLOAT, out _capAvg)
+                && !CreatePic(outW, outH, DXGI_FORMAT.DXGI_FORMAT_R16G16B16A16_FLOAT, out _capAvg))
+            || (!s_normalShot && (!CreatePic(outW, outH, DXGI_FORMAT.DXGI_FORMAT_R32G32B32A32_FLOAT, out _capSumA)
             || !CreatePic(outW, outH, DXGI_FORMAT.DXGI_FORMAT_R32G32B32A32_FLOAT, out _capSumB)
-            || !CreatePic(outW, outH, DXGI_FORMAT.DXGI_FORMAT_R16_FLOAT, out _capBrightPic))
+            || !CreatePic(outW, outH, DXGI_FORMAT.DXGI_FORMAT_R16_FLOAT, out _capBrightPic))))
         {
             ReleaseCaptureTextures();
             return false;
@@ -4206,7 +4427,7 @@ float4 PSMain(VSOut i) : SV_Target
         _capH = outH;
 
         // The probe (tiny) and, when there's room, the ghost guard's copy of the sums.
-        if(_psProbe != null && CreatePic(256, 144, DXGI_FORMAT.DXGI_FORMAT_R16_FLOAT, out _probePic))
+        if(_psProbe != null && !s_normalShot && CreatePic(256, 144, DXGI_FORMAT.DXGI_FORMAT_R16_FLOAT, out _probePic))
         {
             var pd = new D3D11_TEXTURE2D_DESC
             {
@@ -4300,7 +4521,8 @@ float4 PSMain(VSOut i) : SV_Target
         D3D11_MAPPED_SUBRESOURCE m;
         if(_context->Map((ID3D11Resource*)_probePendingStaging, 0, D3D11_MAP.D3D11_MAP_READ, 0x100000 /* don't wait */, &m).FAILED)
             return;
-        var now = new float[256 * 144];
+        _probeTurn = (_probeTurn + 1) % _probeStore.Length; // (the last two are still needed)
+        var now = _probeStore[_probeTurn] ??= new float[256 * 144];
         for(int y = 0; y < 144; y++)
         {
             var row = (Half*)((byte*)m.pData + y * m.RowPitch);
@@ -4360,7 +4582,7 @@ float4 PSMain(VSOut i) : SV_Target
 
     private int BeginGpuTiming()
     {
-        if(_qFailed || _device == null)
+        if(!Perf.TimeTheGpu || _qFailed || _device == null)
             return -1;
         int slot = _qFrame % GpuSlots;
         if(_qDisjoint[slot] == null)
@@ -4464,7 +4686,7 @@ float4 PSMain(VSOut i) : SV_Target
             return true;
         ReleaseTiles();
         if(!CreatePic(tw, th, DXGI_FORMAT.DXGI_FORMAT_R8G8_UNORM, out _tileMask) || !CreatePic(tw, th, DXGI_FORMAT.DXGI_FORMAT_R8G8_UNORM, out _nearTiles)
-            || !CreatePic(bw, bh, DXGI_FORMAT.DXGI_FORMAT_R8G8_UNORM, out _blocks4))
+            || !CreatePic(bw, bh, DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM, out _blocks4))
         {
             ReleaseTiles();
             return false;
@@ -4495,6 +4717,9 @@ float4 PSMain(VSOut i) : SV_Target
         if(_capStaging != null) _capStaging->Release();
         _capOutRtv = null; _capOut = null; _capStaging = null;
         _capW = _capH = 0;
+        _capReading = false;
+        _layersComing?.Dispose();
+        _layersComing = null;
         ReleaseProbe();
         ReleasePic(ref _bakA); ReleasePic(ref _bakB); ReleasePic(ref _bakBright);
         if(_capOutSrv != null) _capOutSrv->Release();
@@ -4762,7 +4987,7 @@ float4 PSMain(VSOut i) : SV_Target
         ("VSMain", "vs_5_0"), ("PSMain", "ps_5_0"), ("PSAccum", "ps_5_0"), ("PSPhase", "ps_5_0"), ("PSOpaque", "ps_5_0"),
         ("PSFingerprint", "ps_5_0"), ("PSMatte", "ps_5_0"), ("PSTile", "ps_5_0"), ("PSDilate", "ps_5_0"), ("PSMeasure", "ps_5_0"),
         ("PSBlock4", "ps_5_0"), ("PSMeasureCell", "ps_5_0"), ("PSProbe", "ps_5_0"), ("PSClean", "ps_5_0"), ("PSEdgeCell", "ps_5_0"),
-        ("PSFloorTrace", "ps_5_0"), ("PSFloorOver", "ps_5_0"),
+        ("PSFloorTrace", "ps_5_0"), ("PSFloorOver", "ps_5_0"), ("PSWall", "ps_5_0"), ("PSShade", "ps_5_0"), ("PSBlurPic", "ps_5_0"),
     ];
 
     /// <summary>A view of the depth buffer's stencil bits, made once per depth texture.</summary>
@@ -4904,10 +5129,11 @@ float4 PSMain(VSOut i) : SV_Target
         ReleaseClip();
         Clips.ShutterSound.Stop();
         // Turned off or reloaded in the middle of a screenshot: put the HUD, size and freeze back now.
-        if(IsCapturing)
+        if(IsCapturing || s_retrySoon)
         {
             try
             {
+                s_retrySoon = false;
                 CaptureRequested = false;
                 CaptureOverrideLinear = null;
                 CustomResolutionLink.Restore();

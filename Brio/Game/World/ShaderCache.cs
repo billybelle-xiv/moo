@@ -51,13 +51,25 @@ public static unsafe class ShaderCache
         }
     }
 
+    private sealed class SameText : System.Collections.Generic.IEqualityComparer<(string Source, string Entry, string Target)>
+    {
+        // (the source is one long text that's always the same one: no need to read it to know that)
+        public bool Equals((string Source, string Entry, string Target) a, (string Source, string Entry, string Target) b) => ReferenceEquals(a.Source, b.Source) && a.Entry == b.Entry && a.Target == b.Target;
+        public int GetHashCode((string Source, string Entry, string Target) x) => HashCode.Combine(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(x.Source), x.Entry, x.Target);
+    }
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(string Source, string Entry, string Target), string> s_paths = new(new SameText());
+
     private static string? PathFor(string source, string entry, string target)
     {
         var folder = Folder;
         if(folder is null)
             return null;
-        var hash = SHA256.HashData(Encoding.UTF8.GetBytes($"{source}\n{entry}\n{target}\nv1"));
-        return Path.Combine(folder, Convert.ToHexString(hash, 0, 16) + ".cso");
+        // Asked every frame while they're being made, and it goes through the whole text of the shaders.
+        return s_paths.GetOrAdd((source, entry, target), static (key, folder) =>
+        {
+            var hash = SHA256.HashData(Encoding.UTF8.GetBytes($"{key.Source}\n{key.Entry}\n{key.Target}\nv1"));
+            return Path.Combine(folder, Convert.ToHexString(hash, 0, 16) + ".cso");
+        }, folder);
     }
 
     /// <summary>The shader from the cache, or compiled now (and stored). Null on a compile error.</summary>
@@ -175,16 +187,18 @@ public static unsafe class ShaderCache
     private static void WarmNow(string source, string name, (string Entry, string Target)[] shaders)
     {
         {
-            foreach(var (entry, target) in shaders)
+            // Two at a time: one of BillyDrop's takes longer than all the others together. (Not more, you're still playing.)
+            Parallel.ForEach(shaders, new ParallelOptions { MaxDegreeOfParallelism = 2 }, shader =>
             {
+                var (entry, target) = shader;
                 try
                 {
                     var path = PathFor(source, entry, target);
                     if(path is null || File.Exists(path))
-                        continue;
+                        return;
                     var code = CompileNow(source, entry, target, name, out _);
                     if(code == null)
-                        continue;
+                        return;
                     Store(path, code);
                     code->Release();
                 }
@@ -192,7 +206,7 @@ public static unsafe class ShaderCache
                 {
                     Brio.Log.Debug(ex, $"[BillyBrio] Background shader compile failed ({entry}).");
                 }
-            }
+            });
         }
     }
 

@@ -134,7 +134,7 @@ public unsafe partial class FlatBackgroundRenderer
         s_waterAt = now;
         if(s_clip)
             return s_waterTime + (global::Brio.Game.World.Clips.ClipClock.Time * speed);
-        if(!IsCapturing)
+        if(!IsCapturing && !WorldStop.HeldForShot)
             s_waterTime = (s_waterTime + (passed * speed)) % 3600f;
         return s_waterTime;
     }

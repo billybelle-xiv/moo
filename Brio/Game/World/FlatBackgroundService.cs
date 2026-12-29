@@ -727,6 +727,7 @@ public partial class FlatBackgroundService : IDisposable
     private static readonly Stack<nint> s_walkStack = new();
     private static readonly HashSet<nint> s_walkSeen = [];
     private readonly HashSet<nint> _brioAddresses = [];
+    private readonly NearSpots _nearProps = new();
 
     private static unsafe void WalkScene(SceneObject* root, Action<nint, ObjectType> visit)
     {
@@ -800,6 +801,10 @@ public partial class FlatBackgroundService : IDisposable
         foreach(var (address, _) in brioProps)
             brioAddresses.Add(address);
         _worldObjectService.AddGroupPieces(brioAddresses);
+        var near = _nearProps;
+        near.Start(0.5f);
+        foreach(var (_, position) in brioProps)
+            near.Add(position);
 
         WalkScene((SceneObject*)world, (address, type) =>
         {
@@ -816,14 +821,7 @@ public partial class FlatBackgroundService : IDisposable
             {
                 var position = obj->Position;
 
-                foreach(var (_, propPosition) in brioProps)
-                {
-                    if(Vector3.DistanceSquared(position, propPosition) < 0.25f)
-                    {
-                        keep = true;
-                        break;
-                    }
-                }
+                keep = near.Any(position);
 
                 if(!keep && characters is not null)
                 {

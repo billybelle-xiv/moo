@@ -31,7 +31,7 @@ public unsafe partial class ScatterBrushWindow
             decor.Version++;
     }
 
-    private void HangString(Arrangement live)
+    private void HangString(Arrangement live, int most)
     {
         Unhang(live.Stroke);
         if(!_string || live.Shape is not (Shape.Strand or Shape.Curtain) || Decor is not { } decor)
@@ -42,10 +42,10 @@ public unsafe partial class ScatterBrushWindow
         Hang(Hanging(a, b, _sag, MathF.Max(0.02f, Vector3.Distance(a, b) / 50f), 90));
         if(live.Shape == Shape.Curtain)
         {
-            var tops = Hanging(a, b, _sag, _columns, MostInOne);
+            var tops = Hanging(a, b, _sag, _columns, most);
             // As many strings as there are flowers for.
             int each = Math.Max(1, (int)(_drop * 0.89f / MathF.Max(0.02f, _between)) + 1);
-            for(int c = 0; c < tops.Count && c * each < MostInOne; c++)
+            for(int c = 0; c < tops.Count && c * each < most; c++) // (near the limit the last ones would be bare)
                 Hang([tops[c], tops[c] - new Vector3(0f, _drop * (0.78f + (0.22f * new Random(live.Seed + (c * 31)).NextSingle())), 0f)]);
         }
         decor.Version++;

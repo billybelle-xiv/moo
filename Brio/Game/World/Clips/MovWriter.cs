@@ -185,7 +185,7 @@ public sealed class PngFolderWriter(string folder, string name) : IClipWriter
     {
         Directory.CreateDirectory(folder);
         var path = Path.Combine(folder, $"{name}_{++_count:0000}.png");
-        PngWriter.Write(path, width, height, rgba);
+        PngWriter.Write(path, width, height, rgba, keepAlpha: true); // (every frame the same kind: video editors want that)
         if(_count == 1)
             _first = path;
     }

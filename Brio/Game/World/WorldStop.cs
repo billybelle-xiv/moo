@@ -29,7 +29,49 @@ public sealed unsafe class WorldStop : IDisposable
     public static bool HoldsWater => Instance is { _heldWater: true };
 
     /// <summary>Time goes on again (a scene is being loaded: people can't appear while it stands still).</summary>
-    public static void LetGo() => Instance?.Release();
+    public static void LetGo()
+    {
+        LetGoOfShot();
+        Instance?.Release();
+    }
+
+    // ---------- For a screenshot ----------
+    // One screenshot is many pictures of the same moment, so water, effects, weather and passers-by have to hold still too.
+    // (Your actors, hair and cloth are held by the screenshot itself.)
+
+    /// <summary>The world is standing still for a screenshot (also between a first and a second try).</summary>
+    public static bool HeldForShot { get; private set; }
+    private bool _shotTime, _shotWater;
+    private float _shotFactor;
+
+    public static void HoldForShot()
+    {
+        if(HeldForShot || IsOn || Instance is not { } stop || !stop._gPose.IsGPosing)
+            return;
+        var game = GameFramework.Instance();
+        if(game == null)
+            return;
+        HeldForShot = true;
+        stop._shotFactor = game->FrameDeltaFactor;
+        game->FrameDeltaFactor = Crawl;
+        Try("the time of day", () => { if(!stop._time.IsTimeFrozen) stop._time.IsTimeFrozen = stop._shotTime = true; });
+        Try("the water", () => { if(!stop._rendering.IsWaterFrozen) stop._rendering.IsWaterFrozen = stop._shotWater = true; });
+    }
+
+    public static void LetGoOfShot()
+    {
+        if(!HeldForShot)
+            return;
+        HeldForShot = false;
+        if(Instance is not { } stop)
+            return;
+        var game = GameFramework.Instance();
+        if(game != null)
+            game->FrameDeltaFactor = stop._shotFactor == Crawl ? 0f : stop._shotFactor;
+        Try("the time of day", () => { if(stop._shotTime) stop._time.IsTimeFrozen = false; });
+        Try("the water", () => { if(stop._shotWater) stop._rendering.IsWaterFrozen = false; });
+        stop._shotTime = stop._shotWater = false;
+    }
 
     /// <summary>You picked a time or weather while everything stood still: that's yours now, so it stays.</summary>
     public static void KeepTime() { if(Instance is { } stop) stop._heldTime = false; }
@@ -178,6 +220,14 @@ public sealed unsafe class WorldStop : IDisposable
 
     private void OnUpdate(IFramework framework)
     {
+        if(HeldForShot)
+        {
+            if(!_gPose.IsGPosing || (!FlatBackgroundRenderer.IsCapturing && !FlatBackgroundRenderer.IsSaving))
+                LetGoOfShot(); // whatever happened to it: the world never stays stuck
+            else if(GameFramework.Instance() is var held && held != null)
+                held->FrameDeltaFactor = Crawl;
+            return;
+        }
         if(!IsOn)
             return;
         if(!_gPose.IsGPosing)
@@ -201,7 +251,10 @@ public sealed unsafe class WorldStop : IDisposable
     private void OnGPose(bool inGPose)
     {
         if(!inGPose)
+        {
+            LetGoOfShot();
             Release(); // the real game always runs normally
+        }
     }
 
     public void Dispose()
@@ -212,6 +265,7 @@ public sealed unsafe class WorldStop : IDisposable
         _windows.UnregisterListener(Dalamud.Game.Addon.Lifecycle.AddonEvent.PostOpen, OnWindow);
         _windows.UnregisterListener(Dalamud.Game.Addon.Lifecycle.AddonEvent.PreClose, OnWindow);
         _gPose.OnGPoseStateChange -= OnGPose;
+        LetGoOfShot();
         Release();
         if(Instance == this)
             Instance = null;

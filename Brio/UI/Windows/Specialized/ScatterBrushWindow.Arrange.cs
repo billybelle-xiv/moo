@@ -258,10 +258,18 @@ public unsafe partial class ScatterBrushWindow
             return; // still being measured
         bool changed = !settings.Equals(live.Settings);
         live.Settings = settings;
+        int most = Math.Min(MostInOne, Most - _pieces.Count + live.Made.Count);
+        if(most <= 0)
+        {
+            Brio.NotifyInfo($"That's {Most} already, the most there can be. Erase a few first.");
+            Unhang(live.Stroke);
+            _live = null;
+            return;
+        }
         if(changed)
-            HangString(live);
+            HangString(live, most);
 
-        var spots = SpotsOf(live, Math.Min(MostInOne, Most - _pieces.Count + live.Made.Count));
+        var spots = SpotsOf(live, most);
         for(int i = live.Made.Count - 1; i >= 0; i--)
         {
             if(i < spots.Count && live.Made[i].Paint == _paints[i % _paints.Count])

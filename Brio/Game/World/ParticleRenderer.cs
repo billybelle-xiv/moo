@@ -1870,12 +1870,15 @@ float Splats(float3 p, float cell, float share, float rough, float grow)
     [loop] for (int k = 0; k < 8; k++)
     {
         float3 c = n + float3(k & 1, (k >> 1) & 1, k >> 2);
-        float3 h = Hash3((int3)c), g = Hash3((int3)c + 517);
+        float3 h = Hash3((int3)c);
         if (h.z > share)
             continue;
+        float3 g = Hash3((int3)c + 517);
         float3 to = q - (c + 0.28 + 0.44 * g);
         float r = (0.15 + 0.40 * h.x * h.x) * smoothstep(0.0, 0.16, share - h.z); // fewer further up: they get smaller, never cut off
         float d = length(to);
+        if (d >= max(min(r * (1.0 + rough * 0.95) * grow, 0.76), 0.02))
+            continue; // too far away, however its edge turns out
         // Thrown mud: uneven edges, some with fingers.
         float3 dir = to / max(d, 0.001);
         float wave = Noise3(dir * (1.6 + 2.6 * h.y) + g * 50.0);
@@ -1890,7 +1893,8 @@ float Field(float3 p, int count, float3 cell, float3 share, float3 rough, float3
 {
     float best = 0;
     [loop] for (int n = 0; n < count; n++)
-        best = max(best, gain[n] * Splats(p + n * 3.1, cell[n], share[n], rough[n], grow[n]));
+        if (share[n] > 0.0)
+            best = max(best, gain[n] * Splats(p + n * 3.1, cell[n], share[n], rough[n], grow[n]));
     return best;
 }
 
@@ -2437,7 +2441,8 @@ float4 PSMirror(FullOut i) : SV_Target
     private ID3D11SamplerState* _fine;
     private ID3D11Buffer* _cb;
     private ID3D11SamplerState* _clamped;
-    private ID3D11RasterizerState* _raster;
+    private ID3D11RasterizerState* _raster, _rasterCut; // the second one only draws inside a box
+    private ID3D11Buffer* _corners;    // which corners the shapes are made of, so one that's shared is only worked out once
     private ID3D11DepthStencilState* _noDepth;
     private ID3D11BlendState* _over;   // color only (the picture's alpha is left alone)
     private ID3D11BlendState* _overAll; // with its own opacity, for separate layers
@@ -2767,12 +2772,12 @@ float4 PSMirror(FullOut i) : SV_Target
     /// line up exactly. Next to a normal shot the ones behind are cut out around your characters (so they can go
     /// right on top); next to a transparent one they aren't (they go underneath your character).
     /// </summary>
-    public List<Layer> RenderLayers(int width, int height, bool uncut)
+    public LayersComing? StartLayers(int width, int height, bool uncut)
     {
-        var layers = new List<Layer>();
         if(!LayersWanted || _context == null || (NeedsSurface && _surfaceSrv == null) || (NeedsCoins && _coins.Count == 0))
-            return layers;
-        ID3D11Texture2D* tex = null, staging = null;
+            return null;
+        var coming = new LayersComing(width, height);
+        ID3D11Texture2D* tex = null;
         ID3D11ShaderResourceView* srv = null;
         ID3D11RenderTargetView* rtv = null;
         try
@@ -2787,9 +2792,6 @@ float4 PSMirror(FullOut i) : SV_Target
                 Usage = D3D11_USAGE.D3D11_USAGE_STAGING,
                 CPUAccessFlags = (uint)D3D11_CPU_ACCESS_FLAG.D3D11_CPU_ACCESS_READ,
             };
-            if(_device->CreateTexture2D(&desc, null, &staging).FAILED)
-                throw new InvalidOperationException("not enough memory");
-
             float* clear = stackalloc float[4] { 0, 0, 0, 0 };
             foreach(var (name, part, on) in new[]
             {
@@ -2801,25 +2803,67 @@ float4 PSMirror(FullOut i) : SV_Target
                     continue;
                 _context->ClearRenderTargetView(rtv, clear);
                 Draw(_context, rtv, part);
+                ID3D11Texture2D* staging;
+                if(_device->CreateTexture2D(&desc, null, &staging).FAILED)
+                    throw new InvalidOperationException("not enough memory");
+                coming.Pictures.Add((name, (nint)staging));
                 _context->CopyResource((ID3D11Resource*)staging, (ID3D11Resource*)tex);
+            }
+        }
+        catch(Exception ex)
+        {
+            NoLayers(ex);
+        }
+        finally
+        {
+            Free(srv); Free(rtv); Free(tex);
+        }
+        return coming;
+    }
+
+    /// <summary>Layers on their way from the graphics card.</summary>
+    public sealed class LayersComing(int width, int height) : IDisposable
+    {
+        public int Width => width;
+        public int Height => height;
+        public readonly List<(string Name, nint Staging)> Pictures = [];
+
+        public void Dispose()
+        {
+            foreach(var (_, staging) in Pictures)
+                ((ID3D11Texture2D*)staging)->Release();
+            Pictures.Clear();
+        }
+    }
+
+    private static void NoLayers(Exception ex)
+    {
+        Brio.Log.Error(ex, "[Particles] Couldn't make the separate layers.");
+        Brio.PopToast($"The PixieDot layers couldn't be saved ({ex.Message}). Your screenshot is fine.");
+    }
+
+    /// <summary>They were sent before the shot itself, so once that one is here this doesn't have to wait.</summary>
+    public static List<Layer> ReadLayers(ID3D11DeviceContext* context, LayersComing coming)
+    {
+        var layers = new List<Layer>();
+        try
+        {
+            int width = coming.Width, height = coming.Height;
+            foreach(var (name, staging) in coming.Pictures)
+            {
                 D3D11_MAPPED_SUBRESOURCE m;
-                if(_context->Map((ID3D11Resource*)staging, 0, D3D11_MAP.D3D11_MAP_READ, 0, &m).FAILED)
+                if(context->Map((ID3D11Resource*)staging, 0, D3D11_MAP.D3D11_MAP_READ, 0, &m).FAILED)
                     throw new InvalidOperationException("couldn't read it back");
                 var pixels = new ushort[width * height * 4];
                 for(int y = 0; y < height; y++)
                     new Span<ushort>((byte*)m.pData + (y * m.RowPitch), width * 4).CopyTo(pixels.AsSpan(y * width * 4));
-                _context->Unmap((ID3D11Resource*)staging, 0);
+                context->Unmap((ID3D11Resource*)staging, 0);
                 layers.Add(new Layer(name, pixels));
             }
         }
         catch(Exception ex)
         {
-            Brio.Log.Error(ex, "[Particles] Couldn't make the separate layers.");
-            Brio.PopToast($"The PixieDot layers couldn't be saved ({ex.Message}). Your screenshot is fine.");
-        }
-        finally
-        {
-            Free(srv); Free(rtv); Free(tex); Free(staging);
+            NoLayers(ex);
         }
         return layers;
     }
@@ -2905,6 +2949,7 @@ float4 PSMirror(FullOut i) : SV_Target
             var oldSurface = stackalloc ID3D11ShaderResourceView*[3]; c->PSGetShaderResources(4, 3, oldSurface);
             ID3D11ShaderResourceView* oldCoins; c->VSGetShaderResources(6, 1, &oldCoins);
             ID3D11SamplerState* oldSampler; c->VSGetSamplers(0, 1, &oldSampler);
+            ID3D11Buffer* oldCorners; DXGI_FORMAT oldFormat; uint oldOffset; c->IAGetIndexBuffer(&oldCorners, &oldFormat, &oldOffset);
             ID3D11ShaderResourceView* none = null;
             try
             {
@@ -2977,7 +3022,9 @@ float4 PSMirror(FullOut i) : SV_Target
                 var coins = _coins.Srv;
                 c->VSSetShaderResources(6, 1, &coins);
                 c->PSSetShaderResources(0, 7, srvs);
-                c->DrawInstanced(sheets ? SheetVertices : 6, drawn, 0, 0);
+                var (first, corners) = CornersFor(Settings.Shape);
+                c->IASetIndexBuffer(_corners, DXGI_FORMAT.DXGI_FORMAT_R16_UINT, 0);
+                c->DrawIndexedInstanced(corners, drawn, first, 0, 0);
                 }
                 if(ice > 0f)
                     DrawCover(c, target, desc, v, new Vector4(0f, 0f, 0f, ice), depth, part);
@@ -2997,7 +3044,8 @@ float4 PSMirror(FullOut i) : SV_Target
                 c->VSSetShaderResources(3, 1, &oldOrder);
                 c->PSSetShaderResources(4, 3, oldSurface);
                 c->VSSetShaderResources(6, 1, &oldCoins);
-                Free(oldCb); Free(oldSrv); Free(oldSampler); Free(oldOrder); Free(oldSurface[0]); Free(oldSurface[1]); Free(oldSurface[2]); Free(oldCoins);
+                c->IASetIndexBuffer(oldCorners, oldFormat, oldOffset);
+                Free(oldCorners); Free(oldCb); Free(oldSrv); Free(oldSampler); Free(oldOrder); Free(oldSurface[0]); Free(oldSurface[1]); Free(oldSurface[2]); Free(oldCoins);
             }
         }
         finally
@@ -3027,7 +3075,69 @@ float4 PSMirror(FullOut i) : SV_Target
         srvs[4] = null;
         srvs[5] = _mirrorSrv;
         c->PSSetShaderResources(0, 6, srvs);
+        // On the characters and props: nothing changes further away from them, so only that part of the picture is gone through.
+        if(wanted.X > 0f && wanted.Y <= 0f && wanted.Z <= 0f && wanted.W <= 0f && CoatBox(v, desc, out var box))
+        {
+            if(box.right <= box.left || box.bottom <= box.top)
+                return;
+            uint many = 16;
+            var old = stackalloc TerraFX.Interop.Windows.RECT[16];
+            c->RSGetScissorRects(&many, old);
+            c->RSSetScissorRects(1, &box);
+            c->RSSetState(_rasterCut);
+            c->Draw(3, 0);
+            c->RSSetState(_raster);
+            c->RSSetScissorRects(many, many > 0 ? old : null);
+            return;
+        }
         c->Draw(3, 0);
+    }
+
+    // The part of the picture everyone and everything with something on them is in. False when that can't be said (right by the camera).
+    private bool CoatBox(in Values v, in D3D11_TEXTURE2D_DESC desc, out TerraFX.Interop.Windows.RECT box)
+    {
+        Vector2 low = new(float.MaxValue), high = new(float.MinValue);
+        Vector3 right = new(v.CamRight.X, v.CamRight.Y, v.CamRight.Z), up = new(v.CamUp.X, v.CamUp.Y, v.CamUp.Z), forward = new(v.CamFwd.X, v.CamFwd.Y, v.CamFwd.Z);
+        var zoom = new Vector2(v.CamRight.W, v.CamUp.W);
+        var middle = new Vector2(v.Upright.Z, v.Upright.W);
+        var camera = new Vector3(v.Cam.X, v.Cam.Y, v.Cam.Z);
+        box = default;
+
+        bool Around(Vector3 spot, float radius)
+        {
+            var to = spot - camera;
+            float z = Vector3.Dot(to, forward);
+            if(z + radius < 0f)
+                return true; // behind the camera
+            if(z - radius < 0.05f)
+                return false;
+            var at = new Vector2(Vector3.Dot(to, right), Vector3.Dot(to, up)) * zoom;
+            var wide = Vector2.Abs(zoom) * radius;
+            low = Vector2.Min(low, Vector2.Min((at - wide) / (z - radius), (at - wide) / (z + radius)));
+            high = Vector2.Max(high, Vector2.Max((at + wide) / (z - radius), (at + wide) / (z + radius)));
+            return true;
+        }
+
+        for(int i = 0; i < _bodies * BodyBones; i++)
+        {
+            if(_bodyOn[i / BodyBones] < 0.5f || _bones[i].From.X > 9e4f)
+                continue;
+            // (the shader looks up to 0.55 metres away from a bone, and a bit further from the round head)
+            if(!Around(_bones[i].From, 0.62f) || !Around(_bones[i].To, 0.62f))
+                return false;
+        }
+        for(int i = 0; i < _props; i++)
+            if(!Around(_boxes[i].Middle, _boxes[i].Half.Length() + 0.03f))
+                return false;
+        if(low.X > high.X)
+            return true; // nobody in sight
+        low += middle;
+        high += middle;
+        box.left = (int)Math.Clamp((((low.X * 0.5f) + 0.5f) * desc.Width) - 3f, 0f, desc.Width);
+        box.right = (int)Math.Clamp((((high.X * 0.5f) + 0.5f) * desc.Width) + 3f, 0f, desc.Width);
+        box.top = (int)Math.Clamp(((0.5f - (high.Y * 0.5f)) * desc.Height) - 3f, 0f, desc.Height);
+        box.bottom = (int)Math.Clamp(((0.5f - (low.Y * 0.5f)) * desc.Height) + 3f, 0f, desc.Height);
+        return true;
     }
 
     private bool Upload(ID3D11DeviceContext* c, in Values v)
@@ -3311,7 +3421,7 @@ float4 PSMirror(FullOut i) : SV_Target
             clock += into;
             drift += velocity * into;
         }
-        else if(!s.Frozen && !capturing && !WorldStop.IsOn)
+        else if(!s.Frozen && !capturing && !WorldStop.IsOn && !WorldStop.HeldForShot)
         {
             float passed = dt * speed;
             _clock += passed;
@@ -3498,6 +3608,42 @@ float4 PSMirror(FullOut i) : SV_Target
 
     // ---------- Order, and the 3D surfaces ----------
 
+    // The shapes are made of 64 pieces of two triangles. The shaders count their corners one after another (6 per piece), but
+    // most of them are in the same place as another one: with this list the graphics card works out each place once.
+    private const uint QuadCorners = 0, LanternCorners = 6, GridCorners = 12, PieceCorners = GridCorners + SheetVertices, LineCorners = PieceCorners + SheetVertices, AllCorners = LineCorners + 6;
+
+    internal static ushort[] MakeCorners()
+    {
+        var list = new ushort[AllCorners];
+        ReadOnlySpan<int> quad = [0, 1, 2, 2, 1, 5]; // 3 is where 2 is, 4 is where 1 is
+        for(int i = 0; i < 6; i++)
+            list[QuadCorners + i] = (ushort)quad[i];
+        for(int i = 0; i < 6; i++)
+        {
+            int x = quad[i] is 1 or 5 ? 8 : 0, y = quad[i] is 2 or 5 ? 8 : 0;
+            list[LanternCorners + i] = Place(x, y); // flat: two big triangles are enough
+        }
+        new ushort[] { 0, 1, 2, 0, 2, 5 }.CopyTo(list, LineCorners); // (strings and webs go around the other way)
+        for(int piece = 0; piece < 64; piece++)
+            for(int i = 0; i < 6; i++)
+            {
+                int at = (piece * 6) + i;
+                list[GridCorners + at] = Place((piece % 8) + (quad[i] is 1 or 5 ? 1 : 0), (piece / 8) + (quad[i] is 2 or 5 ? 1 : 0));
+                list[PieceCorners + at] = (ushort)((piece * 6) + quad[i]);
+            }
+        return list;
+
+        // The first corner that's at this place of the 8 x 8 sheet.
+        static ushort Place(int x, int y) => (ushort)((((Math.Min(y, 7) * 8) + Math.Min(x, 7)) * 6) + (x == 8 && y == 8 ? 5 : x == 8 ? 1 : y == 8 ? 2 : 0));
+    }
+
+    private static (uint First, uint Count) CornersFor(int shape) => shape switch
+    {
+        31 or 38 => (PieceCorners, SheetVertices),    // coins and seeds: every piece is somewhere else
+        >= 33 and <= 37 => (LanternCorners, 6u),
+        _ => IsSheet(shape) ? (GridCorners, SheetVertices) : (QuadCorners, 6u),
+    };
+
     private static bool IsSheet(int shape) => shape is (>= 14 and <= 17) or (>= 25 and <= 38);
     private bool NeedsSurface => Settings.Enabled && (Settings.Shape is (>= 14 and <= 16) or 21 or (>= 25 and <= 30) or (>= 32 and <= 37));
     private bool NeedsCoins => Settings.Enabled && Settings.Shape == 31;
@@ -3589,6 +3735,11 @@ float4 PSMirror(FullOut i) : SV_Target
     private float[] _solidKeys = [];
     private (uint, uint, float, float, float, int, float) _solidFor;
 
+    // Everything that decides which ones are in the picture. The same again: the list is still right.
+    private readonly record struct Placing((uint, uint, float, float, float, int, float) Of, Vector4 Cam, Vector4 Right, Vector4 Up, Vector4 Forward, Vector4 Drift, float Size, Vector4 Screen, float Sway, float Still, Vector4 Hung, bool Clip);
+    private Placing _placed;
+    private uint _placedCount;
+
     private bool PlaceSolid(ID3D11DeviceContext* c, ref uint count, in Values v)
     {
         var s = Settings;
@@ -3603,7 +3754,9 @@ float4 PSMirror(FullOut i) : SV_Target
                 _solid = new (Vector3, float, float, int)[count];
                 _solidIds = new uint[count];
                 _solidKeys = new float[count];
+                _solidRows = new float[count * 5];
             }
+            int rows = _solid.Length;
             for(uint i = 0; i < count; i++)
             {
                 uint of = size > 0 ? (i / (uint)size) + 70000 : i;
@@ -3615,9 +3768,19 @@ float4 PSMirror(FullOut i) : SV_Target
                 else if(!path)
                     deep *= front ? 0.55f : 0.62f;
                 _solid[i] = (RandomOf(of, 2, seed), 0.65f + (0.7f * a.Z), deep, path ? Math.Min((int)(RandomOf(of, 31, seed).X * PathStops), PathStops - 1) * 8 : 0);
+                (_solidRows[i], _solidRows[rows + i], _solidRows[(rows * 2) + i]) = (_solid[i].Spot.X, _solid[i].Spot.Y, _solid[i].Spot.Z);
+                (_solidRows[(rows * 3) + i], _solidRows[(rows * 4) + i]) = (_solid[i].Speed, deep);
             }
             _solidFor = made;
         }
+        var now = new Placing(made, v.Cam with { W = 0f }, v.CamRight, v.CamUp, v.CamFwd with { W = 0f }, v.Drift, v.Look.X, v.Screen, v.Mode.X, v.Still.X,
+            hung ? new Vector4(v.Path[0], v.Path[1], v.Path[2], v.Path[3]) : default, path);
+        if(!path && _placed == now)
+        {
+            count = _placedCount;
+            return true;
+        }
+        _placed = default;
 
         var camera = new Vector3(v.Cam.X, v.Cam.Y, v.Cam.Z);
         var forward = new Vector3(v.CamFwd.X, v.CamFwd.Y, v.CamFwd.Z);
@@ -3626,8 +3789,10 @@ float4 PSMirror(FullOut i) : SV_Target
         var drift = new Vector3(v.Drift.X, v.Drift.Y, v.Drift.Z);
         float zoomX = MathF.Abs(v.CamRight.W), zoomY = MathF.Abs(v.CamUp.W);
         float big = 3f * v.Look.X * v.Screen.Z * 2.3f * 1.7f * 2f / MathF.Min(v.Screen.X, v.Screen.Y); // the biggest one, in halves of the picture
-        uint seen = 0;
-        for(uint i = 0; i < count; i++)
+        uint seen = 0, begin = 0;
+        if(!path)
+            begin = PlaceMany(count, hung, camera, forward, right, up, drift, zoomX, zoomY, big, size > 0, v, ref seen);
+        for(uint i = begin; i < count; i++)
         {
             var (spot, speed, deep, stop) = _solid[i];
             float box = hung ? deep * v.Path[3] : deep * v.Drift.W;
@@ -3651,7 +3816,64 @@ float4 PSMirror(FullOut i) : SV_Target
         Array.Sort(_solidKeys, _solidIds, 0, (int)seen);
         _orderFor = default;
         count = Math.Min(seen, MaxSheets);
-        return SendOrder(c, _solidIds.AsSpan((int)(seen - count)), count); // too many: the farthest go
+        if(!SendOrder(c, _solidIds.AsSpan((int)(seen - count)), count)) // too many: the farthest go
+            return false;
+        (_placed, _placedCount) = (now, count);
+        return true;
+    }
+
+    private float[] _solidRows = []; // the same as _solid, one kind of number after the other
+
+    // The loop in PlaceSolid, 8 at a time. Gives back how many are done; the last few are left over.
+    private uint PlaceMany(uint count, bool hung, Vector3 camera, Vector3 forward, Vector3 right, Vector3 up, Vector3 drift, float zoomX, float zoomY, float big, bool groups, in Values v, ref uint seen)
+    {
+        int n = Vector<float>.Count, rows = _solid.Length;
+        uint last = count - (count % (uint)n);
+        var half = new Vector<float>(0.5f);
+        var one = Vector<float>.One;
+        Vector<float> forwardX = new(forward.X), forwardY = new(forward.Y), forwardZ = new(forward.Z), rightX = new(right.X), rightY = new(right.Y), rightZ = new(right.Z);
+        Vector<float> upX = new(up.X), upY = new(up.Y), upZ = new(up.Z), driftX = new(drift.X), driftY = new(drift.Y), driftZ = new(drift.Z);
+        Vector<float> cameraX = new(camera.X), cameraY = new(camera.Y), cameraZ = new(camera.Z);
+        Span<float> depths = stackalloc float[n];
+        for(uint i = 0; i < last; i += (uint)n)
+        {
+            var deep = new Vector<float>(_solidRows, (rows * 4) + (int)i);
+            var speed = new Vector<float>(_solidRows, (rows * 3) + (int)i);
+            var box = deep * (hung ? v.Path[3] : v.Drift.W);
+            Vector<float> wide = hung ? box * 2f : box, high = hung ? box * 1.2f : box;
+            Vector<float> centerX = hung ? new(v.Path[0]) : cameraX + (forwardX * deep), centerY = hung ? new Vector<float>(v.Path[1]) + (box * 0.35f) : cameraY + (forwardY * deep), centerZ = hung ? new(v.Path[2]) : cameraZ + (forwardZ * deep);
+
+            Vector<float> At(int row, Vector<float> room, Vector<float> moved, Vector<float> center, Vector<float> from)
+            {
+                var at = (((new Vector<float>(_solidRows, (rows * row) + (int)i) * room) + (moved * speed) - center) / room) + half;
+                return ((at - Vector.Floor(at) - half) * room) + center - from;
+            }
+            var toX = At(0, wide, driftX, centerX, cameraX);
+            var toY = At(1, high, driftY, centerY, cameraY);
+            var toZ = At(2, wide, driftZ, centerZ, cameraZ);
+
+            var z = (toX * forwardX) + (toY * forwardY) + (toZ * forwardZ);
+            var loose = new Vector<float>(MathF.Abs(v.Mode.X) * 1.6f);
+            if(groups)
+                loose += hung ? box * 0.3f : deep * 0.7f;
+            var near = Vector.Max(z, new Vector<float>(0.05f));
+            var edge = new Vector<float>(1.15f) + Vector.Min(new Vector<float>(1.5f), big * Vector.Max(one, new Vector<float>(v.Still.X) / near));
+            var across = Vector.Abs((toX * rightX) + (toY * rightY) + (toZ * rightZ)) * zoomX;
+            var along = Vector.Abs((toX * upX) + (toY * upY) + (toZ * upZ)) * zoomY;
+            var room2 = near * edge;
+            var inside = Vector.GreaterThanOrEqual(z, -loose) & Vector.LessThanOrEqual(across, room2 + (loose * zoomX)) & Vector.LessThanOrEqual(along, room2 + (loose * zoomY));
+            if(Vector.EqualsAll(inside, Vector<int>.Zero))
+                continue;
+            z.CopyTo(depths);
+            for(int k = 0; k < n; k++)
+            {
+                if(inside[k] == 0)
+                    continue;
+                _solidIds[seen] = i + (uint)k;
+                _solidKeys[seen++] = -depths[k];
+            }
+        }
+        return last;
     }
 
     private bool SendOrder(ID3D11DeviceContext* c, ReadOnlySpan<uint> ids, uint count)
@@ -3682,6 +3904,7 @@ float4 PSMirror(FullOut i) : SV_Target
             keys[i] = s.Source != 0 ? i : x < Math.Clamp(s.Front, 0f, 1f) ? 1f + y : -y;
         }
         Array.Sort(keys, ids);
+        _placed = default;
         if(!SendOrder(c, ids, count))
             return false;
         _orderFor = now;
@@ -3781,7 +4004,7 @@ float4 PSMirror(FullOut i) : SV_Target
         _bodies = 0;
         FindProps();
         // The ones that get it come first: there's room for 8. The others only matter next to them.
-        var keys = Settings.OnYou != 0 ? CoatTargets().Where(x => !x.Prop).ToDictionary(x => x.Id, x => (x.Key, x.On)) : [];
+        var keys = Settings.OnYou != 0 ? CoatTargets(props: false).ToDictionary(x => x.Id, x => (x.Key, x.On)) : [];
         var actors = _entityManager.TryGetAllActors().ToList();
         if(keys.Count > MaxBodies)
             actors = [.. actors.OrderBy(a => keys.TryGetValue(a.Id, out var k) && !k.On)];
@@ -3829,7 +4052,7 @@ float4 PSMirror(FullOut i) : SV_Target
     public readonly record struct CoatTarget(EntityId Id, string Key, string Name, bool Prop, bool On);
 
     /// <summary>Everyone and everything that mud, frost and so on can be on.</summary>
-    public List<CoatTarget> CoatTargets()
+    public List<CoatTarget> CoatTargets(bool props = true)
     {
         var s = Settings;
         var list = new List<CoatTarget>();
@@ -3845,7 +4068,7 @@ float4 PSMirror(FullOut i) : SV_Target
             var key = KeyOf(actor.FriendlyName);
             list.Add(new(actor.Id, key, key, false, s.CoatNot?.Contains(key) != true));
         }
-        foreach(var thing in _worldObjects.SpawnedEntities)
+        foreach(var thing in props ? _worldObjects.SpawnedEntities : [])
         {
             if(thing.GameBgObject is not { IsValid: true } obj || obj.ObjectType == global::Brio.Game.WorldObjects.WorldObjectType.StaticVfx)
                 continue;
@@ -3864,19 +4087,29 @@ float4 PSMirror(FullOut i) : SV_Target
         return 1f + (n % 29);
     }
 
+    private List<global::Brio.Entities.WorldObjects.WorldObjectEntity> _coated = [];
+    private List<string>? _coatedFor;
+    private long _coatedAt;
+
     private void FindProps()
     {
         _props = 0;
         if(Settings.OnYou == 0 || Settings.CoatAlso is not { Count: > 0 })
             return;
-        var things = _worldObjects.SpawnedEntities;
-        foreach(var target in CoatTargets())
+        // Who they are is looked up a few times a second: with a garland around, that's hundreds of names to go through.
+        if(!ReferenceEquals(_coatedFor, Settings.CoatAlso) || Environment.TickCount64 - _coatedAt > 250)
         {
-            if(!target.Prop || !target.On || _props >= MaxProps)
-                continue;
+            (_coatedFor, _coatedAt) = (Settings.CoatAlso, Environment.TickCount64);
+            var on = CoatTargets().Where(t => t.Prop && t.On).Select(t => t.Id).ToHashSet();
+            _coated = [.. _worldObjects.SpawnedEntities.Where(t => on.Contains(t.Id))];
+        }
+        foreach(var target in _coated)
+        {
+            if(_props >= MaxProps)
+                break;
             try
             {
-                if(things.FirstOrDefault(t => t.Id == target.Id)?.GameBgObject is { IsValid: true, IsVisible: true } obj && Measure(obj, out var found))
+                if(target.GameBgObject is { IsValid: true, IsVisible: true } obj && Measure(obj, out var found))
                     _boxes[_props++] = found;
             }
             catch(Exception ex)
@@ -4014,7 +4247,7 @@ float4 PSMirror(FullOut i) : SV_Target
     private void UpdateLight(ID3D11DeviceContext* c, ID3D11Resource* picture, in D3D11_TEXTURE2D_DESC desc, ref Values v)
     {
         // During a screenshot the last one is kept: no big copies while memory is tight.
-        if((FlatBackgroundRenderer.IsCapturing && !Clips.ClipClock.Recording) || (Settings.SceneLight <= 0f && Settings.Shape < 14 && !Settings.Extras()))
+        if((FlatBackgroundRenderer.IsCapturing && !Clips.ClipClock.Recording) || (Settings.SceneLight <= 0f && Settings.Shape < 14 && !Settings.Extras() && !HasDecor))
         {
             ReleaseCopy();
             if(!_lightReady)
@@ -4022,12 +4255,25 @@ float4 PSMirror(FullOut i) : SV_Target
             return;
         }
         _lightReady = false;
-        if(!EnsureCopy(desc) || !Upload(c, v))
+        // Read right from the picture if it allows that (it isn't being drawn into at this moment), otherwise from a copy of all of it.
+        ID3D11ShaderResourceView* direct = null;
+        if((desc.BindFlags & (uint)D3D11_BIND_FLAG.D3D11_BIND_SHADER_RESOURCE) != 0 && desc.ArraySize == 1)
         {
+            var viewDesc = new D3D11_SHADER_RESOURCE_VIEW_DESC { Format = TypedFormat(desc.Format), ViewDimension = D3D_SRV_DIMENSION.D3D11_SRV_DIMENSION_TEXTURE2D };
+            viewDesc.Texture2D.MipLevels = 1;
+            if(_device->CreateShaderResourceView(picture, &viewDesc, &direct).FAILED)
+                direct = null;
+        }
+        if(direct != null)
+            ReleaseCopy();
+        if((direct == null && !EnsureCopy(desc)) || !Upload(c, v))
+        {
+            Free(direct);
             v.Mode.Z = 0f;
             return;
         }
-        c->CopyResource((ID3D11Resource*)_copy, picture);
+        if(direct == null)
+            c->CopyResource((ID3D11Resource*)_copy, picture);
         var viewport = new D3D11_VIEWPORT(0, 0, LightW, LightH, 0, 1);
         c->RSSetViewports(1, &viewport);
         var rtv = _lightRtv;
@@ -4038,7 +4284,7 @@ float4 PSMirror(FullOut i) : SV_Target
         c->OMSetBlendState(_write, factor, 0xffffffff);
         c->VSSetShader(_vsFull, null, 0);
         c->PSSetShader(_psLight, null, 0);
-        var srv = _copySrv;
+        var srv = direct != null ? direct : _copySrv;
         c->PSSetShaderResources(0, 1, &srv);
         c->Draw(3, 0);
         if(Settings.Shape is 18 or 23 || Settings.LensIce > 0f)
@@ -4052,6 +4298,7 @@ float4 PSMirror(FullOut i) : SV_Target
         }
         c->PSSetShaderResources(0, 1, &none);
         c->OMSetRenderTargets(0, null, null);
+        Free(direct);
         _lightReady = true;
     }
 
@@ -4250,6 +4497,24 @@ float4 PSMirror(FullOut i) : SV_Target
         ID3D11RasterizerState* raster;
         if(device->CreateRasterizerState(&rasterDesc, &raster).SUCCEEDED)
             _raster = raster;
+        rasterDesc.ScissorEnable = true;
+        if(device->CreateRasterizerState(&rasterDesc, &raster).SUCCEEDED)
+            _rasterCut = raster;
+
+        var corners = MakeCorners();
+        fixed(ushort* list = corners)
+        {
+            var cornerDesc = new D3D11_BUFFER_DESC
+            {
+                ByteWidth = (uint)(corners.Length * sizeof(ushort)),
+                Usage = D3D11_USAGE.D3D11_USAGE_IMMUTABLE,
+                BindFlags = (uint)D3D11_BIND_FLAG.D3D11_BIND_INDEX_BUFFER,
+            };
+            var data = new D3D11_SUBRESOURCE_DATA { pSysMem = list };
+            ID3D11Buffer* made;
+            if(device->CreateBuffer(&cornerDesc, &data, &made).SUCCEEDED)
+                _corners = made;
+        }
 
         var depthDesc = new D3D11_DEPTH_STENCIL_DESC
         {
@@ -4285,7 +4550,7 @@ float4 PSMirror(FullOut i) : SV_Target
         }
         _device = null;
 
-        if(_cb == null || _clamped == null || _raster == null || _noDepth == null || _over == null || _write == null || _light == null || _fine == null || _orderSrv == null || _mirror == null || _overAll == null)
+        if(_cb == null || _clamped == null || _raster == null || _rasterCut == null || _corners == null || _noDepth == null || _over == null || _write == null || _light == null || _fine == null || _orderSrv == null || _mirror == null || _overAll == null)
             return Fail("Couldn't get PixieDot's drawing ready.");
 
         ID3D11DeviceContext* context;
@@ -4366,6 +4631,7 @@ float4 PSMirror(FullOut i) : SV_Target
         ReleasePictures();
         ReleaseDecor();
         Free(_lightSrv); Free(_lightRtv); Free(_light); Free(_surfaceSrv); Free(_surface); Free(_orderSrv); Free(_order);
+        Free(_corners); Free(_rasterCut); _corners = null; _rasterCut = null;
         Free(_vsSheet); Free(_psSheet); Free(_fine); Free(_psMirror); Free(_psCover); Free(_mirrorSrv); Free(_mirrorRtv); Free(_mirror); Free(_overAll);
         _psMirror = null; _psCover = null; _mirrorSrv = null; _mirrorRtv = null; _mirror = null; _overAll = null;
         _surfaceSrv = null; _surface = null; _orderSrv = null; _order = null; _vsSheet = null; _psSheet = null; _fine = null;

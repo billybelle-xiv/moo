@@ -921,7 +921,7 @@ public class OverworldHideService : IDisposable
         if((_hadBackdrop && !backdrop) || (_hadAllEffects && !allEffects))
             RestoreEffects();
         (_hadBackdrop, _hadAllEffects) = (backdrop, allEffects);
-        var propSpots = _propSpots; propSpots.Clear();
+        var propSpots = _propSpots; propSpots.Start(1f);
         _propAddresses.Clear();
         FillSpawned(propSpots);
 
@@ -958,7 +958,7 @@ public class OverworldHideService : IDisposable
                     // "Hide all effects except my actors'": anything not clearly yours goes, unless
                     // it sits on a BillyBrio prop or right on one of your actors.
                     bool forceAll = allEffects && owner != -1 && !_propAddresses.Contains((nint)obj)
-                        && !IsNearKeptActor(obj->Position, keptAt) && !NearAny(obj->Position, propSpots, 1f);
+                        && !IsNearKeptActor(obj->Position, keptAt) && !propSpots.Any(obj->Position);
                     bool hideIt = !spawned && (forceAll || owner == 1 || (owner == 0 && (parentIsStray
                         || (backdrop
                             ? !_propAddresses.Contains((nint)obj) && !BelongsToYours(obj->Position, keptAt, hiddenAt, propSpots)
@@ -1027,14 +1027,6 @@ public class OverworldHideService : IDisposable
         }
     }
 
-    private static bool NearAny(Vector3 at, List<Vector3> spots, float metres)
-    {
-        foreach(var p in spots)
-            if(Vector3.DistanceSquared(at, p) < metres * metres)
-                return true;
-        return false;
-    }
-
     /// <summary>Within 4 m of one of your actors (held weapons and emote props are always that close).</summary>
     private static bool IsNearKeptActor(Vector3 at, List<Vector3> keptAt)
     {
@@ -1076,15 +1068,15 @@ public class OverworldHideService : IDisposable
         vfx->Color = clear;
     }
 
-    private readonly List<Vector3> _propSpots = [];
+    private readonly global::Brio.Game.World.NearSpots _propSpots = new();
     private readonly HashSet<nint> _propAddresses = [];
-    private readonly List<Vector3> _furnitureSpots = [];
+    private readonly global::Brio.Game.World.NearSpots _furnitureSpots = new();
 
     /// <summary>What you spawned yourself with BillyBrio (objects, effects, furniture): never hidden here.</summary>
-    private void FillSpawned(List<Vector3>? spots)
+    private void FillSpawned(global::Brio.Game.World.NearSpots? spots)
     {
         _propAddresses.Clear();
-        _furnitureSpots.Clear();
+        _furnitureSpots.Start(1f);
         if(!global::Brio.Brio.TryGetService<global::Brio.Game.WorldObjects.WorldObjectService>(out var worldObjects))
             return;
         foreach(var (address, position) in worldObjects.GetSpawnedObjectSpots())
@@ -1092,7 +1084,8 @@ public class OverworldHideService : IDisposable
             spots?.Add(position);
             _propAddresses.Add(address);
         }
-        _furnitureSpots.AddRange(worldObjects.GetSpawnedFurnitureSpots());
+        foreach(var spot in worldObjects.GetSpawnedFurnitureSpots())
+            _furnitureSpots.Add(spot);
     }
 
     /// <summary>
@@ -1103,18 +1096,17 @@ public class OverworldHideService : IDisposable
     {
         if(_propAddresses.Contains((nint)obj) || _propAddresses.Contains(parent))
             return true;
-        return _furnitureSpots.Count > 0 && EffectOwner(obj) == 0 && NearAny(obj->Position, _furnitureSpots, 1f);
+        return _furnitureSpots.Count > 0 && EffectOwner(obj) == 0 && _furnitureSpots.Any(obj->Position);
     }
 
     /// <summary>
     /// BillyDrop on: an effect that's yours. Within 8 m of one of your actors (big wings and
     /// auras reach far) and not closer to a hidden person, or sitting on a BillyBrio prop.
     /// </summary>
-    private static bool BelongsToYours(Vector3 at, List<Vector3> keptAt, List<Vector3> hiddenAt, List<Vector3> propSpots)
+    private static bool BelongsToYours(Vector3 at, List<Vector3> keptAt, List<Vector3> hiddenAt, global::Brio.Game.World.NearSpots propSpots)
     {
-        foreach(var p in propSpots)
-            if(Vector3.DistanceSquared(at, p) < 1f)
-                return true;
+        if(propSpots.Any(at))
+            return true;
         float nearestKept = float.MaxValue;
         foreach(var p in keptAt)
             nearestKept = MathF.Min(nearestKept, Vector3.DistanceSquared(at, p));

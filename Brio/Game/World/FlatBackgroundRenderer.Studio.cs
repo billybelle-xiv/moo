@@ -230,6 +230,7 @@ public unsafe partial class FlatBackgroundRenderer
         _context->PSSetSamplers(1, 1, &noSampler);
         ID3D11ShaderResourceView* none = null;
         _context->PSSetShaderResources(15, 1, &none);
+        _context->PSSetShaderResources(17, 1, &none);
     }
 
     // ---------- The picture ----------
@@ -362,8 +363,194 @@ public unsafe partial class FlatBackgroundRenderer
         }
     }
 
+    // ---------- Things worked out ahead, so the main pass has less to do ----------
+
+    private ID3D11PixelShader* _psShade, _psWall;
+    private bool _shadeBroken, _wallBroken;
+    private CapPic _shadePic, _wallPic;
+    private uint _shadeW, _shadeH;
+    private StudioParams _shadeOf;            // what they were made for
+    private (uint W, uint H) _shadeScreen;
+    private bool _shadeWhole;                 // nothing moved since: they cover the whole screen, and are kept
+
+    private ID3D11PixelShader* _psBlur;
+    private bool _blurBroken, _blurDue;
+    private CapPic _blurPic;
+    private (Vector4 Place, float High, float Blur, string File, nint Picture, uint W, uint H) _blurIs, _blurAsked;
+    private (int Kind, float Look, uint W, uint H) _wallIs, _wallAsked;
+
+    /// <summary>The soft shadows at half the size. Not for a screenshot, and not when there are only a few shapes to go through.</summary>
+    private bool EnsureShade(uint width, uint height)
+    {
+        if(_studio.Shadow.X <= 0f || _studio.Shadow.Z + _studio.Shadow.W < 6f)
+        {
+            ReleasePic(ref _shadePic);
+            _shadeWhole = false;
+            return false;
+        }
+        if(IsCapturing || _shadeBroken || _studioCb == null && !EnsureStudio())
+            return false;
+        if(_psShade == null && (_psShade = FloorShader("PSShade")) == null)
+        {
+            _shadeBroken = true;
+            return false;
+        }
+        uint w = (width + 1) / 2, h = (height + 1) / 2;
+        if(_shadePic.Tex != null && _shadeW == w && _shadeH == h)
+            return true;
+        ReleasePic(ref _shadePic);
+        _shadeWhole = false;
+        _shadeScreen = default;
+        if(!CreatePic(w, h, DXGI_FORMAT.DXGI_FORMAT_R16_FLOAT, out _shadePic))
+            return false;
+        (_shadeW, _shadeH) = (w, h);
+        return true;
+    }
+
+    // Nobody moves while you're setting up a pose, and often the camera doesn't either: then the last ones are still right.
+    private bool ShadeIsReady(uint width, uint height)
+    {
+        _studio.SetRig.Y = 1f;
+        _studio.SetRig.Z = 0f;
+        bool same = _shadeScreen == (width, height) && MemoryMarshal.AsBytes(new ReadOnlySpan<StudioParams>(in _studio)).SequenceEqual(MemoryMarshal.AsBytes(new ReadOnlySpan<StudioParams>(in _shadeOf)));
+        if(same && _shadeWhole)
+            return true;
+        (_shadeOf, _shadeScreen, _shadeWhole) = (_studio, (width, height), same);
+        _studio.SetRig.Z = same ? 1f : 0f; // (this once also behind your characters: they could still move in front of it)
+        return false;
+    }
+
+    private void DrawShade(bool ready, ID3D11RenderTargetView* rtv, D3D11_VIEWPORT screen)
+    {
+        if(!ready)
+            DrawAhead(_psShade, _shadePic.Rtv, _shadeW, _shadeH, rtv, screen);
+        var srv = _shadePic.Srv;
+        _context->PSSetShaderResources(4, 1, &srv);
+    }
+
+    /// <summary>Is the wall's finish drawn already, just like this?</summary>
+    private bool WallReady(FlatBackgroundSettings s, in D3D11_TEXTURE2D_DESC screen)
+    {
+        var now = (s.WallTexture, Math.Clamp(s.WallTextureScale, 0.1f, 8f) + (16f * Math.Clamp(s.WallTextureSeed, 0, 999)), screen.Width, screen.Height);
+        bool same = _wallAsked == now; // (while a slider moves it's not worth it)
+        _wallAsked = now;
+        _wallDue = same && _wallIs != now && !IsCapturing && !_wallBroken;
+        return _wallPic.Srv != null && _wallIs == now;
+    }
+
+    private bool _wallDue;
+
+    /// <summary>A picture out of focus takes 32 looks per pixel, and it hardly ever changes. (A small blur stays exact: at half the size it would look a little different.)</summary>
+    private void BlurReady(in D3D11_TEXTURE2D_DESC screen)
+    {
+        _blurDue = false;
+        if(IsCapturing || _blurBroken)
+            return;
+        if(_studio.PicLook.X < 0.5f || _studio.PicLook.Z * screen.Height < 20f || _studio.PicLook.W < 0.02f) // (too dark to see: made then, it would stay black)
+        {
+            ReleasePic(ref _blurPic);
+            _blurIs = _blurAsked = default;
+            return;
+        }
+        var now = (_studio.Pic, _studio.PicLook.Y, _studio.PicLook.Z, _pictureShown, (nint)_picture.Tex, screen.Width, screen.Height);
+        if(_blurPic.Srv != null && _blurIs == now)
+            _studio.PicLook.X = 2f;
+        else
+            _blurDue = _blurAsked == now;
+        _blurAsked = now;
+    }
+
+    /// <summary>BillyDrop is off: these are only in the way then.</summary>
+    private void LetGoOfAhead()
+    {
+        if(_shadePic.Tex == null && _wallPic.Tex == null && _blurPic.Tex == null)
+            return;
+        ReleasePic(ref _shadePic);
+        ReleasePic(ref _wallPic);
+        ReleasePic(ref _blurPic);
+        _wallIs = _wallAsked = default;
+        _blurIs = _blurAsked = default;
+        _shadeScreen = default;
+        _shadeWhole = false;
+    }
+
+    private void DrawBlur(ID3D11RenderTargetView* rtv, D3D11_VIEWPORT screen)
+    {
+        if(!_blurDue)
+            return;
+        _blurDue = false;
+        if(_psBlur == null && (_psBlur = FloorShader("PSBlurPic")) == null)
+        {
+            _blurBroken = true;
+            return;
+        }
+        ReleasePic(ref _blurPic);
+        _blurIs = default;
+        uint w = (_blurAsked.W + 1) / 2, h = (_blurAsked.H + 1) / 2;
+        if(!CreatePic(w, h, DXGI_FORMAT.DXGI_FORMAT_R16G16B16A16_FLOAT, out _blurPic))
+        {
+            _blurBroken = true;
+            return;
+        }
+        DrawAhead(_psBlur, _blurPic.Rtv, w, h, rtv, screen);
+        _blurIs = _blurAsked;
+    }
+
+    private void DrawWall(ID3D11RenderTargetView* rtv, D3D11_VIEWPORT screen)
+    {
+        if(!_wallDue)
+        {
+            if(_wallPic.Tex != null && Gradient is not { WallTexture: > 0, WallTextureStrength: > 0f })
+            {
+                ReleasePic(ref _wallPic);
+                _wallIs = _wallAsked = default;
+            }
+            return;
+        }
+        _wallDue = false;
+        if(_psWall == null && (_psWall = FloorShader("PSWall")) == null)
+        {
+            _wallBroken = true;
+            return;
+        }
+        ReleasePic(ref _wallPic);
+        _wallIs = default;
+        if(!CreatePic(_wallAsked.W, _wallAsked.H, DXGI_FORMAT.DXGI_FORMAT_R16_FLOAT, out _wallPic))
+        {
+            _wallBroken = true; // no room for it: worked out every frame, like before
+            return;
+        }
+        DrawAhead(_psWall, _wallPic.Rtv, _wallAsked.W, _wallAsked.H, rtv, screen);
+        _wallIs = _wallAsked;
+    }
+
+    // Everything the main pass uses is still bound, and is again afterwards.
+    private void DrawAhead(ID3D11PixelShader* ps, ID3D11RenderTargetView* target, uint width, uint height, ID3D11RenderTargetView* rtv, D3D11_VIEWPORT screen)
+    {
+        var small = new D3D11_VIEWPORT(0, 0, width, height, 0, 1);
+        _context->RSSetViewports(1, &small);
+        _context->OMSetBlendState(null, null, 0xffffffff);
+        _context->OMSetRenderTargets(1, &target, null);
+        _context->PSSetShader(ps, null, 0);
+        _context->Draw(3, 0);
+        _context->OMSetRenderTargets(1, &rtv, null);
+        _context->RSSetViewports(1, &screen);
+        _context->OMSetBlendState(_blend, null, 0xffffffff);
+        _context->PSSetShader(_ps, null, 0);
+    }
+
     private void ReleaseStudio()
     {
+        ReleasePic(ref _shadePic);
+        ReleasePic(ref _wallPic);
+        ReleasePic(ref _blurPic);
+        _wallIs = _wallAsked = default;
+        _blurIs = _blurAsked = default;
+        _shadeWhole = false;
+        if(_psShade != null) _psShade->Release();
+        if(_psWall != null) _psWall->Release();
+        if(_psBlur != null) _psBlur->Release();
+        _psShade = _psWall = _psBlur = null;
         DropLoading();
         _pictureWanted = _pictureShown = "";
         PictureColor = null;
@@ -386,12 +573,12 @@ cbuffer StudioParams : register(b2)
     float4 StSetWay;   // to the wall (x, z), to its right side (x, z)
     float4 StSetSize;  // half as wide, how far the wall is, how far the paper comes to the front, how high it goes
     float4 StSetLook;  // how round the bend is, lighter or darker floor, how bright it is around it, 1 = paper roll 2 = room
-    float4 StSetRig;   // 1 = with its stand
+    float4 StSetRig;   // 1 = with its stand, 1 = the shadows are in StShadeTex already, 1 = make those for the whole screen
     float4 StKey;      // to the light, how soft its shadows get
     float4 StGlow;     // the light on the backdrop: color, strength
     float4 StGlowAt;   // where on the screen (0..1), how big (1 = screen height)
     float4 StPic;      // the picture: scale and offset on the screen
-    float4 StPicLook;  // 1 = on, its height in pixels over the whole screen, blur (1 = screen height), brightness
+    float4 StPicLook;  // 1 = on, 2 = and it's in StBlurTex already, its height in pixels over the whole screen, blur (1 = screen height), brightness
     float4 StShadow;   // strength, how high up something still casts one, balls, boxes
     float4 StShadowCol; // its color, how much of a light from one side it has
     float4 StBalls[160];
@@ -401,6 +588,8 @@ cbuffer StudioParams : register(b2)
 
 Texture2D StPicTex : register(t15);
 SamplerState StSmooth : register(s1);
+Texture2D<float> StShadeTex : register(t4); // how dark the shadows are, at half the size
+Texture2D StBlurTex : register(t17);        // the picture out of focus, at half the size
 
 // Worked out once per pixel, like g_Wall.
 static float4 g_Pic = float4(0, 0, 0, 0);
@@ -411,6 +600,8 @@ static float g_Dark = 0.0;
 static float g_Level = 1.0;  // 1 = this is the flat floor
 static float4 g_Rig = float4(0, 0, 0, 0);
 static bool g_NoShadow = false;
+static float g_Ready = -1.0; // how dark it is here, when that's known already
+static float g_Plain = 0.0;  // the same before anything is put in front of it
 
 // How much of the light doesn't reach this spot, which faces n.
 float StudioShadow(float3 p, float3 n)
@@ -501,7 +692,9 @@ void StudioRay(float2 at, float3 from, float3 dir)
     {
         float2 uv = 0.5 + StPic.zw + (at - 0.5) * StPic.xy;
         float lod = max(log2(StPicLook.y / ScreenSize.y), 0.0);
-        if (StPicLook.z < 0.0005)
+        if (StPicLook.x > 1.5 && all(at >= 0.0) && all(at <= 1.0))
+            g_Pic = float4(StBlurTex.SampleLevel(StSmooth, at * ScreenSize * 0.5 / floor((ScreenSize + 1.0) * 0.5), 0).rgb * StPicLook.w, 1);
+        else if (StPicLook.z < 0.0005)
             g_Pic = float4(StPicTex.SampleLevel(StSmooth, uv, lod).rgb * StPicLook.w, 1);
         else
         {
@@ -535,8 +728,11 @@ void StudioRay(float2 at, float3 from, float3 dir)
     float tFloor = dir.y < -0.0001 && high > 0.0 ? high / -dir.y : -1.0;
     if (!set)
     {
-        if (tFloor > 0.0)
+        if (g_Ready >= 0.0)
+            g_Dark = g_Ready;
+        else if (tFloor > 0.0)
             g_Dark = StShadow.x * StudioShadow(from + dir * tFloor, float3(0, 1, 0));
+        g_Plain = g_Dark;
         return;
     }
 
@@ -558,8 +754,6 @@ void StudioRay(float2 at, float3 from, float3 dir)
         float2 e0 = max(float2(abs(q0.x) - W, max(-F - q0.z, q0.z - D)), float2(0, 0));
         shade = bright * lerp(StudioLit(q0, float3(0, 1, 0), 0.0), 0.8, saturate(length(q0.xz) / 14.0)) * (1.0 - 0.3 * exp(-length(e0) / 0.06));
         g_Level = 1.0;
-        if (shadows)
-            dark = StShadow.x * StudioShadow(from + dir * tFloor, float3(0, 1, 0));
     }
 
     // The set is a floor, a wall (and side walls), with everything between them round. From inside you always see where the ray leaves it:
@@ -595,6 +789,8 @@ void StudioRay(float2 at, float3 from, float3 dir)
         }
         hit = hit && t1 > 0.0;
     }
+    float covered = 0.0, dark1 = 0.0;
+    bool work = shadows && g_Ready < 0.0;
     if (hit)
     {
         float3 q1 = o + d * t1;
@@ -609,12 +805,24 @@ void StudioRay(float2 at, float3 from, float3 dir)
             float level = saturate(n.y);
             float bend = 4.0 * bendy.y * bendy.y * max(bendy.x * bendy.x, bendy.z * bendy.z);
             float lit = StudioLit(q1, n, bend) * (1.0 + StSetLook.y * 0.35 * (level - 0.5));
-            float dark1 = shadows ? StShadow.x * StudioShadow(from + dir * t1, float3(n.x * sd.x + n.z * fw.x, n.y, n.x * sd.y + n.z * fw.y)) : 0.0;
+            if (work)
+                dark1 = StShadow.x * StudioShadow(from + dir * t1, float3(n.x * sd.x + n.z * fw.x, n.y, n.x * sd.y + n.z * fw.y));
+            covered = cover;
             shade = lerp(shade, lit, cover);
-            dark = lerp(dark, dark1, cover);
             g_Level = lerp(g_Level, smoothstep(0.93, 1.0, level), cover);
         }
     }
+
+    // (the shadow on the ground around it only where you see that)
+    if (work)
+    {
+        if (covered < 1.0 && tFloor > 0.0)
+            dark = StShadow.x * StudioShadow(from + dir * tFloor, float3(0, 1, 0));
+        dark = lerp(dark, dark1, covered);
+    }
+    else if (shadows)
+        dark = g_Ready;
+    g_Plain = dark;
 
     // The roll the paper hangs from, and the stand.
     if (!room && StSetRig.x > 0.5)
@@ -652,6 +860,21 @@ void StudioRay(float2 at, float3 from, float3 dir)
     g_Shade = lerp(1.0, shade, much);
     g_Lift = much * 0.045 * shade;
     g_Dark = dark;
+}
+
+// From the half size picture, where that's smooth. At edges (the end of the paper, right under a foot) it's worked out for real: -1.
+float StudioReady(int2 px)
+{
+    if (StSetRig.y < 0.5)
+        return -1.0;
+    float2 at = (float2(px) - 0.5) * 0.5;
+    int2 n = int2(floor(at)), last = (int2(ScreenSize) + 1) / 2 - 1;
+    float2 f = at - floor(at);
+    float a = StShadeTex.Load(int3(clamp(n, int2(0, 0), last), 0)), b = StShadeTex.Load(int3(clamp(n + int2(1, 0), int2(0, 0), last), 0));
+    float c = StShadeTex.Load(int3(clamp(n + int2(0, 1), int2(0, 0), last), 0)), d = StShadeTex.Load(int3(clamp(n + int2(1, 1), int2(0, 0), last), 0));
+    if (max(max(a, b), max(c, d)) - min(min(a, b), min(c, d)) > 0.02)
+        return -1.0;
+    return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
 }
 
 void StudioAt(float2 at)

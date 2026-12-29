@@ -156,6 +156,7 @@ public unsafe class PosingOverlayWindow : MediatorWindow
         var cameraViewMatrix = camera->GetViewMatrix();
         var viewportPos = ImGui.GetMainViewport().Pos;
 
+        Action<OverlayItem, bool>? clickEntity = null; // one for all of them
         foreach(var transformableEntity in _entityManager.TransformableEntities)
         {
             // Other plugins' actors that Clear scene hid: no circle to click.
@@ -164,6 +165,9 @@ public unsafe class PosingOverlayWindow : MediatorWindow
 
             var pos = transformableEntity.Transform.Position;
             var render = camera->WorldToScreen(pos, out var screen);
+            // Nothing to click there. (An actor's bones can still be in the picture.)
+            if(transformableEntity is not ActorEntity && (!render || Vector3.Transform(pos, cameraViewMatrix).Z >= 0))
+                continue;
 
             var overlayItem = new OverlayItem()
             {
@@ -295,7 +299,7 @@ public unsafe class PosingOverlayWindow : MediatorWindow
             if(Vector3.Transform(pos, cameraViewMatrix).Z >= 0) continue;
             if(!render) continue;
 
-            overlayItem.OnClick = (oi, isMulti) =>
+            overlayItem.OnClick = clickEntity ??= (oi, isMulti) =>
             {
                 if(oi.Entity is not null)
                 {

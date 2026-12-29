@@ -20,11 +20,22 @@ public class WorldObjectEntity(IWorldObject worldObject, IServiceProvider provid
 
     public string RawName = "";
 
+    private (string Name, string Path, string Both) _shown = ("", "", ""); // asked for every frame: only put together when it's different
+
     public override string FriendlyName
     {
-        get => string.IsNullOrEmpty(RawName)
-            ? (!string.IsNullOrEmpty(worldObject.FriendlyPath) ? $"{worldObject.FriendlyName} [{worldObject.FriendlyPath}]" : worldObject.FriendlyName)
-            : RawName;
+        get
+        {
+            if(!string.IsNullOrEmpty(RawName))
+                return RawName;
+            var path = worldObject.FriendlyPath;
+            var name = worldObject.FriendlyName;
+            if(string.IsNullOrEmpty(path))
+                return name;
+            if(_shown.Name != name || _shown.Path != path)
+                _shown = (name, path, $"{name} [{path}]");
+            return _shown.Both;
+        }
         set => RawName = value;
     }
 

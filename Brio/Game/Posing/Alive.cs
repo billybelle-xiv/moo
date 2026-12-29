@@ -56,7 +56,7 @@ public static unsafe class Alive
     public static bool HasWork(SkeletonPosingCapability posing) => !_states.IsEmpty && _states.ContainsKey(posing);
 
     // Everything holds still while time is stopped (in clips too) and for a screenshot.
-    private static bool Still => WorldStop.IsOn || (FlatBackgroundRenderer.IsCapturing && !ClipClock.Recording);
+    private static bool Still => WorldStop.IsOn || WorldStop.HeldForShot || (FlatBackgroundRenderer.IsCapturing && !ClipClock.Recording);
 
     private static double TimeFor(State s)
     {

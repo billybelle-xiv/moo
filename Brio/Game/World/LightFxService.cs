@@ -337,7 +337,7 @@ public unsafe class LightFxService : IDisposable
             return;
         try
         {
-            if(WorldStop.IsOn)
+            if(WorldStop.IsOn || (WorldStop.HeldForShot && !Clips.ClipClock.Active)) // (a flickering light would be a different one in every picture of a screenshot)
                 _clock.Stop();
             else
                 _clock.Start();

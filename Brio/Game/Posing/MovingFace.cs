@@ -121,7 +121,7 @@ public static unsafe partial class MovingFace
             (s.Run, s.Position) = (-1, s.ClipFrom);
 
         double now = _clock.Elapsed.TotalSeconds;
-        if(s.Playing && !double.IsNaN(s.Last) && !WorldStop.IsOn && !FlatBackgroundRenderer.IsCapturing)
+        if(s.Playing && !double.IsNaN(s.Last) && !WorldStop.IsOn && !WorldStop.HeldForShot && !FlatBackgroundRenderer.IsCapturing)
             s.Position = Wrap(s.Position + ((float)Math.Clamp(now - s.Last, 0, 0.25) * s.Speed), length);
         s.Last = now;
     }

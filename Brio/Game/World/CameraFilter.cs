@@ -176,8 +176,20 @@ public static class CameraFilter
         float glow = v.High.W;
         float thr = v.C.X;
         float aspect = h / (float)Math.Max(w, 1);
+        // Every pixel looks at the same spots around it, so where those are (and how much of which pixel) is only worked out once.
+        var taps = new (int X, int Y, Vector4 Share)[GlowTaps.Length];
+        int reach = 0;
+        for(int n = 0; n < taps.Length; n++)
+        {
+            float dx = GlowTaps[n].X * aspect * w, dy = GlowTaps[n].Y * h, fx = MathF.Floor(dx), fy = MathF.Floor(dy), tx = dx - fx, ty = dy - fy;
+            taps[n] = ((int)fx, (int)fy, new Vector4((1f - tx) * (1f - ty), tx * (1f - ty), (1f - tx) * ty, tx * ty));
+            reach = Math.Max(reach, (int)MathF.Max(MathF.Abs(dx), MathF.Abs(dy)) + 2);
+        }
+        // The dark edges are a very slow change: rounded to whole steps, they'd show as rings on a plain background.
+        bool soften = v.C.Y > 0;
         Parallel.For(0, h, y =>
         {
+            bool inside = y >= reach && y < h - reach;
             for(int x = 0; x < w; x++)
             {
                 int i = ((y * w) + x) * 4;
@@ -186,9 +198,18 @@ public static class CameraFilter
                 if(glow > 0)
                 {
                     var sum = Vector3.Zero;
-                    foreach(var tap in GlowTaps)
+                    bool near = !inside || x < reach || x >= w - reach;
+                    for(int n = 0; n < taps.Length; n++)
                     {
-                        var s = Sample(src, w, h, uv + new Vector2(tap.X * aspect, tap.Y));
+                        var (ox, oy, share) = taps[n];
+                        Vector3 s;
+                        if(near)
+                            s = Sample(src, w, h, uv + new Vector2(GlowTaps[n].X * aspect, GlowTaps[n].Y));
+                        else
+                        {
+                            int at = (((y + oy) * w) + x + ox) * 4;
+                            s = ((Rgb(src, at) * share.X) + (Rgb(src, at + 4) * share.Y) + (Rgb(src, at + (w * 4)) * share.Z) + (Rgb(src, at + (w * 4) + 4) * share.W)) / 255f;
+                        }
                         float b = MathF.Max(0f, Lum(s) - thr) / (1f - thr);
                         sum += s * b;
                     }
@@ -196,12 +217,22 @@ public static class CameraFilter
                     c = Vector3.One - ((Vector3.One - c) * (Vector3.One - g));
                 }
                 c = Grade(c, uv, v) * 255f;
-                rgba[i] = (byte)(c.X + 0.5f);
-                rgba[i + 1] = (byte)(c.Y + 0.5f);
-                rgba[i + 2] = (byte)(c.Z + 0.5f);
+                float round = 0.5f;
+                if(soften)
+                {
+                    // An even scatter: rounds up here and down there, never more than one step.
+                    float noise = (0.06711056f * x) + (0.00583715f * y);
+                    noise = 52.9829189f * (noise - MathF.Floor(noise));
+                    round = Math.Min(noise - MathF.Floor(noise), 0.999f);
+                }
+                rgba[i] = (byte)(c.X + round);
+                rgba[i + 1] = (byte)(c.Y + round);
+                rgba[i + 2] = (byte)(c.Z + round);
             }
         });
     }
+
+    private static Vector3 Rgb(byte[] src, int at) => new(src[at], src[at + 1], src[at + 2]);
 
     private static Vector3 Sample(byte[] src, int w, int h, Vector2 uv)
     {
