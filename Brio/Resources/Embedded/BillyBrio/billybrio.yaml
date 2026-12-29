@@ -470,7 +470,6 @@ changelog:
   - version: "1.1.79"
     date: "December 29th 2026"
     tagline: "Automatic GPose snapshots and verified MCDF saves"
-    testing: true
     items:
       - "Modded player actors in GPose get automatic MCDF snapshots. Nearby Player and Yoink use the same background verification. Projects and autosaves reuse unchanged looks."
       - "Save MCDF in /bb and the player menu checks file sizes, hashes and game paths before publishing the file. You can retry a failed check."
