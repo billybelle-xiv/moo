@@ -928,13 +928,16 @@ public class MCDFService : IDisposable
 
         ct.ThrowIfCancellationRequested();
 
-        var toCompute = fragment.FileReplacements.Where(f => !f.IsFileSwap).ToArray();
-        Brio.Log.Verbose("Getting Hashes for {amount} Files", toCompute.Length);
-        var computedPaths = _fileCacheService.GetFileCachesByPaths(toCompute.Select(c => c.ResolvedPath).ToArray());
-        foreach(var file in toCompute)
+        var toCompute = fragment.FileReplacements.Where(f => !f.IsFileSwap && string.IsNullOrEmpty(f.Hash)).ToArray();
+        if(toCompute.Length > 0)
         {
-            ct.ThrowIfCancellationRequested();
-            file.Hash = computedPaths[file.ResolvedPath]?.Hash ?? string.Empty;
+            Brio.Log.Verbose("Getting Hashes for {amount} Files", toCompute.Length);
+            var computedPaths = _fileCacheService.GetFileCachesByPaths(toCompute.Select(c => c.ResolvedPath).ToArray());
+            foreach(var file in toCompute)
+            {
+                ct.ThrowIfCancellationRequested();
+                file.Hash = computedPaths[file.ResolvedPath]?.Hash ?? string.Empty;
+            }
         }
 
         var beforeHash = fragment.FileReplacements.Count;

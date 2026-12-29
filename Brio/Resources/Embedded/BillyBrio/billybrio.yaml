@@ -450,6 +450,12 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.61"
+    date: "December 28th 2026"
+    tagline: "Preserve hashes from sync services"
+    items:
+      - "MCDF export no longer re-hashes files that already have hashes from sync services."
+      - "This fixes files being dropped when they're not in BillyBrio's local cache."
   - version: "1.1.60"
     date: "December 28th 2026"
     tagline: "Log cache folder and file existence"
