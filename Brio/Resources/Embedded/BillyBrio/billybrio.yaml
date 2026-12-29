@@ -468,6 +468,14 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.80"
+    date: "December 29th 2026"
+    tagline: "Modded Nearby spawns and smaller autosaves"
+    items:
+      - "Spawn Nearby Player now copies the same modded look as Yoink and places the actor idle in front of your camera. Use Yoink to keep the original position and action."
+      - "Autosaves share unchanged MCDF snapshots. Saving a project brings its snapshots into the project folder so you can reopen the scene after players leave."
+      - "Improved project recovery and MCDF file checks. Fixed issues with actor cleanup, camera playback, timeline editing and library previews."
+      - "Fixed preset overwrites, light visibility, free camera controls and default camera lock settings when reopening scenes."
   - version: "1.1.79"
     date: "December 29th 2026"
     tagline: "Automatic GPose snapshots and verified MCDF saves"
