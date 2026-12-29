@@ -42,20 +42,17 @@ public class SaveMcdfContextMenuService : IDisposable
             ? target.TargetName
             : obj.Name.TextValue;
 
-        AddSaveItem(false);
-        AddSaveItem(true);
-
-        void AddSaveItem(bool vanilla) => args.AddMenuItem(new MenuItem
+        args.AddMenuItem(new MenuItem
         {
-            Name = vanilla ? "BillyBrio: Save Vanilla MCDF..." : "BillyBrio: Save MCDF...",
+            Name = "BillyBrio: Save MCDF...",
             PrefixChar = 'B',
-            Priority = vanilla ? 901 : 900,
+            Priority = 900,
             IsEnabled = true,
             OnClicked = _ =>
             {
                 // Capture the object now; the menu closes after the click.
                 if(obj.Address != 0)
-                    _modal.Open(obj, playerName, vanilla);
+                    _modal.Open(obj, playerName);
             },
         });
     }

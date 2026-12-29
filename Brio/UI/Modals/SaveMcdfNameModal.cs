@@ -38,7 +38,7 @@ public class SaveMcdfNameModal : Modal
         global::Brio.Config.InterfaceConfiguration.ResolveMcdfSaveFolder();
 
     public SaveMcdfNameModal(MCDFService mcdfService, IFramework framework, IToastGui toastGui, IObjectTable objects)
-        : base("Save MCDF##brio_save_mcdf_modal", new(420, 130), ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoDecoration)
+        : base("Save MCDF##brio_save_mcdf_modal", new(440, 165), ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoDecoration)
     {
         _mcdfService = mcdfService;
         _framework = framework;
@@ -46,14 +46,14 @@ public class SaveMcdfNameModal : Modal
         _objects = objects;
     }
 
-    public void Open(IGameObject source, string playerName, bool vanilla = false)
+    public void Open(IGameObject source, string playerName)
     {
         _source = source;
         _sourceId = source.GameObjectId;
         _sourceIndex = source.ObjectIndex;
-        _vanilla = vanilla;
+        _vanilla = false;
         _playerName = playerName ?? "Player";
-        _fileName = Sanitize(_playerName) + (vanilla ? " Vanilla" : "");
+        _fileName = Sanitize(_playerName);
         _focusInput = true;
         _busy = false;
         base.Open();
@@ -69,7 +69,16 @@ public class SaveMcdfNameModal : Modal
 
     public override void DrawContent()
     {
-        ImBrio.SeparatorText(_vanilla ? $"Save Vanilla MCDF: {_playerName}" : $"Save MCDF: {_playerName}");
+        ImBrio.SeparatorText($"Save MCDF: {_playerName}");
+        using(ImRaii.Disabled(_busy))
+        {
+            if(ImGui.Checkbox("Save vanilla instead (no mods)", ref _vanilla))
+            {
+                var name = Sanitize(_playerName);
+                if(_fileName == name || _fileName == name + " Vanilla")
+                    _fileName = _vanilla ? name + " Vanilla" : name;
+            }
+        }
         ImBrio.VerticalPadding(5);
 
         ImGui.TextUnformatted($"File name (saved under {SavedMcdfFolder})");
@@ -94,8 +103,9 @@ public class SaveMcdfNameModal : Modal
 
         ImGui.SameLine();
 
-        if(ImGui.Button("Cancel", new Vector2(buttonW, 0)))
-            Close();
+        using(ImRaii.Disabled(_busy))
+            if(ImGui.Button("Cancel", new Vector2(buttonW, 0)))
+                Close();
 
         if(!_busy && (ImGui.IsKeyPressed(ImGuiKey.Enter) || ImGui.IsKeyPressed(ImGuiKey.KeypadEnter)))
         {
@@ -103,7 +113,7 @@ public class SaveMcdfNameModal : Modal
                 _ = SaveAsync();
         }
 
-        if(ImGui.IsKeyPressed(ImGuiKey.Escape))
+        if(!_busy && ImGui.IsKeyPressed(ImGuiKey.Escape))
             Close();
     }
 
@@ -157,13 +167,21 @@ public class SaveMcdfNameModal : Modal
             else
             {
                 // Always recheck the complete package. Popup status may be stale.
-                var package = mare.TryCapture(current);
-                if(package is null || package.SkippedCount != 0 || package.FileReplacements.Count <= 50)
+                var package = await mare.CaptureAsync(current, preview: false).ConfigureAwait(false);
+                if(package is null || !package.Complete)
                 {
-                    _toastGui.ShowError("Full modded look unavailable. Check pairing and wait for all files to download.");
+                    var reason = package == null ? "No synced look found. Check pairing or select vanilla."
+                        : $"Missing {package.SkippedCount} files. No MCDF was saved.";
+                    await _framework.RunOnFrameworkThread(() => _toastGui.ShowError(reason)).ConfigureAwait(false);
                     return;
                 }
-                data = await BuildFromMareAsync(current, package).ConfigureAwait(false);
+                data = await _framework.RunOnTick(async () =>
+                {
+                    if(_objects[_sourceIndex] is not ICharacter player || player.Address != current.Address
+                        || player.GameObjectId != _sourceId || player.Name.TextValue != _playerName)
+                        return null;
+                    return await BuildFromMareAsync(player, package).ConfigureAwait(false);
+                }).ConfigureAwait(false);
             }
 
             var ok = data is not null && await _mcdfService.WriteCharacterDataToFileAsync(data, description, path).ConfigureAwait(false);

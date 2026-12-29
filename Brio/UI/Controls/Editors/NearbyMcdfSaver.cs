@@ -8,6 +8,7 @@ using Dalamud.Plugin.Services;
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using System.Threading.Tasks;
 
 namespace Brio.UI.Controls.Editors;
 
@@ -21,14 +22,14 @@ public static class NearbyMcdfSaver
     private static bool _open;
 
     private readonly record struct PlayerKey(ulong Id, nint Address, string Name);
-    private static readonly Dictionary<PlayerKey, (bool Ready, long Checked)> Status = [];
-    private static IEnumerator<bool>? _probe;
+    private enum Look { Unknown, Incomplete, Ready }
+    private static readonly Dictionary<PlayerKey, (Look State, long Checked)> Status = [];
+    private static Task<MareCaptureResult?>? _probe;
     private static PlayerKey _checking;
     private static long _nextProbe;
 
     private static void Reset()
     {
-        _probe?.Dispose();
         _probe = null;
         Status.Clear();
     }
@@ -54,7 +55,7 @@ public static class NearbyMcdfSaver
             return;
         }
 
-        ImGui.TextDisabled("Click a green-checked name to save the modded look.");
+        ImGui.TextDisabled("Green checks mean all mod files are ready. Choose vanilla in Save MCDF.");
         ImGui.Separator();
 
         ImGui.SetNextItemWidth(260);
@@ -72,7 +73,7 @@ public static class NearbyMcdfSaver
         var local = objectTable.LocalPlayer;
         var origin = local?.Position ?? Vector3.Zero;
 
-        var players = new List<(IPlayerCharacter Player, float Distance, string World)>();
+        var players = new List<(IPlayerCharacter Player, PlayerKey Key, float Distance, string World, Look State, long Last)>();
         for(int i = ActorTableHelpers.OverworldStart; i <= ActorTableHelpers.OverworldEnd; i++)
         {
             if(objectTable[i] is not IPlayerCharacter pc || pc.Address == 0 || pc == local)
@@ -81,44 +82,45 @@ public static class NearbyMcdfSaver
                 continue;
             float dist = Vector3.Distance(origin, pc.Position);
             string world = pc.HomeWorld.Value.Name.ToString();
-            players.Add((pc, dist, world));
+            var key = new PlayerKey(pc.GameObjectId, pc.Address, pc.Name.TextValue);
+            var status = Status.GetValueOrDefault(key);
+            players.Add((pc, key, dist, world, status.State, status.Checked));
         }
-        players.Sort((a, b) => a.Distance.CompareTo(b.Distance));
+        players.Sort((a, b) =>
+        {
+            int order = b.State.CompareTo(a.State);
+            return order != 0 ? order : a.Distance.CompareTo(b.Distance);
+        });
 
         var now = Environment.TickCount64;
         IPlayerCharacter? candidate = null;
         PlayerKey candidateKey = default;
         long oldest = long.MaxValue;
-        bool checkingVisible = false;
         if(players.Count == 0)
         {
             ImGui.TextDisabled(_search.Length > 0 ? "No one by that name nearby." : "No other players nearby.");
         }
         else
         {
-            ImGui.TextDisabled($"{players.Count} nearby, closest first. Vanilla is always available.");
+            ImGui.TextDisabled($"{players.Count} nearby, modded first, then by distance.");
             using var child = ImRaii.Child("###nearby_mcdf_list", Vector2.Zero, false);
-            foreach(var (player, dist, world) in players)
+            foreach(var (player, key, dist, world, state, last) in players)
             {
-                var key = new PlayerKey(player.GameObjectId, player.Address, player.Name.TextValue);
-                var (ready, last) = Status.GetValueOrDefault(key);
+                // Include off-screen players so distant modded looks can rise to the top.
+                bool ready = state == Look.Ready;
+                if(last < oldest && (last == 0 || now - last >= (ready ? 5000 : 2000)))
+                {
+                    candidate = player;
+                    candidateKey = key;
+                    oldest = last;
+                }
                 float h = ImGui.GetTextLineHeight();
                 ImGui.Dummy(new Vector2(h));
                 if(ImGui.IsItemVisible())
-                {
                     DrawStatus(ImGui.GetItemRectMin() + new Vector2(h / 2), h, ready);
-                    if(key == _checking)
-                        checkingVisible = true;
-                    if(last < oldest && (last == 0 || now - last >= (ready ? 5000 : 2000)))
-                    {
-                        candidate = player;
-                        candidateKey = key;
-                        oldest = last;
-                    }
-                }
 
                 ImGui.SameLine();
-                float button = ImGui.CalcTextSize("Save Vanilla MCDF").X + 2 * ImGui.GetStyle().FramePadding.X;
+                float button = ImGui.CalcTextSize("Save MCDF").X + 2 * ImGui.GetStyle().FramePadding.X;
                 float width = Math.Max(h, ImGui.GetContentRegionAvail().X - button - ImGui.GetStyle().ItemSpacing.X);
                 bool modded;
                 using(ImRaii.Disabled(!ready))
@@ -127,10 +129,10 @@ public static class NearbyMcdfSaver
                         false, ImGuiSelectableFlags.None, new Vector2(width, h));
 
                 ImGui.SameLine();
-                bool vanilla = ImGui.SmallButton($"Save Vanilla MCDF###vanilla_{key.Id}");
-                if((vanilla || (ready && modded)) && Brio.TryGetService<SaveMcdfNameModal>(out var modal))
+                bool save = ImGui.SmallButton($"Save MCDF###save_{key.Id}");
+                if((save || (ready && modded)) && Brio.TryGetService<SaveMcdfNameModal>(out var modal))
                 {
-                    modal.Open(player, key.Name, vanilla);
+                    modal.Open(player, key.Name);
                     _open = false;
                     break;
                 }
@@ -144,41 +146,26 @@ public static class NearbyMcdfSaver
             return;
         }
 
-        if(_probe != null && !checkingVisible)
+        if(_probe is { IsCompleted: true })
         {
-            _probe.Dispose();
+            var package = _probe.IsCompletedSuccessfully ? _probe.Result : null;
+            if(_probe.IsFaulted)
+                _ = _probe.Exception;
+            var state = package == null ? Look.Unknown : package.Complete ? Look.Ready : Look.Incomplete;
+            if(Status.Count >= 256)
+                Status.Clear();
+            Status[_checking] = (state, now);
             _probe = null;
+            return;
         }
+
         if(_probe == null && candidate != null && now >= _nextProbe
             && Brio.TryGetService<MareCaptureService>(out var mare))
         {
             _checking = candidateKey;
             _nextProbe = now + 150;
-            _probe = mare.CheckReadiness(candidate).GetEnumerator();
+            _probe = mare.CaptureAsync(candidate, preview: true);
         }
-        if(_probe == null)
-            return;
-
-        // At most one batch per frame, with no retained player references in the cache.
-        bool loaded = false;
-        try
-        {
-            if(_probe.MoveNext())
-            {
-                if(!_probe.Current)
-                    return;
-                loaded = true;
-            }
-        }
-        catch(Exception)
-        {
-            // A sync plugin or its file collection may change between frames.
-        }
-        _probe.Dispose();
-        _probe = null;
-        if(Status.Count >= 256)
-            Status.Clear();
-        Status[_checking] = (loaded, now);
     }
 
     private static void DrawStatus(Vector2 center, float height, bool ready)

@@ -450,6 +450,14 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.76"
+    date: "December 29th 2026"
+    tagline: "Modded players first and better PlayerSync cache support"
+    testing: true
+    items:
+      - "/bb puts ready modded players first, followed by incomplete synced looks. Each group is sorted by distance."
+      - "Save MCDF now offers a Save vanilla instead checkbox from both /bb and the right-click menu."
+      - "BillyBrio checks PlayerSync's cache database, alternate file locations and verified local cache files. Complete small looks can now be saved too."
   - version: "1.1.75"
     date: "December 29th 2026"
     tagline: "Faster nearby saves and vanilla MCDFs"

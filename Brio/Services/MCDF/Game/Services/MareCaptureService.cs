@@ -4,11 +4,9 @@ using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
 using System;
 using System.Collections;
-using System.IO;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
-using System.Threading;
 using System.Threading.Tasks;
 
 namespace Brio.MCDF.Game.Services;
@@ -38,73 +36,90 @@ public class MareCaptureService
         _pluginInterface = pluginInterface;
     }
 
-    // Advance on the framework thread in small batches. Never search directories,
-    // wait on a Task or construct an export package while browsing.
-    internal IEnumerable<bool> CheckReadiness(IGameObject target)
+    private sealed record Replacement(string Hash, string DataHash, string Swap, string[] Paths);
+
+    // Capture player and pair information on the framework thread. Only cache lookups
+    // and filesystem work run in the background. Browsing and saving use the same resolver.
+    internal Task<MareCaptureResult?> CaptureAsync(IGameObject target, bool preview)
     {
         var installed = _pluginInterface.InstalledPlugins;
         foreach(var key in PluginKeys)
         {
             if(!installed.Any(p => p.IsLoaded && (Normalize(p.InternalName) == key || Normalize(p.Name) == key)))
                 continue;
-
-            var data = FindCharacterData(key, target, out var cache);
-            if(data is null || GetProperty(data, "FileReplacements") is not { } replacements)
-                continue;
-
-            var files = PlayerFiles(replacements);
-            if(files is null || cache is null)
-                continue;
-
-            int count = 0;
-            foreach(var file in files)
-            {
-                if(file is null)
-                    continue;
-                if(string.IsNullOrEmpty(GetStringProp(file, "FileSwapPath")))
-                {
-                    var hash = GetStringProp(file, "Hash");
-                    if(hash.Length == 0 || LookupFileCache(cache, hash) is not { } entry
-                        || !File.Exists(GetStringProp(entry, "ResolvedFilepath", "FilePath", "Path")))
-                        yield break;
-                }
-                if(++count % 16 == 0)
-                    yield return false;
-            }
-            if(count == 0)
-                continue;
-            yield return count > 50;
-            yield break;
-        }
-    }
-
-    /// <summary>
-    /// Try to get the full file set + Glamourer/Customize+ strings from Mare for this actor.
-    /// </summary>
-    public MareCaptureResult? TryCapture(IGameObject target)
-    {
-        if(target is null || target.Address == 0)
-            return null;
-
-        foreach(var key in PluginKeys)
-        {
             try
             {
-                var result = TryCaptureFromPlugin(key, target);
-                if(result is not null && result.FileReplacements.Count > 0)
+                var data = FindCharacterData(key, target, out var cache);
+                if(data is null || GetProperty(data, "FileReplacements") is not { } replacements
+                    || PlayerFiles(replacements) is not { } entries)
+                    continue;
+
+                var files = new List<Replacement>();
+                foreach(var entry in entries)
                 {
-                    Brio.Log.Info("[MCDF] Mare capture from {plugin}: {files} files, glam={glam}",
-                        key, result.FileReplacements.Count, !string.IsNullOrEmpty(result.GlamourerString));
-                    return result;
+                    if(entry is null)
+                        throw new InvalidOperationException("Empty sync file entry.");
+                    files.Add(new Replacement(GetStringProp(entry, "Hash"), GetStringProp(entry, "DataHash"),
+                        GetStringProp(entry, "FileSwapPath"), [.. GetStringList(GetProperty(entry, "GamePaths"))]));
                 }
+                if(files.Count == 0)
+                    continue;
+
+                var result = new MareCaptureResult();
+                if(!preview)
+                {
+                    result.GlamourerString = GetDataAsString(data, "GlamourerData", "GlamourerString") ?? "";
+                    result.ManipulationString = GetDataAsString(data, "ManipulationData", "ManipulationString") ?? "";
+                    result.CustomizePlusString = GetDataAsString(data, "CustomizePlusData", "CustomizePlusScale") ?? "";
+                }
+
+                var folder = cache == null ? "" : GetStringProp(cache, "CacheFolder");
+                return Task.Run<MareCaptureResult?>(async () =>
+                {
+                    var hashes = files.Where(f => f.Swap.Length == 0)
+                        .SelectMany(f => new[] { f.Hash, f.DataHash }).Where(h => h.Length > 0)
+                        .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+                    var paths = cache == null ? new Dictionary<string, string>()
+                        : await new SyncFileResolver(cache).ResolveAsync(hashes).ConfigureAwait(false);
+                    foreach(var file in files)
+                    {
+                        var hash = file.DataHash.Length > file.Hash.Length ? file.DataHash : file.Hash;
+                        var path = file.Swap;
+                        if(path.Length == 0)
+                        {
+                            path = paths.GetValueOrDefault(file.Hash) ?? paths.GetValueOrDefault(file.DataHash)
+                                ?? SyncFileResolver.FindCachedFile(folder, file.Hash, file.Paths)
+                                ?? SyncFileResolver.FindCachedFile(folder, file.DataHash, file.Paths);
+                            if(string.IsNullOrEmpty(path) || hash.Length == 0)
+                            {
+                                result.SkippedCount++;
+                                continue;
+                            }
+                            result.HashToPath[hash] = path;
+                        }
+                        else
+                            hash = string.Empty;
+
+                        if(file.Paths.Length == 0)
+                        {
+                            result.SkippedCount++;
+                            continue;
+                        }
+                        result.FileReplacements.Add(new FileReplacement(file.Paths, path) { Hash = hash });
+                    }
+                    if(!preview)
+                        Brio.Log.Info("[MCDF] {plugin}: resolved {count} replacements, missing {missing}",
+                            key, result.FileReplacements.Count, result.SkippedCount);
+                    return result;
+                });
             }
             catch(Exception ex)
             {
-                Brio.Log.Warning(ex, "[MCDF] Mare capture failed for {plugin}", key);
+                if(!preview)
+                    Brio.Log.Warning(ex, "[MCDF] Could not read {plugin} pair data", key);
             }
         }
-
-        return null;
+        return Task.FromResult<MareCaptureResult?>(null);
     }
 
     private object? FindCharacterData(string pluginKey, IGameObject target, out object? fileCache)
@@ -134,7 +149,7 @@ public class MareCaptureService
                             ?? InvokeMethod(pair, "GetCopyOfPairCharacterData");
         if(characterData is null)
         {
-            var handler = GetProperty(pair, "Handler");
+            var handler = GetProperty(pair, "Handler") ?? GetProperty(pair, "DataHandler");
             if(handler is not null && !ReferenceEquals(handler, pair))
             {
                 characterData = GetProperty(handler, "LastReceivedCharacterData")
@@ -142,57 +157,6 @@ public class MareCaptureService
             }
         }
         return characterData;
-    }
-
-    private MareCaptureResult? TryCaptureFromPlugin(string pluginKey, IGameObject target)
-    {
-        var characterData = FindCharacterData(pluginKey, target, out var fileCache);
-        if(characterData is null)
-            return null;
-
-        var result = new MareCaptureResult
-        {
-            GlamourerString = GetDataAsString(characterData, "GlamourerData", "GlamourerString"),
-            ManipulationString = GetDataAsString(characterData, "ManipulationData", "ManipulationString"),
-            CustomizePlusString = GetDataAsString(characterData, "CustomizePlusData", "CustomizePlusScale"),
-        };
-
-        // FileReplacements is a property on CharacterData (Dictionary or similar).
-        var fileReps = GetProperty(characterData, "FileReplacements");
-        if(fileReps is IDictionary)
-        {
-            ExtractFileReplacements(result, fileReps, fileCache);
-        }
-        else if(fileReps is IEnumerable list)
-        {
-            foreach(var fileData in list)
-            {
-                if(fileData is null) continue;
-                var hash = GetStringProp(fileData, "Hash");
-                var gamePaths = GetStringList(GetProperty(fileData, "GamePaths"));
-                if(gamePaths.Count == 0) continue;
-
-                string? localPath = null;
-                if(!string.IsNullOrEmpty(hash) && fileCache is not null)
-                    localPath = ResolveHash(fileCache, hash);
-
-                if(string.IsNullOrEmpty(localPath) || !File.Exists(localPath))
-                {
-                    result.SkippedCount++;
-                    continue;
-                }
-
-                result.HashToPath[hash] = localPath;
-                result.FileReplacements.Add(new FileReplacement([.. gamePaths], localPath)
-                {
-                    Hash = hash,
-                });
-            }
-        }
-
-        return result.FileReplacements.Count > 0 || !string.IsNullOrEmpty(result.GlamourerString)
-            ? result
-            : null;
     }
 
     // Glamourer's public state IPC serializes ModelData (the displayed look).
@@ -408,9 +372,9 @@ public class MareCaptureService
             {
                 if(MatchesTarget(pair, target))
                     return pair;
-                var handler = GetProperty(pair, "Handler") ?? GetProperty(pair, "CachedPlayer");
+                var handler = GetProperty(pair, "Handler") ?? GetProperty(pair, "DataHandler") ?? GetProperty(pair, "CachedPlayer");
                 if(handler is not null && MatchesTarget(handler, target))
-                    return handler;
+                    return pair;
             }
         }
 
@@ -449,50 +413,11 @@ public class MareCaptureService
     private static bool MatchesTarget(object pair, IGameObject target)
     {
         var addr = GetProperty(pair, "PlayerAddress") ?? GetProperty(pair, "Address") ?? GetProperty(pair, "GameObjectAddress");
-        if(addr is nint n && n == target.Address)
-            return true;
-        if(addr is IntPtr p && p == target.Address)
-            return true;
+        if(addr is nint n && n != 0)
+            return n == target.Address;
 
         var name = GetStringProp(pair, "PlayerName", "Name", "CharacterName");
         return !string.IsNullOrEmpty(name) && string.Equals(name, target.Name.TextValue, StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static string? ResolveHash(object fileCache, string hash)
-    {
-        var methods = fileCache.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
-            .Where(m => m.Name is "GetFileCacheByHash" or "GetByHash" or "ResolveHash")
-            .Where(m => m.GetParameters().Length >= 1 && m.GetParameters()[0].ParameterType == typeof(string))
-            .ToList();
-
-        foreach(var method in methods)
-        {
-            try
-            {
-                var args = new object[method.GetParameters().Length];
-                args[0] = hash;
-                for(int i = 1; i < args.Length; i++)
-                {
-                    var pt = method.GetParameters()[i].ParameterType;
-                    args[i] = pt == typeof(bool) ? false : Activator.CreateInstance(pt)!;
-                }
-
-                var result = method.Invoke(fileCache, args);
-                if(result is Task task)
-                {
-                    task.GetAwaiter().GetResult();
-                    result = task.GetType().GetProperty("Result")?.GetValue(task);
-                }
-
-                if(result is null) continue;
-                var path = GetStringProp(result, "ResolvedFilepath", "FilePath", "Path");
-                if(!string.IsNullOrEmpty(path))
-                    return path;
-            }
-            catch { /* try next */ }
-        }
-
-        return null;
     }
 
     private static object? GetProperty(object obj, string name)
@@ -576,74 +501,6 @@ public class MareCaptureService
         return null;
     }
 
-    private static void ExtractFileReplacements(MareCaptureResult result, object fileReplacements, object? fileCache)
-    {
-        if(PlayerFiles(fileReplacements) is not { } fileList)
-            return;
-
-        int skipped = 0;
-        foreach(var fileRep in fileList)
-        {
-            if(fileRep is null) continue;
-            var hash = GetStringProp(fileRep, "Hash");
-            var dataHash = GetStringProp(fileRep, "DataHash");
-            var fileSwapPath = GetStringProp(fileRep, "FileSwapPath");
-            var gamePaths = GetProperty(fileRep, "GamePaths");
-
-            string? resolvedPath = null;
-            if(!string.IsNullOrEmpty(fileSwapPath))
-                resolvedPath = fileSwapPath;
-            else if(fileCache is not null && !string.IsNullOrEmpty(hash))
-            {
-                var cacheEntity = LookupFileCache(fileCache, hash);
-                if(cacheEntity is not null)
-                    resolvedPath = GetStringProp(cacheEntity, "ResolvedFilepath", "FilePath", "Path");
-                else
-                {
-                    // Try direct file lookup in cache folder and Penumbra mods
-                    var searchPaths = new List<string>();
-                    var cacheFolder = GetStringProp(fileCache, "CacheFolder");
-                    if(!string.IsNullOrEmpty(cacheFolder) && Directory.Exists(cacheFolder))
-                        searchPaths.Add(cacheFolder);
-                    // Also search Penumbra mod folder
-                    var penumbraMods = @"C:\Frostify\Games\ff mods";
-                    if(Directory.Exists(penumbraMods))
-                        searchPaths.Add(penumbraMods);
-
-                    foreach(var searchPath in searchPaths)
-                    {
-                        var files = Directory.GetFiles(searchPath, hash + ".*", SearchOption.AllDirectories);
-                        if(files.Length > 0)
-                        {
-                            resolvedPath = files[0];
-                            break;
-                        }
-                    }
-                }
-            }
-
-            if(string.IsNullOrEmpty(resolvedPath) || (string.IsNullOrEmpty(fileSwapPath) && !File.Exists(resolvedPath)))
-            {
-                skipped++;
-                continue;
-            }
-
-            var paths = new List<string>();
-            if(gamePaths is IEnumerable gpEnum)
-            {
-                foreach(var gp in gpEnum)
-                    if(gp is string gps) paths.Add(gps);
-            }
-
-            var fr = new FileReplacement(paths.Count > 0 ? paths.ToArray() : [resolvedPath], resolvedPath);
-            fr.Hash = !string.IsNullOrEmpty(fileSwapPath) ? string.Empty : (!string.IsNullOrEmpty(dataHash) && dataHash.Length > (hash?.Length ?? 0)) ? dataHash : (hash ?? string.Empty);
-            result.FileReplacements.Add(fr);
-            if(!string.IsNullOrEmpty(fr.Hash) && !string.IsNullOrEmpty(resolvedPath))
-                result.HashToPath[fr.Hash] = resolvedPath;
-        }
-        result.SkippedCount = skipped;
-    }
-
     private static bool IsPlayerObjectKind(object? key)
     {
         if(key is null) return false;
@@ -657,75 +514,11 @@ public class MareCaptureService
         }
     }
 
-    private static object? LookupFileCache(object fileCache, string hash)
-    {
-        // Try GetAllFileCachesByHash with validate=false first
-        var allMethod = fileCache.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
-            .FirstOrDefault(m => m.Name == "GetAllFileCachesByHash" && m.GetParameters().Length >= 1);
-        if(allMethod is not null)
-        {
-            try
-            {
-                var args = new object[allMethod.GetParameters().Length];
-                args[0] = hash;
-                for(int i = 1; i < args.Length; i++)
-                {
-                    var pt = allMethod.GetParameters()[i].ParameterType;
-                    if(pt == typeof(bool)) args[i] = false; // validate=false
-                    else args[i] = null!;
-                }
-                var result = allMethod.Invoke(fileCache, args);
-                if(result is System.Collections.IList list && list.Count > 0)
-                    return list[0];
-            }
-            catch { }
-        }
-
-        // Snappy tries: GetFileCacheByHash, GetFirstFileCacheEntityByHash
-        var methodNames = new[] { "GetFileCacheByHash", "GetFirstFileCacheEntityByHash" };
-        foreach(var methodName in methodNames)
-        {
-            var methods = fileCache.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
-                .Where(m => m.Name == methodName && m.GetParameters().Length >= 1 && m.GetParameters()[0].ParameterType == typeof(string))
-                .ToList();
-            foreach(var method in methods)
-            {
-                try
-                {
-                    var args = new object[method.GetParameters().Length];
-                    args[0] = hash;
-                    for(int i = 1; i < args.Length; i++)
-                    {
-                        var pt = method.GetParameters()[i].ParameterType;
-                        if(pt == typeof(bool)) args[i] = false;
-                        else if(pt == typeof(CancellationToken)) args[i] = CancellationToken.None;
-                        else args[i] = null!;
-                    }
-                    var result = method.Invoke(fileCache, args);
-                    if(result is not null)
-                        return result;
-                }
-                catch { }
-            }
-        }
-        return null;
-    }
-
-    private static object? InvokeMethodWithArg(object target, string methodName, string arg)
-    {
-        try
-        {
-            var method = target.GetType().GetMethod(methodName,
-                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
-                null, [typeof(string)], null);
-            return method?.Invoke(target, [arg]);
-        }
-        catch { return null; }
-    }
 }
 
 public sealed class MareCaptureResult
 {
+    public bool Complete => FileReplacements.Count > 0 && SkippedCount == 0;
     public string GlamourerString { get; set; } = string.Empty;
     public string ManipulationString { get; set; } = string.Empty;
     public string CustomizePlusString { get; set; } = string.Empty;
