@@ -179,7 +179,7 @@ public sealed class MovWriter : IClipWriter
 public sealed class PngFolderWriter(string folder, string name) : IClipWriter
 {
     private int _count;
-    private string _first = folder;
+    private string _first = string.Empty;
 
     public void Add(byte[] rgba, int width, int height)
     {

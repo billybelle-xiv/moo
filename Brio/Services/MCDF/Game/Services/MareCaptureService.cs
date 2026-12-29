@@ -121,13 +121,19 @@ public class MareCaptureService
                     var missing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                     foreach(var file in files)
                     {
-                        var hash = file.DataHash.Length > file.Hash.Length ? file.DataHash : file.Hash;
+                        var hash = file.Hash.Length > 0 ? file.Hash : file.DataHash;
                         var path = file.Swap;
                         if(path.Length == 0)
                         {
-                            path = paths.GetValueOrDefault(file.Hash) ?? paths.GetValueOrDefault(file.DataHash)
-                                ?? SyncFileResolver.FindCachedFile(folder, file.Hash, file.Paths)
-                                ?? SyncFileResolver.FindCachedFile(folder, file.DataHash, file.Paths);
+                            path = paths.GetValueOrDefault(file.Hash);
+                            if(path == null && paths.TryGetValue(file.DataHash, out path))
+                                hash = file.DataHash;
+                            path ??= SyncFileResolver.FindCachedFile(folder, file.Hash, file.Paths);
+                            if(path == null && file.DataHash.Length > 0)
+                            {
+                                path = SyncFileResolver.FindCachedFile(folder, file.DataHash, file.Paths);
+                                if(path != null) hash = file.DataHash;
+                            }
                             if(string.IsNullOrEmpty(path) || hash.Length == 0)
                             {
                                 if(hash.Length > 0)

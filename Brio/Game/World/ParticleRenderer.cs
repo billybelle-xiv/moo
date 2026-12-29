@@ -2790,6 +2790,7 @@ float4 PSMirror(FullOut i) : SV_Target
             if(_device->CreateTexture2D(&desc, null, &staging).FAILED)
                 throw new InvalidOperationException("not enough memory");
 
+            float* clear = stackalloc float[4] { 0, 0, 0, 0 };
             foreach(var (name, part, on) in new[]
             {
                 ("particles_front", Part.OnlyFront, HasDecor || (Settings.Enabled && (Settings.ShowFront || Settings.Extras()))),
@@ -2798,7 +2799,6 @@ float4 PSMirror(FullOut i) : SV_Target
             {
                 if(!on)
                     continue;
-                float* clear = stackalloc float[4] { 0, 0, 0, 0 };
                 _context->ClearRenderTargetView(rtv, clear);
                 Draw(_context, rtv, part);
                 _context->CopyResource((ID3D11Resource*)staging, (ID3D11Resource*)tex);
@@ -2935,6 +2935,8 @@ float4 PSMirror(FullOut i) : SV_Target
                     DrawCover(c, target, desc, v, new Vector4(coat ? 1f : 0f, circle && inFront ? 1f : 0f, circle && inBack ? 1f : 0f, 0f), depth, part);
                 if(decor)
                     DrawDecor(c, target, desc, v, depth, part);
+                float* factor = stackalloc float[4] { 0, 0, 0, 0 };
+                var srvs = stackalloc ID3D11ShaderResourceView*[7];
                 for(int pass = 0; pass < (v.Purse.Y > 0f ? 2 : 1); pass++)
                 {
                 if(pass == 1)
@@ -2957,7 +2959,6 @@ float4 PSMirror(FullOut i) : SV_Target
                 var viewport = new D3D11_VIEWPORT(0, 0, desc.Width, desc.Height, 0, 1);
                 c->RSSetViewports(1, &viewport);
                 c->OMSetRenderTargets(1, &target, null);
-                float* factor = stackalloc float[4] { 0, 0, 0, 0 };
                 c->OMSetBlendState(part == Part.Everything ? _over : _overAll, factor, 0xffffffff);
                 bool sheets = IsSheet(Settings.Shape);
                 c->VSSetShader(sheets ? _vsSheet : _vs, null, 0);
@@ -2966,7 +2967,6 @@ float4 PSMirror(FullOut i) : SV_Target
                 c->VSSetShaderResources(0, 1, &light);
                 var order = _orderSrv;
                 c->VSSetShaderResources(3, 1, &order);
-                var srvs = stackalloc ID3D11ShaderResourceView*[7];
                 srvs[0] = depth;
                 srvs[1] = _stencil;
                 srvs[2] = _lightSrv;

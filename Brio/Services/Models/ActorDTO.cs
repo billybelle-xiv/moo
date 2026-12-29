@@ -104,31 +104,21 @@ public class ActorDTO
             PoseFile = posingCapability.ExportPoseAsFileData(),
         };
 
-        // An explicit MCDF takes priority. A live sync lock must never erase a
-        // copy's reserved snapshot path during a project save or autosave.
-        var path = appearanceCapability.HasMCDF ? appearanceCapability.McdfPath : null;
-        if(string.IsNullOrEmpty(path))
-            path = global::Brio.MCDF.Game.Services.CopySnapshots.PathFor(actorEntity.GameObject.Address);
-        if(appearanceCapability.HasMCDF || actorEntity.IsSynced || !string.IsNullOrEmpty(path))
-        {
-            actorFile.WasOtherPlayer = true;
-            actorFile.WasMCDF = true;
-            actorFile.McdfPath = path;
-        }
-
+        (string? data, Guid? id) profile = default;
+        try { profile = appearanceCapability.CurrentProfile; }
+        catch(Exception ex) { Brio.Log.Debug(ex, "Customize+ profile unavailable during scene save."); }
         {
             var state = appearanceCapability.HasClollectionOverride();
-            var stae2 = appearanceCapability.HasDesignOverride();
-            var stae3 = appearanceCapability.HasProfileOverride();
+            var designOverride = appearanceCapability.HasDesignOverride();
 
             if(appearanceCapability.HasGlamourerIntegration)
             {
                 actorFile.HasGlamourer = true;
                 actorFile.GlamourerDesignBase64 = appearanceCapability.GetCurrentDesign() is { Length: > 0 } design ? design : null; // (empty: Glamourer couldn't read it)
 
-                if(stae2.Has == true)
+                if(designOverride.Has)
                 {
-                    actorFile.GlamourerDesign = stae2.Id;
+                    actorFile.GlamourerDesign = designOverride.Id;
                 }
             }
 
@@ -138,13 +128,25 @@ public class ActorDTO
                 actorFile.PenumbraCollection = state.Id;
             }
 
-            if(stae3.Has)
+            if(profile.id.HasValue)
             {
                 actorFile.HasCustomizePlus = true;
-                actorFile.CustomizePlusProfile = stae3.Id;
+                actorFile.CustomizePlusProfile = profile.id.Value;
             }
+        }
 
-            Brio.Log.Debug($"actor state: {actorEntity.GameObject.ObjectIndex}. Collection: {state.Has} - {state.Id}, Design: {stae2.Has} - {stae2.Id}, Profile: {stae3.Has} - {stae3.Id}, GDesign: {stae2.Has == false}");
+        // An explicit MCDF takes priority. A live sync lock must never erase a
+        // copy's reserved snapshot path during a project save or autosave.
+        var path = appearanceCapability.HasMCDF ? appearanceCapability.McdfPath : null;
+        if(string.IsNullOrEmpty(path))
+            path = global::Brio.MCDF.Game.Services.CopySnapshots.PathFor(actorEntity.GameObject.Address);
+        if(global::Brio.MCDF.Game.Services.MCDFService.Instance is { } mcdf)
+            path = mcdf.Snapshots.ForSave(actorEntity, path, actorFile.GlamourerDesignBase64, profile.data, actorFile.PenumbraCollection);
+        if(appearanceCapability.HasMCDF || actorEntity.IsSynced || !string.IsNullOrEmpty(path))
+        {
+            actorFile.WasOtherPlayer = true;
+            actorFile.WasMCDF = true;
+            actorFile.McdfPath = path;
         }
 
         CompanionContainer? companionContainer;

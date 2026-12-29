@@ -8,6 +8,7 @@ using Dalamud.Interface.Utility.Raii;
 using Dalamud.Plugin.Services;
 using System;
 using System.IO;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using System.Threading.Tasks;
@@ -28,7 +29,9 @@ public class SaveMcdfNameModal : Modal
     private string _playerName = string.Empty;
     private string _fileName = string.Empty;
     private bool _focusInput;
-    private bool _busy;
+    private volatile bool _busy;
+    private volatile bool _verifying;
+    private bool _retry;
     private bool _vanilla;
     private ulong _sourceId;
     private int _sourceIndex;
@@ -51,6 +54,7 @@ public class SaveMcdfNameModal : Modal
         _source = source;
         _sourceId = source.GameObjectId;
         _sourceIndex = source.ObjectIndex;
+        _retry = false;
         _vanilla = false;
         _playerName = playerName ?? "Player";
         _fileName = Sanitize(_playerName);
@@ -97,7 +101,7 @@ public class SaveMcdfNameModal : Modal
 
         using(ImRaii.Disabled(!canSave))
         {
-            if(ImGui.Button(_busy ? "Saving..." : "Save", new Vector2(buttonW, 0)))
+            if(ImGui.Button(_busy ? (_verifying ? "Verifying..." : "Saving...") : (_retry ? "Retry" : "Save"), new Vector2(buttonW, 0)))
                 _ = SaveAsync();
         }
 
@@ -136,6 +140,7 @@ public class SaveMcdfNameModal : Modal
             return;
         }
 
+        _verifying = false;
         _busy = true;
         var name = Sanitize(_fileName);
         if(string.IsNullOrEmpty(name))
@@ -147,7 +152,7 @@ public class SaveMcdfNameModal : Modal
             var path = Path.Combine(SavedMcdfFolder, name + ".mcdf");
             // Avoid overwrite without notice: append a short stamp if the name is taken.
             if(File.Exists(path))
-                path = Path.Combine(SavedMcdfFolder, $"{name} {DateTime.Now:yyyy-MM-dd HH-mm-ss}.mcdf");
+                path = Path.Combine(SavedMcdfFolder, $"{name} {DateTime.Now:yyyy-MM-dd HH-mm-ss-fff}.mcdf");
 
             var description = $"{_playerName} (saved by BillyBrio)";
             if(!Brio.TryGetService<MareCaptureService>(out var mare))
@@ -184,21 +189,27 @@ public class SaveMcdfNameModal : Modal
                 }).ConfigureAwait(false);
             }
 
-            var ok = data is not null && await _mcdfService.WriteCharacterDataToFileAsync(data, description, path).ConfigureAwait(false);
+            var ok = data is not null && await _mcdfService.WriteCharacterDataToFileAsync(data, description, path, () => _verifying = true).ConfigureAwait(false);
             await _framework.RunOnFrameworkThread(() =>
             {
                 if(ok)
                 {
                     var kind = vanilla ? "vanilla" : "full modded";
-                    _toastGui.ShowNormal($"Saved {kind} MCDF as {Path.GetFileName(path)}");
+                    var files = data!.FileReplacements.GetValueOrDefault(global::Brio.MCDF.API.Data.Enum.ObjectKind.Player);
+                    var count = files?.Select(f => f.Hash).Where(h => h.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Count() ?? 0;
+                    _toastGui.ShowNormal($"Saved and verified {kind} MCDF • {count} files • {Path.GetFileName(path)}");
                     Close();
                 }
                 else
-                    _toastGui.ShowError("Couldn't save the MCDF. Check the log for details.");
+                {
+                    _retry = true;
+                    _toastGui.ShowError("Save or verification failed. Check the log and retry.");
+                }
             }).ConfigureAwait(false);
         }
         catch(Exception ex)
         {
+            _retry = true;
             Brio.Log.Warning(ex, "Save MCDF failed");
             await _framework.RunOnFrameworkThread(() =>
                 _toastGui.ShowError("Couldn't save the MCDF. Check the log for details.")).ConfigureAwait(false);

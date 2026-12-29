@@ -63,6 +63,8 @@ public class MCDFService : IDisposable
 
     //
 
+    internal SceneSnapshots Snapshots { get; }
+
     private int _currentApplicationCount = 0;
 
     //private int _globalFileCounter = 0;
@@ -86,6 +88,9 @@ public class MCDFService : IDisposable
         _glamourerService = glamourerService;
         _customizePlusService = customizePlusService;
 
+        Snapshots = new(this, gPoseService, glamourerService, customizePlusService);
+        framework.Update += Snapshots.Update;
+        penumbraService.OnPenumbraRedraw += Snapshots.Redraw;
         _gPoseService.OnGPoseStateChange += OnGPoseStateChange;
         Instance = this;
     }
@@ -99,26 +104,15 @@ public class MCDFService : IDisposable
 
     private void OnGPoseStateChange(bool newState)
     {
-        if(newState is false)
+        if(!newState)
         {
-            try
-            {
-                if(IsApplyingMCDF)
-                {
-                    McdfApplicationTask?.Dispose(); //This is not good code and does nothing
-                }
-            }
-            catch(Exception ex)
-            {
-                Brio.Log.Error(ex, "Exception while trying to stop the application process of a MCDF on GPose exit");
-            }
+            CopySnapshots.Clear();
+            Snapshots.Clear();
         }
     }
 
-    public async Task LoadMCDFHeader(string path)
-    {
-        await (LoadedMcdfHeader = LoadFileHeader(path));
-    }
+    public Task<(MareCharaFileHeader LoadedFile, long ExpectedLength)> LoadMCDFHeader(string path)
+        => LoadedMcdfHeader = Task.Run(() => LoadFileHeader(path));
     public async Task SaveMCDF(string path, string description, IGameObject gameObject)
     {
         UiBlockingComputation = Task.Run(async () => await SaveOrSay(description, path, gameObject).ConfigureAwait(false));
@@ -138,7 +132,8 @@ public class MCDFService : IDisposable
 
     private static readonly ILogger logger = Log.Logger.ForContext(typeof(MCDFService));
     /// <summary>BillyBrio: tells you if it really was applied (it used to give up without a word).</summary>
-    public async Task<bool> ApplyMCDF(IGameObject gameObject)
+    public async Task<bool> ApplyMCDF(IGameObject gameObject,
+        Task<(MareCharaFileHeader LoadedFile, long ExpectedLength)>? requested = null)
     {
         if(gameObject.Address == IntPtr.Zero || gameObject.ObjectKind != ObjectKind.Pc)
             return false;
@@ -146,7 +141,7 @@ public class MCDFService : IDisposable
         bool applied = false;
 
         var name = gameObject.PlainName();
-        var header = LoadedMcdfHeader; // the file asked for now, also when another one is opened meanwhile
+        var header = requested ?? LoadedMcdfHeader; // the file asked for now, also when another one is opened meanwhile
 
         Interlocked.Increment(ref _currentApplicationCount);
 
@@ -206,6 +201,8 @@ public class MCDFService : IDisposable
                     charaFile.CharaFileData.CustomizePlusData, CancellationToken.None, logger,
                     charaFile.CharaFileData.BrioAppearanceData).ConfigureAwait(false);
                 applied = true;
+                Snapshots.Remember(charaFile.FilePath, charaFile.CharaFileData,
+                    entry => extractedFiles[entry.GamePaths.First()]);
             }
             catch(Exception ex)
             {
@@ -274,36 +271,22 @@ public class MCDFService : IDisposable
 
         using var lz4Stream = new LZ4Stream(File.OpenRead(charaFileHeader.FilePath), LZ4StreamMode.Decompress, LZ4StreamFlags.HighCompression);
         using var reader = new BinaryReader(lz4Stream);
-        MareCharaFileHeader.AdvanceReaderToData(reader);
+        var actual = MareCharaFileHeader.FromBinaryReader(charaFileHeader.FilePath, reader);
+        if(actual == null || !actual.CharaFileData.ToByteArray().AsSpan().SequenceEqual(charaFileHeader.CharaFileData.ToByteArray()))
+            throw new InvalidDataException("The MCDF changed while loading.");
 
         logger.Debug("Finished Advancing MCDF header, starting to read file data");
 
-        long totalRead = 0;
-        Dictionary<string, string> gamePathToFilePath = new(StringComparer.Ordinal);
-        // Its own names: two MCDFs with the same mod would delete each other's file.
-        var own = Guid.NewGuid().ToString("N")[..8];
-        foreach(var fileData in charaFileHeader.CharaFileData.Files)
+        var gamePathToFilePath = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var own = Guid.NewGuid().ToString("N");
+        VerifiedMcdf.ReadPayload(lz4Stream, charaFileHeader.CharaFileData, entry =>
         {
-            var fileName = Path.Combine(_fileCacheService.CacheFolder, $"brio_{own}_{fileData.Hash}.tmp");
+            var fileName = Path.Combine(_fileCacheService.CacheFolder, $"brio_{own}_{entry.Hash}.tmp");
             extractedFiles.Add(fileName);
-            var length = fileData.Length;
-            var bufferSize = length;
-            using var fs = File.OpenWrite(fileName);
-            using var wr = new BinaryWriter(fs);
-            logger.Debug("Reading {Length} of {FileName}", length.ToByteString(), fileName);
-            var buffer = reader.ReadBytes(bufferSize);
-            wr.Write(buffer);
-            wr.Flush();
-            wr.Close();
-            if(buffer.Length != length) throw new EndOfStreamException("The MCDF ends too early: it's damaged or wasn't downloaded all the way.");
-            foreach(var path in fileData.GamePaths)
-            {
+            foreach(var path in entry.GamePaths)
                 gamePathToFilePath[path] = fileName;
-                logger.Debug("{Path} => {FileName} [{FileHash}]", path, fileName, fileData.Hash);
-            }
-            totalRead += length;
-            logger.Debug("Read {TotalRead}/{ExpectedLength} bytes", totalRead.ToByteString(), expectedLength.ToByteString());
-        }
+            return File.Create(fileName);
+        });
 
         return gamePathToFilePath;
     }
@@ -361,7 +344,7 @@ public class MCDFService : IDisposable
             penumbraCollection = await _penumbraService.CreateTemporaryCollectionAsync($"{idx}_{applicationId:N}"[..24]).ConfigureAwait(false);
             if(penumbraCollection == Guid.Empty)
             {
-                logger.Error("[{appid}] Penumbra refused to create a temporary collection — mods cannot apply.", applicationId);
+                throw new InvalidOperationException("Penumbra refused to create the MCDF collection.");
             }
             else
             {
@@ -374,7 +357,8 @@ public class MCDFService : IDisposable
                 DataApplicationProgress = "Applying Glamourer and redrawing Character";
                 logger.Information("{Progress}", DataApplicationProgress);
 
-                _glamourerService.ApplyAllAsync(tempHandler.GameObject, glamourerData, applicationId);
+                await _framework.RunOnFrameworkThread(() =>
+                    _glamourerService.ApplyAllAsync(tempHandler.GameObject, glamourerData, applicationId)).ConfigureAwait(false);
 
                 await _actorRedrawService.RedrawAndWait(tempHandler.GameObject);
 
@@ -523,53 +507,25 @@ public class MCDFService : IDisposable
     }
 
     /// <summary>Serializes CharacterData to an .mcdf on disk (no second read of the actor).</summary>
-    internal async Task<bool> WriteCharacterDataToFileAsync(API.Data.CharacterData data, string description, string filePath)
+    internal async Task<bool> WriteCharacterDataToFileAsync(API.Data.CharacterData data, string description,
+        string filePath, Action? verifying = null, bool scene = false)
     {
-        var tempFilePath = filePath + ".tmp";
         try
         {
-            Brio.Log.Info($"Starting MCDF export to {filePath}...");
-            var hashToPath = data.HashToPath ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            Brio.Log.Info("[MCDF] hashToPath has {count} entries", hashToPath.Count);
-            MareCharaFileData mareCharaFileData = new MareCharaFileData(_fileCacheService, description, data, hashToPath);
-            MareCharaFileHeader output = new(MareCharaFileHeader.CurrentVersion, mareCharaFileData);
-
-            await Task.Run(async () =>
+            return await VerifiedMcdf.OnWorker(() =>
             {
-                using var fs = new FileStream(tempFilePath, FileMode.Create, FileAccess.ReadWrite, FileShare.None);
-                using var lz4 = new LZ4Stream(fs, LZ4StreamMode.Compress, LZ4StreamFlags.HighCompression);
-                using var writer = new BinaryWriter(lz4);
-                output.WriteToStream(writer);
-
-                foreach(var item in output.CharaFileData.Files)
-                {
-                    var filePath = hashToPath.GetValueOrDefault(item.Hash) ?? _fileCacheService.GetFileCacheByHash(item.Hash)?.ResolvedFilepath;
-                    if(string.IsNullOrEmpty(filePath) || !File.Exists(filePath))
-                        throw new FileNotFoundException($"Missing MCDF file for hash {item.Hash}");
-                    var fsRead = File.OpenRead(filePath);
-                    await using(fsRead.ConfigureAwait(false))
-                    {
-                        using var br = new BinaryReader(fsRead);
-                        byte[] buffer = new byte[item.Length];
-                        br.BaseStream.ReadExactly(buffer, 0, item.Length);
-                        writer.Write(buffer);
-                    }
-                }
-
-                writer.Flush();
-                await lz4.FlushAsync().ConfigureAwait(false);
-                await fs.FlushAsync().ConfigureAwait(false);
-                fs.Close();
-                File.Move(tempFilePath, filePath, true);
-                Brio.Log.Info("MCDF export complete!");
+                var manifest = new MareCharaFileData(_fileCacheService, description, data, data.HashToPath);
+                string? Resolve(string hash) => data.HashToPath.GetValueOrDefault(hash)
+                    ?? _fileCacheService.GetFileCacheByHash(hash)?.ResolvedFilepath;
+                VerifiedMcdf.Write(filePath, manifest, Resolve, verifying);
+                if(scene) Snapshots.Remember(filePath, manifest, entry => Resolve(entry.Hash));
+                Brio.Log.Info("[MCDF] Verified {count} files and {swaps} swaps", manifest.Files.Count, manifest.FileSwaps.Count);
+                return true;
             }).ConfigureAwait(false);
-            return File.Exists(filePath);
         }
         catch(Exception ex)
         {
-            Brio.Log.Warning(ex, "Failure Saving Mare Chara File, deleting output");
-            try { File.Delete(tempFilePath); }
-            catch(Exception again) { Brio.Log.Debug(again, "Couldn't delete the half-saved MCDF."); }
+            Brio.Log.Warning(ex, "[MCDF] Export or integrity check failed.");
             return false;
         }
     }
@@ -875,13 +831,8 @@ public class MCDFService : IDisposable
             }
         }
 
-        var beforeHash = fragment.FileReplacements.Count;
-        var removed = fragment.FileReplacements.RemoveWhere(f => !f.IsFileSwap && string.IsNullOrEmpty(f.Hash));
-        if(removed > 0)
-        {
-            Brio.Log.Info("[MCDF] Dropped {amount} of {before} paths that could not be hashed (missing on disk).", removed, beforeHash);
-        }
-        Brio.Log.Info("[MCDF] File replacements kept for export: {kept}", fragment.FileReplacements.Count);
+        if(fragment.FileReplacements.Any(f => !f.IsFileSwap && string.IsNullOrEmpty(f.Hash)))
+            throw new IOException("Some mod files are unavailable. Retry after they load.");
 
         ct.ThrowIfCancellationRequested();
 
@@ -1141,7 +1092,7 @@ public class MCDFService : IDisposable
 
 
     /// <summary>JSON snapshot of gear + face when Glamourer won't give a design (sync lock).</summary>
-    private static string CaptureAppearanceSnapshot(ICharacter character)
+    internal static string CaptureAppearanceSnapshot(ICharacter character)
     {
         var app = ActorAppearance.FromCharacter(character);
         var snap = new BrioAppearanceSnapshot
@@ -1267,6 +1218,9 @@ public class MCDFService : IDisposable
 
     public void Dispose()
     {
+        _framework.Update -= Snapshots.Update;
+        _penumbraService.OnPenumbraRedraw -= Snapshots.Redraw;
+        Instance = null;
         _gPoseService.OnGPoseStateChange -= OnGPoseStateChange;
 
         GC.SuppressFinalize(this);

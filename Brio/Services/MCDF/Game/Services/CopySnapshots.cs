@@ -33,14 +33,11 @@ internal static class CopySnapshots
 
         try
         {
-            var safe = string.Concat(name.Select(c => char.IsLetterOrDigit(c) || c is ' ' or '-' or '_' or '\'' ? c : '_')).Trim();
-            var path = Path.Combine(InterfaceConfiguration.ResolveMcdfSaveFolder(),
-                $"{safe} {DateTime.Now:yyyy-MM-dd HH-mm-ss} {Guid.NewGuid():N}.mcdf");
+            var path = NewPath(name);
             var address = copy.Address;
             Copies[address] = path;
             var saving = SaveAsync(source, copy, address, name, path, dressed);
-            Pending[path] = saving;
-            _ = saving.ContinueWith(done => Pending.TryRemove(path, out _), TaskScheduler.Default);
+            Track(path, saving);
             return saving;
         }
         catch(Exception ex)
@@ -49,6 +46,19 @@ internal static class CopySnapshots
             Brio.NotifyError($"Couldn't start saving {name}'s look for scenes.");
             return Task.CompletedTask;
         }
+    }
+
+    internal static string NewPath(string name)
+    {
+        var safe = string.Concat(name.Take(64).Select(c => char.IsLetterOrDigit(c) || c is ' ' or '-' or '_' or '\'' ? c : '_')).Trim();
+        return Path.Combine(InterfaceConfiguration.ResolveMcdfSaveFolder(),
+            $"{safe} {DateTime.Now:yyyy-MM-dd HH-mm-ss} {Guid.NewGuid():N}.mcdf");
+    }
+
+    internal static void Track(string path, Task saving)
+    {
+        Pending[path] = saving;
+        _ = saving.ContinueWith(done => Pending.TryRemove(new(path, done)), TaskScheduler.Default);
     }
 
     private static async Task SaveAsync(IPlayerCharacter? source, ICharacter copy, nint address, string name, string path, Task<CharacterData?> dressed)
@@ -117,9 +127,8 @@ internal static class CopySnapshots
                     throw new InvalidOperationException("No appearance was captured.");
 
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                if(!await mcdf.WriteCharacterDataToFileAsync(data, $"{name} (saved by BillyBrio)", path).ConfigureAwait(false))
+                if(!await mcdf.WriteCharacterDataToFileAsync(data, $"{name} (saved by BillyBrio)", path, scene: true).ConfigureAwait(false))
                     throw new IOException("Failed to write scene snapshot.");
-                Brio.NotifyInfo($"Saved {name}'s look for scenes.");
             }
             finally
             {

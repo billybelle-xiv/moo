@@ -249,11 +249,11 @@ public unsafe class StudioWindow : Window, IDisposable
         }
         Vector3[] palm = [See(new(0.026f, 0.005f, 0f)), See(fingers[1][0]), See(fingers[2][0]), See(fingers[3][0]), See(fingers[4][0]), See(new(-0.026f, 0.005f, 0f))];
         parts.Add((palm.Average(p => p.Z), default, default, 0f));
+        Span<Vector2> outline = stackalloc Vector2[palm.Length];
         foreach(var (z, a, b, thick) in parts.OrderBy(p => p.Z))
         {
             if(thick == 0f)
             {
-                Span<Vector2> outline = stackalloc Vector2[palm.Length];
                 for(int i = 0; i < palm.Length; i++)
                     outline[i] = new Vector2(palm[i].X, palm[i].Y);
                 fixed(Vector2* points = outline)

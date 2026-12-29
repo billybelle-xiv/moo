@@ -28,6 +28,8 @@ public static class NearbyMcdfSaver
     private static readonly Dictionary<PlayerKey, Task<MareCaptureResult?>> Probes = [];
     private static HashSet<nint> _online = [];
     private static long _nextRoster;
+    private static long _nextRows;
+    private static readonly List<(int Index, PlayerKey Key, float Distance, string World)> Rows = [];
     private static long _nextProbe;
     private static int _priorityChecks;
 
@@ -35,7 +37,8 @@ public static class NearbyMcdfSaver
     {
         Probes.Clear();
         _online.Clear();
-        _nextRoster = 0;
+        Rows.Clear();
+        _nextRows = _nextRoster = 0;
         _priorityChecks = 0;
         Status.Clear();
     }
@@ -67,7 +70,8 @@ public static class NearbyMcdfSaver
         ImGui.SetNextItemWidth(260);
         if(ImGui.IsWindowAppearing())
             ImGui.SetKeyboardFocusHere();
-        ImGui.InputTextWithHint("###nearby_mcdf_search", "Search by name...", ref _search, 64);
+        if(ImGui.InputTextWithHint("###nearby_mcdf_search", "Search by name...", ref _search, 64))
+            _nextRows = 0;
 
         if(!Brio.TryGetService<IObjectTable>(out var objectTable))
         {
@@ -107,42 +111,49 @@ public static class NearbyMcdfSaver
             Status[key] = new Check(state, now, detail, missing, since);
         }
 
-        var local = objectTable.LocalPlayer;
-        var origin = local?.Position ?? Vector3.Zero;
-
-        var players = new List<(IPlayerCharacter Player, PlayerKey Key, float Distance, string World, Look State, long Last)>();
-        for(int i = ActorTableHelpers.OverworldStart; i <= ActorTableHelpers.OverworldEnd; i++)
+        // Cache display values only. Table slots can be reused between updates.
+        if(now >= _nextRows)
         {
-            if(objectTable[i] is not IPlayerCharacter pc || pc.Address == 0 || pc == local)
-                continue;
-            if(!string.IsNullOrEmpty(_search) && !pc.Name.TextValue.Contains(_search, StringComparison.OrdinalIgnoreCase))
-                continue;
-            float dist = Vector3.Distance(origin, pc.Position);
-            string world = pc.HomeWorld.Value.Name.ToString();
-            var key = new PlayerKey(pc.GameObjectId, pc.Address, pc.Name.TextValue);
-            var status = Status.GetValueOrDefault(key);
-            players.Add((pc, key, dist, world, status.State, status.Checked));
+            _nextRows = now + 250;
+            Rows.Clear();
+            var local = objectTable.LocalPlayer;
+            var origin = local?.Position ?? Vector3.Zero;
+            for(int i = ActorTableHelpers.OverworldStart; i <= ActorTableHelpers.OverworldEnd; i++)
+            {
+                if(objectTable[i] is not IPlayerCharacter pc || pc.Address == 0 || pc == local)
+                    continue;
+                var name = pc.Name.TextValue;
+                if(!name.Contains(_search, StringComparison.OrdinalIgnoreCase)) continue;
+                Rows.Add((i, new(pc.GameObjectId, pc.Address, name), Vector3.Distance(origin, pc.Position), pc.HomeWorld.Value.Name.ToString()));
+            }
+            Rows.Sort((a, b) =>
+            {
+                int order = Status.GetValueOrDefault(b.Key).State.CompareTo(Status.GetValueOrDefault(a.Key).State);
+                return order != 0 ? order : a.Distance.CompareTo(b.Distance);
+            });
         }
-        players.Sort((a, b) =>
-        {
-            int order = b.State.CompareTo(a.State);
-            return order != 0 ? order : a.Distance.CompareTo(b.Distance);
-        });
+
+        IPlayerCharacter? Current(int index, PlayerKey key) =>
+            objectTable[index] is IPlayerCharacter pc && pc.Address == key.Address && pc.GameObjectId == key.Id
+                && pc.Name.TextValue == key.Name ? pc : null;
 
         bool priority = false;
-        IPlayerCharacter? candidate = null;
+        int candidateIndex = -1;
         PlayerKey candidateKey = default;
         long oldest = long.MaxValue;
-        if(players.Count == 0)
+        if(Rows.Count == 0)
         {
             ImGui.TextDisabled(_search.Length > 0 ? "No one by that name nearby." : "No other players nearby.");
         }
         else
         {
-            ImGui.TextDisabled($"{players.Count} nearby, modded first, then by distance.");
+            ImGui.TextDisabled($"{Rows.Count} nearby, modded first, then by distance.");
             using var child = ImRaii.Child("###nearby_mcdf_list", Vector2.Zero, false);
-            foreach(var (player, key, dist, world, state, last) in players)
+            foreach(var (index, key, dist, world) in Rows)
             {
+                var check = Status.GetValueOrDefault(key);
+                var state = check.State;
+                long last = check.Checked;
                 // Include off-screen players so distant modded looks can rise to the top.
                 bool ready = state == Look.Ready;
                 bool paired = _online.Contains(key.Address) || state == Look.Incomplete;
@@ -152,7 +163,7 @@ public static class NearbyMcdfSaver
                 if(!Probes.ContainsKey(key) && (last == 0 || now - last >= interval)
                     && ((preferred && !priority) || (preferred == priority && last < oldest)))
                 {
-                    candidate = player;
+                    candidateIndex = index;
                     candidateKey = key;
                     oldest = last;
                     priority = preferred;
@@ -162,7 +173,6 @@ public static class NearbyMcdfSaver
                 if(ImGui.IsItemVisible())
                 {
                     var center = ImGui.GetItemRectMin() + new Vector2(h / 2);
-                    var check = Status.GetValueOrDefault(key);
                     if(state == Look.Incomplete && now - check.UnchangedSince >= 6000)
                     {
                         var draw = ImGui.GetWindowDrawList();
@@ -188,7 +198,7 @@ public static class NearbyMcdfSaver
 
                 ImGui.SameLine();
                 bool save = ImGui.SmallButton($"Save MCDF###save_{key.Id}");
-                if((save || (ready && modded)) && Brio.TryGetService<SaveMcdfNameModal>(out var modal))
+                if((save || (ready && modded)) && Current(index, key) is { } player && Brio.TryGetService<SaveMcdfNameModal>(out var modal))
                 {
                     modal.Open(player, key.Name);
                     _open = false;
@@ -205,7 +215,8 @@ public static class NearbyMcdfSaver
         }
 
         // Rate-limit framework work, but allow independent cache queries to overlap.
-        if(Probes.Count < 3 && candidate != null && now >= _nextProbe
+        if(Probes.Count < 3 && candidateIndex >= 0 && now >= _nextProbe
+            && Current(candidateIndex, candidateKey) is { } candidate
             && Brio.TryGetService<MareCaptureService>(out var mare))
         {
             bool paired = _online.Contains(candidateKey.Address) || Status.GetValueOrDefault(candidateKey).State == Look.Incomplete;

@@ -288,6 +288,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
         static string? FolderOf(Entity e)
             => e.Parent is FolderEntity f && f.IsEditable ? f.Id.Unique : null;
 
+        Dictionary<Guid, string>? collections = null, profiles = null;
         int skipped = 0;
         foreach(var entity in EnumerateEntities(_entityManager.EntityManagerContainer))
         {
@@ -336,43 +337,32 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
                         }
                     }
 
-                    // Also remember a Customize+ profile applied outside Brio.
-                    if(!actorDto.HasCustomizePlus && _customizePlusService.IsAvailable
-                        && actorEntity.TryGetCapability<ActorAppearanceCapability>(out var actorAppearance))
-                    {
-                        try
-                        {
-                            var activeProfile = actorAppearance.GetActiveProfile();
-                            if(activeProfile is Guid activeId && activeId != Guid.Empty)
-                            {
-                                actorDto.HasCustomizePlus = true;
-                                actorDto.CustomizePlusProfile = activeId;
-                            }
-                        }
-                        catch(Exception ex)
-                        {
-                            Brio.Log.Warning(ex, "Couldn't read Customize+ profile for actor: " + ProblemReport.Who(actorEntity.FriendlyName));
-                        }
-                    }
-
-                    // Their names too, so a scene can say what it's missing.
+                    // ActorDTO already read the active profile. Fetch the two name
+                    // lists at most once per scene, even for crowded autosaves.
                     try
                     {
-                        if(actorDto.PenumbraCollection is Guid collection && _penumbraService.IsAvailable && _penumbraService.GetCollections().TryGetValue(collection, out var collectionName))
-                            actorDto.PenumbraCollectionName = collectionName;
-                        if(actorDto.CustomizePlusProfile is Guid ownProfile && _customizePlusService.IsAvailable)
-                            foreach(var known in _customizePlusService.GetProfiles())
-                                if(known.UniqueId == ownProfile)
-                                    actorDto.CustomizePlusProfileName = known.Name;
+                        if(actorDto.PenumbraCollection is Guid collection)
+                        {
+                            collections ??= _penumbraService.IsAvailable ? _penumbraService.GetCollections() : [];
+                            actorDto.PenumbraCollectionName = collections.GetValueOrDefault(collection);
+                        }
+                        if(actorDto.CustomizePlusProfile is Guid ownProfile)
+                        {
+                            if(profiles == null)
+                            {
+                                profiles = [];
+                                if(_customizePlusService.IsAvailable)
+                                    foreach(var known in _customizePlusService.GetProfiles())
+                                        profiles[known.UniqueId] = known.Name;
+                            }
+                            actorDto.CustomizePlusProfileName = profiles.GetValueOrDefault(ownProfile);
+                        }
                     }
                     catch(Exception ex)
                     {
                         Brio.Log.Debug(ex, "Couldn't read the names of a collection or profile.");
                     }
 
-                    Brio.Log.Info(actorDto.HasCustomizePlus
-                        ? $"[C+] Saving Customize+ profile {actorDto.CustomizePlusProfile} for actor: {ProblemReport.Who(actorEntity.FriendlyName)}"
-                        : $"[C+] No Customize+ profile found to save for actor: {ProblemReport.Who(actorEntity.FriendlyName)}");
                     scene.Actors.Add(actorDto);
 
                     break;

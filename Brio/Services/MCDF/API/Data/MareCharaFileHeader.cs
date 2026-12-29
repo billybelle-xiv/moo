@@ -34,23 +34,16 @@ public class MareCharaFileHeader(byte Version, MareCharaFileData CharaFileData)
         {
             var dataLength = reader.ReadInt32();
 
-            decoded = new(version, MareCharaFileData.FromByteArray(reader.ReadBytes(dataLength)))
+            if(dataLength <= 0 || dataLength > 16 * 1024 * 1024)
+                throw new InvalidDataException("Invalid MCDF manifest length.");
+            var bytes = new byte[dataLength];
+            reader.BaseStream.ReadExactly(bytes);
+            decoded = new(version, MareCharaFileData.FromByteArray(bytes))
             {
                 FilePath = path,
             };
         }
 
         return decoded;
-    }
-
-    public static void AdvanceReaderToData(BinaryReader reader)
-    {
-        reader.ReadChars(4);
-        var version = reader.ReadByte();
-        if(version == 1)
-        {
-            var length = reader.ReadInt32();
-            _ = reader.ReadBytes(length);
-        }
     }
 }

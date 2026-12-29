@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <PluginDir Condition="'$(PluginDir)' == ''">../../Brio/bin/Release</PluginDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="BillyBrio" HintPath="$(PluginDir)/BillyBrio.dll" />
+    <PackageReference Include="Blake3" Version="2.2.1" />
+    <PackageReference Include="K4os.Compression.LZ4.Legacy" Version="1.3.8" />
+    <Compile Include="../../Brio/Services/MCDF/Game/Services/VerifiedMcdf.cs" Link="VerifiedMcdf.cs" />
+  </ItemGroup>
+</Project>

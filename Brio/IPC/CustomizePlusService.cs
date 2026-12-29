@@ -185,38 +185,7 @@ public class CustomizePlusService : BrioIPC
     {
         if(IsAvailable == false) return null;
 
-        var scale = await _framework.RunOnFrameworkThread(() =>
-        {
-            if(gameObj is ICharacter c)
-            {
-                if(_dalamudService.GetPlayerCharacter() == c)
-                {
-                    var res = _customizeplusGetActiveProfileId.InvokeFunc(c.ObjectIndex);
-                    Brio.Log.Debug("CustomizePlus GetActiveProfile returned {err} - {name}", res.Item1, c.Name);
-                    if(res.Item1 != 0 || res.Item2 == null) return string.Empty;
-                    return _customizeplusGetProfileById.InvokeFunc(res.Item2.Value).Item2;
-                }
-                else
-                {
-                    var entity = _entityManager.GetEntity(new EntityId(gameObj));
-                    if(entity is not null)
-                    {
-                        if(entity.TryGetCapability<ActorAppearanceCapability>(out var appearance))
-                        {
-                            if(appearance.SelectedDesign.id is not null && appearance.SelectedDesign.id.Value != Guid.Empty)
-                            {
-                                var res = GetProfile(appearance.SelectedDesign.id.Value);
-                                Brio.Log.Debug("CustomizePlus GetActiveProfile returned {err} - {name}", res.Item1, c.Name);
-                                if(res.Item1 != 0 || res.Item2 == null) return string.Empty;
-                                return res.Item2;
-                            }
-                        }
-                    }
-                }
-            }
-
-            return string.Empty;
-        }).ConfigureAwait(false);
+        var scale = await _framework.RunOnFrameworkThread(() => GetActiveProfile(gameObj).Item1).ConfigureAwait(false);
         if(string.IsNullOrEmpty(scale)) return string.Empty;
         return Convert.ToBase64String(Encoding.UTF8.GetBytes(scale));
     }

@@ -315,7 +315,7 @@ public class SettingsWindow : Window
         new("Clean up after GPose", "Clean up after GPose", 1, null, ""),
         new("Clean up now", "Clean up now###cleanup_now", 1, null, ""),
         new("Spawn in front of the camera", "Spawn in front of the camera", 1, null, ""),
-        new("Save an MCDF of Nearby Player copies", "Save an MCDF of Nearby Player copies", 1, null, ""),
+        new("Automatically save GPose MCDFs", "Automatically save GPose MCDFs", 1, null, ""),
         new("MCDF save folder", "###mcdf_save_folder", 1, null, ""),
         new("Browse MCDF folder", "Browse###mcdf_browse_folder", 1, null, ""),
         new("Open MCDF folder", "Open MCDF folder###nearby_mcdf_folder", 1, null, ""),
@@ -1615,17 +1615,17 @@ public class SettingsWindow : Window
         ImBrio.AttachToolTip("New actors, clones, objects, furniture and effects appear about 3 m in front of the camera,\non the floor and facing it. Off: they appear where the person they're copied from is standing.");
 
         bool nearbyMcdf = _configurationService.Configuration.Interface.SaveNearbyPlayerMcdfs;
-        FindHere("Save an MCDF of Nearby Player copies");
-        if(ImBrio.Checkbox("Save an MCDF of Nearby Player copies", ref nearbyMcdf))
+        FindHere("Automatically save GPose MCDFs");
+        if(ImBrio.Checkbox("Automatically save GPose MCDFs", ref nearbyMcdf))
         {
             _configurationService.Configuration.Interface.SaveNearbyPlayerMcdfs = nearbyMcdf;
             _configurationService.ApplyChange();
         }
-        ImBrio.AttachToolTip("When you copy someone with Nearby Player or Yoink, BillyBrio also saves an MCDF of them\ninto the MCDF save folder below. Scenes can bring them back after they've left.\nMCDFs can be big (tens to hundreds of MB each). Right-click Save MCDF always saves there too.");
+        ImBrio.AttachToolTip("Save modded player actors, Nearby Player copies and Yoink copies in the background.\nProjects and autosaves use these files to restore their looks. Keep the files with your projects.\nEach MCDF can take hundreds of MB. Turning this off keeps existing files.");
 
         FindHere("###mcdf_save_folder");
         ImGui.TextUnformatted("MCDF save folder");
-        ImBrio.AttachToolTip("Nearby Player, Yoink, and right-click Save MCDF all write here.\nLeave empty for Documents\\BillyBrio\\Saved MCDFs.");
+        ImBrio.AttachToolTip("Automatic GPose snapshots, /bb and right-click Save MCDF all write here.\nLeave empty for Documents\\BillyBrio\\Saved MCDFs.");
         var mcdfFolder = _configurationService.Configuration.Interface.McdfSaveFolder ?? string.Empty;
         ImGui.SetNextItemWidth(-120 * ImGuiHelpers.GlobalScale);
         if(ImGui.InputTextWithHint("###mcdf_save_folder", global::Brio.Config.InterfaceConfiguration.ResolveMcdfSaveFolder(), ref mcdfFolder, 500))

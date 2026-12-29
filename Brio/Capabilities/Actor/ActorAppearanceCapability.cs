@@ -229,8 +229,9 @@ public class ActorAppearanceCapability : ActorCharacterCapability
             Entity.LoadingDescription = "Loading MCDF...";
             Entity.IsLoading = true;
 
-            await _mCDFService.LoadMCDFHeader(path);
-            applied = await _mCDFService.ApplyMCDF(GameObject);
+            var header = _mCDFService.LoadMCDFHeader(path);
+            await header;
+            applied = await _mCDFService.ApplyMCDF(GameObject, header);
 
             if(applied)
             {

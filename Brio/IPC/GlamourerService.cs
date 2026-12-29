@@ -135,7 +135,7 @@ public class GlamourerService : BrioIPC
 
         if(key is not GlamourerApiEc.Success || customization is null)
         {
-            Brio.Log.Info($"Glamourer GetState was not Successful: {key}");
+            // A sync lock is normal for GPose actors.
             return string.Empty;
         }
 

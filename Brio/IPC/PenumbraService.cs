@@ -224,6 +224,10 @@ public class PenumbraService : BrioIPC
         return await _penumbraResolvePaths.Invoke(forward, reverse).ConfigureAwait(false);
     }
 
+    // Called on the framework thread. No redraw, waits or file access.
+    internal (Dictionary<string, HashSet<string>>? Paths, string Meta) Snapshot(ushort index)
+        => (_penumbraResourcePaths.Invoke(index)[0], _penumbraGetMetaManipulationsOf.Invoke(index));
+
     public async Task<Dictionary<string, HashSet<string>>?> GetCharacterData(IGameObject gameObject)
     {
         if(IsAvailable == false) return null;
@@ -304,13 +308,11 @@ public class PenumbraService : BrioIPC
 
         await _framework.RunOnFrameworkThread(() =>
         {
-            foreach(var mod in modPaths)
-            {
-                Brio.Log.Debug("[{applicationId}] Change: {from} => {to}", applicationId, mod.Key, mod.Value);
-            }
             var retRemove = _penumbraRemoveTemporaryMod.Invoke("BrioChara_Files", collId, 0);
             Brio.Log.Debug("[{applicationId}] Removing temp files mod for {collId}, Success: {ret}", applicationId, collId, retRemove);
             var retAdd = _penumbraAddTemporaryMod.Invoke("BrioChara_Files", collId, modPaths, string.Empty, 99);
+            if(retAdd != PenumbraApiEc.Success && modPaths.Count != 0)
+                throw new InvalidOperationException($"Penumbra rejected the MCDF files ({retAdd}).");
             Brio.Log.Debug("[{applicationId}] Setting temp files mod for {collId}, Success: {ret}", applicationId, collId, retAdd);
         }).ConfigureAwait(false);
     }
@@ -321,8 +323,9 @@ public class PenumbraService : BrioIPC
 
         await _framework.RunOnFrameworkThread(() =>
         {
-            Brio.Log.Debug("[{applicationId}] Manip: {data}", applicationId, manipulationData);
             var retAdd = _penumbraAddTemporaryMod.Invoke("BrioChara_Meta", collId, [], manipulationData, 99);
+            if(retAdd != PenumbraApiEc.Success && !string.IsNullOrEmpty(manipulationData))
+                throw new InvalidOperationException($"Penumbra rejected the MCDF metadata ({retAdd}).");
             Brio.Log.Debug("[{applicationId}] Setting temp meta mod for {collId}, Success: {ret}", applicationId, collId, retAdd);
         }).ConfigureAwait(false);
     }

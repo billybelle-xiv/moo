@@ -178,6 +178,7 @@ public unsafe partial class FlatBackgroundRenderer
 
     private void TakeClipPicture(ClipRecorder recorder, int times)
     {
+        float* zero = stackalloc float[4] { 0, 0, 0, 0 };
         foreach(var output in _clipOutputs)
         {
             if(output.Track.Part == ClipRecorder.Part.Whole)
@@ -188,7 +189,6 @@ public unsafe partial class FlatBackgroundRenderer
             }
             else
             {
-                float* zero = stackalloc float[4] { 0, 0, 0, 0 };
                 _context->ClearRenderTargetView(output.Pic.Rtv, zero);
                 ParticleRenderer.Instance?.DrawForClip(output.Pic.Rtv, output.Track.Part);
             }

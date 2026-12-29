@@ -86,10 +86,24 @@ guide:
       - "Yoink grabs people exactly as they are: same spot, same pose, mid-dance or sitting at the bar. Press Click people in the world and click away, pick a name from the list, or take everyone within a few meters. It's an early version, so expect some bugs."
       - "Yoinked people are frozen at the moment you clicked. Press Play on one to let them move again. The real person is hidden on your screen until you remove the yoinked one or leave GPose."
       - "Grabbing a lot of people? Press the pin in the Yoink menu to keep it open as its own window."
-      - "Nearby Player is for a fresh copy: someone's look, standing in front of your camera, ready to pose. Pick from a searchable list. Copies are linked to the real player, so they wear their current mods live. People who aren't synced also get an MCDF saved so scenes can bring them back later."
+      - "Nearby Player is for a fresh copy: someone's look, standing in front of your camera, ready to pose. Pick from a searchable list. Copies are linked to the real player, so they wear their current mods live. Nearby Player and Yoink both save a copy of the look for later when automatic MCDF saving is on."
       - "Who's that? Turn on Show names when I hover people (in the Nearby Player list, in Settings, or with /brio names), then point at anyone in GPose to see their name and world. They light up in the Nearby Player list too, and hovering a name in that list marks that person in the world."
       - "Apply Design shows your Glamourer designs in your Glamourer folders (searching shows a flat list)."
       - "Drag any edge or corner of the main window to resize it."
+
+  - title: "Save a player as an MCDF"
+    icon: "Save"
+    intro: "An MCDF stores a look you can put on an actor later. You can save the synced look or the player's base appearance."
+    show: ["spawn"]
+    steps:
+      - "Outside GPose, type /bb and search for a player. You can also right-click a player and choose Save MCDF. Inside GPose, /bb toggles the main window."
+      - "Ready modded players appear first. Click a name with a green check, or choose Save MCDF next to any name."
+      - "For the base look, tick Save vanilla instead. Glamourer reads the underlying appearance without changing the player on screen. This works without a sync pair."
+      - "Name the file and press Save. BillyBrio checks the finished archive and reports how many files passed. If verification fails, check the log and press Retry."
+    items:
+      - "Hover the spinning circle or check to see cached and missing file counts. Grey names are waiting for a complete synced look. An amber exclamation means files are still missing. A dash means no synced package was found."
+      - "BillyBrio checks PlayerSync's cache and active compressed textures automatically. A modded save needs all listed files. Leave the player nearby while files are loading."
+      - "Find the files in the MCDF save folder in Settings. The default is Documents / BillyBrio / Saved MCDFs."
 
   - title: "Save and load your scene"
     icon: "FolderOpen"
@@ -99,7 +113,10 @@ guide:
       - "Press Project on the main window to save or load."
       - "Forgot to save? BillyBrio also saves by itself about every minute. Open auto-saves to get one back."
     items:
-      - "Scenes load everyone back exactly where you left them, MCDF characters included (the MCDF is loaded again first)."
+      - "Automatically save GPose MCDFs in Settings is on by default. BillyBrio saves and verifies modded player actors, Nearby Player copies and Yoink copies in the background. You can keep posing."
+      - "Projects and autosaves reuse the same MCDF until the look changes. Moving or posing the actor alone does not need another file. Loading a scene restores the MCDF before applying the pose."
+      - "Keep the MCDFs with your project backups. The project remembers file locations, so the original player can leave once the look is saved. Each look can take hundreds of MB."
+      - "If a download is incomplete, stay in GPose near the player while BillyBrio retries. If a snapshot fails, check the warning before leaving."
       - "What's missing?: if a scene can't find an MCDF, a Penumbra collection, a Customize+ profile or an object, a list opens when it's done loading. Find the file or pick another one right there, then save the scene again."
       - "Every scene load option is on by default. Only Load Scene Entities loads just what the scene has."
       - "Your vanilla GPose settings (filters aside) are saved and restored with each scene; a Reset button puts them back to default."
@@ -450,6 +467,15 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.79"
+    date: "December 29th 2026"
+    tagline: "Automatic GPose snapshots and verified MCDF saves"
+    testing: true
+    items:
+      - "Modded player actors in GPose get automatic MCDF snapshots. Nearby Player and Yoink use the same background verification. Projects and autosaves reuse unchanged looks."
+      - "Save MCDF in /bb and the player menu checks file sizes, hashes and game paths before publishing the file. You can retry a failed check."
+      - "Reduced work in crowded /bb lists, streamed large textures, fixed Customize+ capture and put autosave writes in order."
+      - "The Info guide now covers synced and vanilla saves, status icons, automatic snapshots and restoring projects."
   - version: "1.1.78"
     date: "December 29th 2026"
     tagline: "Faster PlayerSync checks and compressed textures"

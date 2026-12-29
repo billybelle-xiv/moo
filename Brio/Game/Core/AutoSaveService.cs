@@ -189,7 +189,8 @@ public class AutoSaveService : MediatorSubscriberBase, IDisposable
 
                 // Only the reading has to happen here. Writing waits for the disk, and that was a hitch in the game.
                 bool poses = ConfigurationService.Instance.Configuration.AutoSave.AutoSaveIndividualPoses;
-                _writing = System.Threading.Tasks.Task.Run(() => WriteSave(scene, bytes, poses));
+                _writing = (_writing ?? System.Threading.Tasks.Task.CompletedTask).ContinueWith(
+                    _ => WriteSave(scene, bytes, poses), System.Threading.Tasks.TaskScheduler.Default);
             }
             catch(Exception ex)
             {
