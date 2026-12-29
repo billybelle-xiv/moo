@@ -25,7 +25,7 @@ public class MareCharaFileData
     public List<FileSwap> FileSwaps { get; set; } = [];
 
     public MareCharaFileData() { }
-    public MareCharaFileData(FileCacheService manager, string description, CharacterData dto)
+    public MareCharaFileData(FileCacheService manager, string description, CharacterData dto, Dictionary<string, string>? hashToPath = null)
     {
         Description = description;
 
@@ -54,7 +54,7 @@ public class MareCharaFileData
                 }
                 else
                 {
-                    var filePath = manager.GetFileCacheByHash(file.First().Hash)?.ResolvedFilepath;
+                    var filePath = hashToPath?.GetValueOrDefault(file.First().Hash) ?? manager.GetFileCacheByHash(file.First().Hash)?.ResolvedFilepath;
                     if(filePath != null)
                     {
                         Files.Add(new FileData(file.SelectMany(f => f.GamePaths), (int)new FileInfo(filePath).Length, file.First().Hash));

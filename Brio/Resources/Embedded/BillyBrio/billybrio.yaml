@@ -450,6 +450,11 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.64"
+    date: "December 28th 2026"
+    tagline: "Pass file paths directly to MCDF export"
+    items:
+      - "MCDF export now uses file paths from sync services instead of looking them up in BillyBrio's cache."
   - version: "1.1.63"
     date: "December 28th 2026"
     tagline: "Prefer DataHash over Hash"
