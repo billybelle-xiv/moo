@@ -497,6 +497,7 @@ public class ActorSpawnService : MediatorSubscriberBase
     {
         if(newState == false)
         {
+            global::Brio.MCDF.Game.Services.CopySnapshots.Clear();
             DestroyAllCreated(newState);
 
             foreach(var entity in _entityManager.TransformableEntities)
@@ -511,6 +512,7 @@ public class ActorSpawnService : MediatorSubscriberBase
 
     private unsafe void OnCharacterDestroyed(NativeCharacter* chara)
     {
+        global::Brio.MCDF.Game.Services.CopySnapshots.Forget((nint)chara);
         var go = _objectTable.CreateObjectReference((nint)chara);
         if(go != null && go.IsGPose())
         {

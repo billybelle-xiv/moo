@@ -23,7 +23,7 @@ public static class NearbyMcdfSaver
 
     private readonly record struct PlayerKey(ulong Id, nint Address, string Name);
     private enum Look { Unknown, Incomplete, Ready }
-    private static readonly Dictionary<PlayerKey, (Look State, long Checked)> Status = [];
+    private static readonly Dictionary<PlayerKey, (Look State, long Checked, string Detail)> Status = [];
     private static Task<MareCaptureResult?>? _probe;
     private static PlayerKey _checking;
     private static long _nextProbe;
@@ -55,7 +55,7 @@ public static class NearbyMcdfSaver
             return;
         }
 
-        ImGui.TextDisabled("Green checks mean all mod files are ready. Choose vanilla in Save MCDF.");
+        ImGui.TextDisabled("Hover a circle for file counts. Green checks mean ready.");
         ImGui.Separator();
 
         ImGui.SetNextItemWidth(260);
@@ -117,7 +117,12 @@ public static class NearbyMcdfSaver
                 float h = ImGui.GetTextLineHeight();
                 ImGui.Dummy(new Vector2(h));
                 if(ImGui.IsItemVisible())
+                {
                     DrawStatus(ImGui.GetItemRectMin() + new Vector2(h / 2), h, ready);
+                    if(ImGui.IsItemHovered())
+                        ImGui.SetTooltip(Status.TryGetValue(key, out var status)
+                            ? status.Detail : "Checking for synced files...");
+                }
 
                 ImGui.SameLine();
                 float button = ImGui.CalcTextSize("Save MCDF").X + 2 * ImGui.GetStyle().FramePadding.X;
@@ -154,7 +159,12 @@ public static class NearbyMcdfSaver
             var state = package == null ? Look.Unknown : package.Complete ? Look.Ready : Look.Incomplete;
             if(Status.Count >= 256)
                 Status.Clear();
-            Status[_checking] = (state, now);
+            var detail = package == null
+                ? (_probe.IsFaulted ? "Cache lookup failed. Retrying..." : "No synced look found. Check pairing or save vanilla.")
+                : $"{package.Provider} — {package.CachedCount} files cached, {package.MissingCount} missing"
+                    + (package.InvalidCount > 0 ? $"\n{package.InvalidCount} invalid file entries." : "")
+                    + (package.Complete ? "\nReady to save." : "\nAll files are required for a modded save.");
+            Status[_checking] = (state, now, detail);
             _probe = null;
             return;
         }

@@ -149,7 +149,7 @@ public class AutoSaveService : MediatorSubscriberBase, IDisposable
             return;
         }
         // Nor while a scene is loading: that would keep only the half that has arrived.
-        if(global::Brio.Game.World.FlatBackgroundRenderer.IsCapturing || _sceneService.IsLoading)
+        if(global::Brio.Game.World.FlatBackgroundRenderer.IsCapturing || _sceneService.IsLoading || _mCDFService.IsApplyingMCDF)
         {
             if(_waitingToSave)
                 return;
@@ -176,7 +176,8 @@ public class AutoSaveService : MediatorSubscriberBase, IDisposable
         {
             if(_mCDFService.IsApplyingMCDF)
             {
-                Brio.Log.Verbose($"IsApplyingMCDF aborting this autosave ");
+                // A copy may be applying its look when the confirmation dialog opens.
+                AutoSaveWhenFree();
                 return;
             }
 

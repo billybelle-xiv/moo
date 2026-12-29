@@ -1028,6 +1028,9 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
                 // BillyBrio: an actor loaded from an .mcdf file gets that file loaded again,
                 // and only then its pose and face (so the face is posed on the right face).
                 bool mcdfReloaded = false;
+                if(actorFile.WasMCDF && !string.IsNullOrEmpty(actorFile.McdfPath))
+                    await global::Brio.MCDF.Game.Services.CopySnapshots.WaitForWrite(actorFile.McdfPath);
+
                 if(actorFile.WasMCDF && !string.IsNullOrEmpty(actorFile.McdfPath) && System.IO.File.Exists(actorFile.McdfPath))
                 {
                     await _mcdfGate.WaitAsync();
@@ -1062,7 +1065,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
                 {
                     Brio.Log.Info($"Actor {ProblemReport.Who(actorFile.Name)} - m:{actorFile.WasMCDF} - s:{wasSync} was locked at the time of saving. Appearance will not be imported.");
                     MissingThings.Add(string.IsNullOrEmpty(actorFile.McdfPath)
-                        ? new() { Kind = MissingThings.Kind.Mcdf, Who = actorFile.Name, What = "Their look came from mod sync, and that can't be saved in a scene.", Tip = "Have an .mcdf of them? Pick it here.", Actor = actorEntity, Saved = actorFile, Exact = exactPositions }
+                        ? new() { Kind = MissingThings.Kind.Mcdf, Who = actorFile.Name, What = "This save has no MCDF for their synced look.", Tip = "Have an .mcdf of them? Pick it here.", Actor = actorEntity, Saved = actorFile, Exact = exactPositions }
                         : new() { Kind = MissingThings.Kind.Mcdf, Who = actorFile.Name, What = $"Their MCDF isn't where it was: {System.IO.Path.GetFileName(actorFile.McdfPath)}", Tip = actorFile.McdfPath, Actor = actorEntity, Saved = actorFile, Exact = exactPositions });
                 }
 

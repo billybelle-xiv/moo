@@ -65,7 +65,7 @@ public class MareCaptureService
                 if(files.Count == 0)
                     continue;
 
-                var result = new MareCaptureResult();
+                var result = new MareCaptureResult { Provider = key == "MareSempiterne" ? "PlayerSync" : key };
                 if(!preview)
                 {
                     result.GlamourerString = GetDataAsString(data, "GlamourerData", "GlamourerString") ?? "";
@@ -81,6 +81,7 @@ public class MareCaptureService
                         .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
                     var paths = cache == null ? new Dictionary<string, string>()
                         : await new SyncFileResolver(cache).ResolveAsync(hashes).ConfigureAwait(false);
+                    var missing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                     foreach(var file in files)
                     {
                         var hash = file.DataHash.Length > file.Hash.Length ? file.DataHash : file.Hash;
@@ -92,7 +93,10 @@ public class MareCaptureService
                                 ?? SyncFileResolver.FindCachedFile(folder, file.DataHash, file.Paths);
                             if(string.IsNullOrEmpty(path) || hash.Length == 0)
                             {
-                                result.SkippedCount++;
+                                if(hash.Length > 0)
+                                    missing.Add(hash);
+                                else
+                                    result.InvalidCount++;
                                 continue;
                             }
                             result.HashToPath[hash] = path;
@@ -102,11 +106,15 @@ public class MareCaptureService
 
                         if(file.Paths.Length == 0)
                         {
-                            result.SkippedCount++;
+                            result.InvalidCount++;
                             continue;
                         }
                         result.FileReplacements.Add(new FileReplacement(file.Paths, path) { Hash = hash });
                     }
+                    // A file can serve multiple game paths. Count it once, but never
+                    // allow an unresolved reference to be silently omitted.
+                    result.InvalidCount += missing.RemoveWhere(result.HashToPath.ContainsKey);
+                    result.MissingCount = missing.Count;
                     if(!preview)
                         Brio.Log.Info("[MCDF] {plugin}: resolved {count} replacements, missing {missing}",
                             key, result.FileReplacements.Count, result.SkippedCount);
@@ -469,14 +477,13 @@ public class MareCaptureService
             if(val is null) continue;
             if(val is string s && !string.IsNullOrEmpty(s)) return s;
 
-            // Dictionary<ObjectKind, string> - get the first/player value.
-            if(val is IDictionary dict && dict.Count > 0)
+            // Companions can appear before the player in a sync package.
+            if(val is IDictionary dict)
             {
-                foreach(var value in dict.Values)
-                {
-                    if(value is string ds && !string.IsNullOrEmpty(ds))
+                foreach(var kind in dict.Keys)
+                    if(IsPlayerObjectKind(kind) && dict[kind] is string ds && !string.IsNullOrEmpty(ds))
                         return ds;
-                }
+                continue;
             }
 
             // Try ToString for other types.
@@ -518,12 +525,30 @@ public class MareCaptureService
 
 public sealed class MareCaptureResult
 {
+    internal void ApplyTo(CharacterData data)
+    {
+        if(!Complete)
+            throw new InvalidOperationException("Cannot export an incomplete sync package.");
+        data.FileReplacements[API.Data.Enum.ObjectKind.Player] =
+            FileReplacements.Select(f => f.ToFileReplacementDto()).ToList();
+        data.HashToPath = HashToPath;
+        if(!string.IsNullOrEmpty(GlamourerString))
+            data.GlamourerData[API.Data.Enum.ObjectKind.Player] = GlamourerString;
+        if(!string.IsNullOrEmpty(ManipulationString))
+            data.ManipulationData = ManipulationString;
+        if(!string.IsNullOrEmpty(CustomizePlusString))
+            data.CustomizePlusData[API.Data.Enum.ObjectKind.Player] = CustomizePlusString;
+    }
+
     public bool Complete => FileReplacements.Count > 0 && SkippedCount == 0;
     public string GlamourerString { get; set; } = string.Empty;
     public string ManipulationString { get; set; } = string.Empty;
     public string CustomizePlusString { get; set; } = string.Empty;
     public List<FileReplacement> FileReplacements { get; } = [];
-    /// <summary>Files that are part of the look but weren't found on this PC.</summary>
-    public int SkippedCount { get; set; }
+    public string Provider { get; init; } = "";
+    public int CachedCount => HashToPath.Count;
+    public int MissingCount { get; set; }
+    public int InvalidCount { get; set; }
+    public int SkippedCount => MissingCount + InvalidCount;
     public Dictionary<string, string> HashToPath { get; } = new(StringComparer.OrdinalIgnoreCase);
 }

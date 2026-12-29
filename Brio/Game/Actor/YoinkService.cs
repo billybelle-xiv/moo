@@ -19,6 +19,8 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
+using SnapshotData = Brio.MCDF.API.Data.CharacterData;
 using CharacterModes = FFXIVClientStructs.FFXIV.Client.Game.Character.CharacterModes;
 using HkaControl = FFXIVClientStructs.Havok.Animation.Playback.Control.Default.hkaDefaultAnimationControl;
 using NativeCharacter = FFXIVClientStructs.FFXIV.Client.Game.Character.Character;
@@ -132,6 +134,7 @@ public unsafe class YoinkService : IDisposable
         public required ulong SourceId;
         public required string Name;      // only ever shown on screen
         public required bool KeepMcdf;
+        public readonly TaskCompletionSource<SnapshotData?> Dressed = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public Moment? Moment;
         public Step Step = Step.Show;
         public readonly Stopwatch Clock = Stopwatch.StartNew();
@@ -255,7 +258,7 @@ public unsafe class YoinkService : IDisposable
             return;
         if(!_gPoseService.IsGPosing)
         {
-            _jobs.Clear();
+            ClearJobs();
             return;
         }
 
@@ -334,6 +337,14 @@ public unsafe class YoinkService : IDisposable
                         _spawnService.RememberIndex(job.CopyIndex);
                     }
                     ((NativeGameObject*)copy.Address)->TargetableStatus |= ObjectTargetableFlags.IsTargetable;
+                    if(job.KeepMcdf)
+                    {
+                        var id = job.SourceId;
+                        _reading[id] = 1;
+                        var saving = global::Brio.MCDF.Game.Services.CopySnapshots.Start(
+                            FindSource(job) as IPlayerCharacter, copy, job.Name, job.Dressed.Task);
+                        _ = saving.ContinueWith(done => _reading.TryRemove(id, out _));
+                    }
                     job.Go(Step.Draw);
                 }
                 else if(job.Clock.Elapsed.TotalSeconds > 10)
@@ -502,18 +513,12 @@ public unsafe class YoinkService : IDisposable
     {
         _copies.Add(new Copy(job.SourceId, job.CopyIndex, job.CopyAddress));
         _hideService.EndExempt(job.SourceId);
-        if(job.KeepMcdf && FindSource(job) is IPlayerCharacter source
-            && global::Brio.UI.Controls.Editors.NearbyPlayerPicker.KeepMcdfOf(source, copy) is { } saving)
-        {
-            var id = job.SourceId;
-            _reading[id] = 1;
-            saving.ContinueWith(_ => _reading.TryRemove(id, out byte _));
-        }
         Finish(job, true, null);
     }
 
     private void Finish(Job job, bool arrived, string? problem)
     {
+        job.Dressed.TrySetResult(null);
         _jobs.Remove(job);
         if(arrived)
             _arrived++;
@@ -648,9 +653,16 @@ public unsafe class YoinkService : IDisposable
                 job.CopyAddress = -1;
     }
 
+    private void ClearJobs()
+    {
+        foreach(var job in _jobs)
+            job.Dressed.TrySetResult(null);
+        _jobs.Clear();
+    }
+
     private void OnGPoseStateChange(bool newState)
     {
-        _jobs.Clear();
+        ClearJobs();
         _copies.Clear();
     }
 
@@ -659,7 +671,7 @@ public unsafe class YoinkService : IDisposable
         _framework.Update -= OnUpdate;
         _gPoseService.OnGPoseStateChange -= OnGPoseStateChange;
         _monitorService.CharacterDestroyed -= OnCharacterDestroyed;
-        _jobs.Clear();
+        ClearJobs();
         _copies.Clear();
         if(Instance == this)
             Instance = null;

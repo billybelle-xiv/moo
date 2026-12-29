@@ -171,7 +171,7 @@ public class SaveMcdfNameModal : Modal
                 if(package is null || !package.Complete)
                 {
                     var reason = package == null ? "No synced look found. Check pairing or select vanilla."
-                        : $"Missing {package.SkippedCount} files. No MCDF was saved.";
+                        : $"{package.CachedCount} cached, {package.MissingCount} missing, {package.InvalidCount} invalid. No MCDF saved.";
                     await _framework.RunOnFrameworkThread(() => _toastGui.ShowError(reason)).ConfigureAwait(false);
                     return;
                 }
@@ -216,21 +216,7 @@ public class SaveMcdfNameModal : Modal
         if(data is null)
             return null;
 
-        // Overlay Mare's file set and design.
-        if(mare.FileReplacements.Count > 0)
-        {
-            data.FileReplacements[global::Brio.MCDF.API.Data.Enum.ObjectKind.Player] =
-                mare.FileReplacements.Select(f => f.ToFileReplacementDto()).ToList();
-            // Store path mapping for export
-            data.HashToPath = mare.HashToPath;
-        }
-        if(!string.IsNullOrEmpty(mare.GlamourerString))
-            data.GlamourerData[global::Brio.MCDF.API.Data.Enum.ObjectKind.Player] = mare.GlamourerString;
-        if(!string.IsNullOrEmpty(mare.ManipulationString))
-            data.ManipulationData = mare.ManipulationString;
-        if(!string.IsNullOrEmpty(mare.CustomizePlusString))
-            data.CustomizePlusData[global::Brio.MCDF.API.Data.Enum.ObjectKind.Player] = mare.CustomizePlusString;
-
+        mare.ApplyTo(data);
         return data;
     }
 

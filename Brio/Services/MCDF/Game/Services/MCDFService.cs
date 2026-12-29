@@ -459,11 +459,9 @@ public class MCDFService : IDisposable
 
     /// <summary>
     /// Copies how <paramref name="source"/> looks onto <paramref name="target"/>.
-    /// When <paramref name="saveSnapshot"/> is true and the look can be read, writes an .mcdf
-    /// from that in-memory data *before* applying (so Glamourer locks from the apply cannot
-    /// block the save). Returns the saved path, or null if nothing was written.
+    /// Return the data read before application so the snapshot need not re-read a locked actor.
     /// </summary>
-    public async Task<string?> CopyLiveLookAsync(IGameObject source, IGameObject target, bool saveSnapshot = false, string? snapshotName = null)
+    internal async Task<API.Data.CharacterData?> CopyLiveLookAsync(IGameObject source, IGameObject target)
     {
         if(!IsIPCAvailable)
         {
@@ -471,34 +469,16 @@ public class MCDFService : IDisposable
             return null;
         }
 
-        string? savedPath = null;
+        API.Data.CharacterData? data = null;
         Interlocked.Increment(ref _currentApplicationCount);
         try
         {
             DataApplicationProgress = "Reading their look";
-            var data = await CreatePlayerData(source, keepAllEffects: true).ConfigureAwait(false);
+            data = await CreatePlayerData(source, keepAllEffects: true).ConfigureAwait(false);
             if(data == null)
             {
                 Brio.Log.Warning("[Nearby] Couldn't read their look (are they on screen?).");
                 return null;
-            }
-
-            // Snapshot first — while we still have full CharacterData and before ApplyDataAsync
-            // locks the target with BillyBrio's Glamourer lock code.
-            if(saveSnapshot
-                && global::Brio.Config.ConfigurationService.Instance?.Configuration.Interface.SaveNearbyPlayerMcdfs == true)
-            {
-                try
-                {
-                    var nameForFile = snapshotName;
-                    if(string.IsNullOrWhiteSpace(nameForFile))
-                        nameForFile = await _framework.RunOnFrameworkThread(() => source.PlainName()).ConfigureAwait(false);
-                    savedPath = await WriteSnapshotFromDataAsync(data, nameForFile ?? "Player").ConfigureAwait(false);
-                }
-                catch(Exception ex)
-                {
-                    Brio.Log.Warning(ex, "[Nearby] Had their look in memory but couldn't write the MCDF snapshot.");
-                }
             }
 
             // Game path -> the actual file on disk (their mod files, from Penumbra / the sync cache).
@@ -539,56 +519,7 @@ public class MCDFService : IDisposable
             DataApplicationProgress = string.Empty;
         }
 
-        return savedPath;
-    }
-
-    /// <summary>
-    /// Reads a player's current look and writes an .mcdf without dressing anyone.
-    /// Used by Yoink (and as a fallback). Returns the path, or null on failure.
-    /// </summary>
-    public async Task<string?> SavePlayerSnapshotAsync(IGameObject source, string displayName)
-    {
-        if(!IsIPCAvailable)
-        {
-            Brio.Log.Warning("[MCDF] Penumbra/Glamourer aren't available; can't save a snapshot.");
-            return null;
-        }
-
-        if(global::Brio.Config.ConfigurationService.Instance?.Configuration.Interface.SaveNearbyPlayerMcdfs != true)
-            return null;
-
-        try
-        {
-            var data = await CreatePlayerData(source, keepAllEffects: true).ConfigureAwait(false);
-            if(data == null)
-            {
-                Brio.Log.Warning($"[MCDF] Couldn't read {displayName} for a snapshot (locked, off-screen, or Penumbra returned nothing).");
-                return null;
-            }
-            return await WriteSnapshotFromDataAsync(data, displayName).ConfigureAwait(false);
-        }
-        catch(Exception ex)
-        {
-            Brio.Log.Warning(ex, $"[MCDF] Snapshot of {displayName} failed.");
-            return null;
-        }
-    }
-
-    /// <summary>Writes an already-built CharacterData to the configured MCDF save folder.</summary>
-    public async Task<string?> WriteSnapshotFromDataAsync(API.Data.CharacterData data, string displayName)
-    {
-        var folder = global::Brio.Config.InterfaceConfiguration.ResolveMcdfSaveFolder();
-        Directory.CreateDirectory(folder);
-
-        var safe = string.Concat((displayName ?? "Player").Select(c =>
-            char.IsLetterOrDigit(c) || c == ' ' || c == '-' || c == '_' || c == '\'' ? c : '_')).Trim();
-        if(safe.Length == 0)
-            safe = "Player";
-
-        var path = System.IO.Path.Combine(folder, $"{safe} {DateTime.Now:yyyy-MM-dd HH-mm-ss}.mcdf");
-        var ok = await WriteCharacterDataToFileAsync(
-            data, $"{displayName} (saved by BillyBrio)", path).ConfigureAwait(false);
-        return ok ? path : null;
+        return data;
     }
 
     /// <summary>Serializes CharacterData to an .mcdf on disk (no second read of the actor).</summary>

@@ -450,6 +450,14 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.77"
+    date: "December 29th 2026"
+    tagline: "File counts and dependable scene snapshots"
+    testing: true
+    items:
+      - "Hover a loading circle or green check in /bb to see how many files are cached and how many are missing."
+      - "Nearby Player and Yoink now use the same MCDF capture process and retry incomplete sync packages."
+      - "Projects and autosaves remember each copy's MCDF even while it is being written. Keep the MCDF in your save folder to restore that look after the player leaves."
   - version: "1.1.76"
     date: "December 29th 2026"
     tagline: "Modded players first and better PlayerSync cache support"

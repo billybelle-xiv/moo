@@ -104,24 +104,16 @@ public class ActorDTO
             PoseFile = posingCapability.ExportPoseAsFileData(),
         };
 
-        var mcdfState = appearanceCapability.HasMCDF;
-        var syncState = actorEntity.IsSynced;
-
-        if(mcdfState || syncState)
+        // An explicit MCDF takes priority. A live sync lock must never erase a
+        // copy's reserved snapshot path during a project save or autosave.
+        var path = appearanceCapability.HasMCDF ? appearanceCapability.McdfPath : null;
+        if(string.IsNullOrEmpty(path))
+            path = global::Brio.MCDF.Game.Services.CopySnapshots.PathFor(actorEntity.GameObject.Address);
+        if(appearanceCapability.HasMCDF || actorEntity.IsSynced || !string.IsNullOrEmpty(path))
         {
             actorFile.WasOtherPlayer = true;
             actorFile.WasMCDF = true;
-            if(mcdfState && !syncState)
-                actorFile.McdfPath = appearanceCapability.McdfPath;
-        }
-
-        // A Nearby Player copy: BillyBrio saved an MCDF of them when they were copied.
-        if(string.IsNullOrEmpty(actorFile.McdfPath) && !mcdfState
-            && global::Brio.UI.Controls.Editors.NearbyPlayerPicker.GetMcdfFor(actorEntity.GameObject) is string nearbyMcdf)
-        {
-            actorFile.WasOtherPlayer = true;
-            actorFile.WasMCDF = true;
-            actorFile.McdfPath = nearbyMcdf;
+            actorFile.McdfPath = path;
         }
 
         {

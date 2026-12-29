@@ -1,7 +1,3 @@
-using Brio.Entities.Core;
-using Brio.Entities.Actor;
-using Brio.Entities;
-using Brio.Capabilities.Actor;
 using Brio.UI.Controls.Stateless;
 using System.Threading.Tasks;
 using Brio.Game.Actor;
@@ -123,7 +119,8 @@ public static class NearbyPlayerPicker
                             var source = player;
                             var mcdf = global::Brio.MCDF.Game.Services.MCDFService.Instance;
                             if(mcdf is not null)
-                                _ = Task.Run(async () =>
+                            {
+                                var dressed = Task.Run(async () =>
                                 {
                                     await Task.Delay(200).ConfigureAwait(false); // let the clone exist in the object table
 
@@ -154,46 +151,17 @@ public static class NearbyPlayerPicker
                                         catch { /* ignore */ }
                                     }
 
-                                    string? savedPath = null;
                                     if(linked)
-                                    {
-                                        // Capture from the GPose *copy*, not the overworld source.
-                                        // The source is often Glamourer-locked by Mare (empty design, partial
-                                        // resource list). The copy is unlocked, already got Glamourer CopyTo,
-                                        // and resolves mods via the Penumbra cutscene-parent link.
-                                        Brio.Log.Info($"[Nearby] {(global::Brio.Services.ProblemReport.Who(source.Name.TextValue))}: live Penumbra link ok — snapshot from GPose copy.");
-                                        try
-                                        {
-                                            await Task.Delay(500).ConfigureAwait(false); // let copy finish drawing linked mods
-                                            savedPath = await mcdf.SavePlayerSnapshotAsync(copy, source.Name.TextValue).ConfigureAwait(false);
-                                            if(string.IsNullOrEmpty(savedPath))
-                                                savedPath = await mcdf.SavePlayerSnapshotAsync(source, source.Name.TextValue).ConfigureAwait(false);
-                                        }
-                                        catch(Exception ex)
-                                        {
-                                            Brio.Log.Warning(ex, "[Nearby] Linked look is fine; scene snapshot failed.");
-                                        }
-                                    }
+                                        await Task.Delay(500).ConfigureAwait(false);
                                     else
                                     {
-                                        // No live link: fall back to reading + applying their look (and snapshot).
-                                        try
-                                        {
-                                            savedPath = await mcdf.CopyLiveLookAsync(source, copy, saveSnapshot: true, snapshotName: source.Name.TextValue).ConfigureAwait(false);
-                                        }
-                                        catch(Exception ex)
-                                        {
-                                            Brio.Log.Warning(ex, "[Nearby] Couldn't copy live look / snapshot.");
-                                        }
+                                        try { return await mcdf.CopyLiveLookAsync(source, copy).ConfigureAwait(false); }
+                                        catch(Exception ex) { Brio.Log.Warning(ex, "[Nearby] Couldn't copy live look."); }
                                     }
-
-                                    if(!string.IsNullOrEmpty(savedPath))
-                                        AttachMcdfToCopy(copy, source.Name.TextValue, savedPath);
-                                    else if(!linked)
-                                    {
-                                        await SaveMcdfForCopy(mcdf, source, copy).ConfigureAwait(false);
-                                    }
+                                    return null;
                                 });
+                                _ = global::Brio.MCDF.Game.Services.CopySnapshots.Start(source, copy, source.Name.TextValue, dressed);
+                            }
                         }
                         else
                         {
@@ -264,110 +232,6 @@ public static class NearbyPlayerPicker
         }
         Brio.Log.Info($"[Nearby] Copied how {(global::Brio.Services.ProblemReport.Who(source.Name.TextValue))} looks on screen ({changed} gear pieces different from their in-game gear).");
         return true;
-    }
-
-    // ---------- Keeping an MCDF of each copy ----------
-    // So a scene with this copy can bring them back later, even when the real player is gone.
-
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<nint, (string Name, string Path)> _copyMcdfs = new();
-    private static readonly System.Threading.SemaphoreSlim _exportGate = new(1, 1);
-
-    public static string NearbyMcdfFolder =>
-        global::Brio.Config.InterfaceConfiguration.ResolveMcdfSaveFolder();
-
-    /// <summary>The MCDF saved for this GPose copy, if any (checked against its name, since actor slots get reused).</summary>
-    public static string? GetMcdfFor(Dalamud.Game.ClientState.Objects.Types.IGameObject? copy)
-    {
-        if(copy is null || copy.Address == 0 || !_copyMcdfs.TryGetValue(copy.Address, out var entry))
-            return null;
-        if(!string.Equals(entry.Name, copy.Name.TextValue, StringComparison.Ordinal) || !System.IO.File.Exists(entry.Path))
-            return null;
-        return entry.Path;
-    }
-
-    /// <summary>
-    /// Yoink / manual: capture an MCDF of <paramref name="source"/> and attach it to the GPose copy
-    /// so scenes can restore them later. Tries even when Glamourer reports a lock; if the look cannot
-    /// be read, returns a completed task after logging (no silent skip).
-    /// </summary>
-    internal static Task? KeepMcdfOf(IPlayerCharacter source, Dalamud.Game.ClientState.Objects.Types.ICharacter copy)
-    {
-        if(global::Brio.MCDF.Game.Services.MCDFService.Instance is not { } mcdf)
-            return null;
-        return Task.Run(() => SaveMcdfForCopy(mcdf, source, copy));
-    }
-
-    /// <summary>Remember the path on the actor so scene capture always finds it (not only the address map).</summary>
-    private static void AttachMcdfToCopy(Dalamud.Game.ClientState.Objects.Types.ICharacter copy, string name, string path)
-    {
-        if(string.IsNullOrEmpty(path) || !System.IO.File.Exists(path))
-            return;
-
-        try
-        {
-            _copyMcdfs[copy.Address] = (name, path);
-        }
-        catch { /* address may be gone */ }
-
-        try
-        {
-            if(Brio.TryGetService<EntityManager>(out var em)
-               && em.TryGetEntity(new EntityId(copy), out var entity)
-               && entity is ActorEntity
-               && entity.TryGetCapability<ActorAppearanceCapability>(out var appearance))
-            {
-                appearance.HasMCDF = true;
-                appearance.McdfPath = path;
-            }
-        }
-        catch(Exception ex)
-        {
-            Brio.Log.Debug(ex, "[Nearby] MCDF file was saved but couldn't be attached to the actor entity.");
-        }
-
-        Brio.Log.Info($"[Nearby] Scene snapshot ready for {(global::Brio.Services.ProblemReport.Who(name))}: {path}");
-        Brio.NotifyInfo($"Saved {name}'s look for scenes.");
-    }
-
-    private static async Task SaveMcdfForCopy(global::Brio.MCDF.Game.Services.MCDFService mcdf, IPlayerCharacter source, Dalamud.Game.ClientState.Objects.Types.ICharacter copy)
-    {
-        if(global::Brio.Config.ConfigurationService.Instance?.Configuration.Interface.SaveNearbyPlayerMcdfs != true)
-            return;
-
-        string name;
-        try { name = source.Name.TextValue; }
-        catch { return; }
-
-        await _exportGate.WaitAsync().ConfigureAwait(false);
-        try
-        {
-            Brio.Log.Info($"[Nearby] Saving an MCDF of {(global::Brio.Services.ProblemReport.Who(name))} so scenes can bring them back.");
-
-            // Prefer the GPose copy: not Mare-locked, has Penumbra parent link + any Glamourer CopyTo.
-            string? path = await mcdf.SavePlayerSnapshotAsync(copy, name).ConfigureAwait(false);
-            if(string.IsNullOrEmpty(path))
-            {
-                Brio.Log.Info($"[Nearby] Copy snapshot failed for {name}; trying the overworld source.");
-                path = await mcdf.SavePlayerSnapshotAsync(source, name).ConfigureAwait(false);
-            }
-
-            if(!string.IsNullOrEmpty(path) && System.IO.File.Exists(path))
-                AttachMcdfToCopy(copy, name, path);
-            else
-            {
-                Brio.Log.Warning($"[Nearby] The MCDF of {(global::Brio.Services.ProblemReport.Who(name))} wasn't saved.");
-                Brio.NotifyError($"Couldn't save {name}'s look for scenes. If Glamourer has them locked, unlock or use a non-locked source.");
-            }
-        }
-        catch(Exception ex)
-        {
-            Brio.Log.Warning(ex, $"[Nearby] Couldn't save an MCDF of {(global::Brio.Services.ProblemReport.Who(name))}.");
-            Brio.NotifyError($"Couldn't save {name}'s look for scenes.");
-        }
-        finally
-        {
-            _exportGate.Release();
-        }
     }
 
     private static float ImGuiHelpers_GlobalScale() => Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale;
