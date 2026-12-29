@@ -450,6 +450,11 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.69"
+    date: "December 28th 2026"
+    tagline: "Log skipped file paths"
+    items:
+      - "Right-click Save MCDF now logs the first 5 skipped file paths."
   - version: "1.1.68"
     date: "December 28th 2026"
     tagline: "Log CustomizePlus data length"

@@ -669,6 +669,12 @@ public class MareCaptureService
 
             if(string.IsNullOrEmpty(resolvedPath))
             {
+                if(skipped < 5)
+                {
+                    var gp = GetProperty(fileRep, "GamePaths");
+                    var gpStr = gp is IEnumerable ge ? string.Join(",", ge.Cast<object>().Take(2)) : "none";
+                    Brio.Log.Info("[MCDF] skipped: hash={hash} paths={paths}", hash?[..Math.Min(16, hash?.Length ?? 0)] ?? "null", gpStr);
+                }
                 skipped++;
                 continue;
             }
