@@ -40,6 +40,21 @@ public class MareCaptureService
     }
 
     /// <summary>
+    /// True when the sync service has a full, ready package for this player
+    /// (enough files and zero skipped textures).
+    /// </summary>
+    public bool IsFullyLoaded(IGameObject target)
+    {
+        if(target is null || target.Address == 0)
+            return false;
+
+        var result = TryCapture(target);
+        return result is not null
+               && result.SkippedCount == 0
+               && result.FileReplacements.Count > 50;
+    }
+
+    /// <summary>
     /// Try to get the full file set + Glamourer/Customize+ strings from Mare for this actor.
     /// </summary>
     public MareCaptureResult? TryCapture(IGameObject target)

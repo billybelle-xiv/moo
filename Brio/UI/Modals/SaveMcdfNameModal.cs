@@ -32,6 +32,7 @@ public class SaveMcdfNameModal : Modal
     private string _fileName = string.Empty;
     private bool _focusInput;
     private bool _busy;
+    private MareCaptureResult? lastMareResult;
 
     public static string SavedMcdfFolder =>
         global::Brio.Config.InterfaceConfiguration.ResolveMcdfSaveFolder();
@@ -129,17 +130,23 @@ public class SaveMcdfNameModal : Modal
             var description = $"{_playerName} (saved by BillyBrio)";
             // Reflection into the loaded sync service for the full package.
             var data = await CaptureFullLookAsync(source).ConfigureAwait(false);
-            var ok = data != null && await _mcdfService.WriteCharacterDataToFileAsync(data, description, path).ConfigureAwait(false);
+            bool fullLook = data != null
+                            && (lastMareResult?.SkippedCount ?? 0) == 0
+                            && (lastMareResult?.FileReplacements.Count ?? 0) > 50;
+
+            bool ok = false;
+            if(fullLook)
+                ok = await _mcdfService.WriteCharacterDataToFileAsync(data!, description, path).ConfigureAwait(false);
 
             await _framework.RunOnFrameworkThread(() =>
             {
-                if(ok)
-                    _toastGui.ShowNormal($"Saved MCDF as {Path.GetFileName(path)}");
+                if(ok && fullLook)
+                    _toastGui.ShowNormal($"Saved full modded MCDF as {Path.GetFileName(path)}");
                 else
-                    _toastGui.ShowError("Couldn't save the MCDF. They must be paired on a supported sync service (PlayerSync, Lightless, Sundouleia, etc.).");
+                    _toastGui.ShowError("Couldn't save the MCDF. Wait until the green check appears (full modded look must be fully downloaded).");
             }).ConfigureAwait(false);
 
-            if(ok)
+            if(ok && fullLook)
                 await _framework.RunOnFrameworkThread(Close).ConfigureAwait(false);
         }
         catch(Exception ex)
@@ -168,7 +175,8 @@ public class SaveMcdfNameModal : Modal
             var mareData = await _framework.RunOnFrameworkThread(() => mare.TryCapture(source)).ConfigureAwait(false);
             if(mareData is not null && mareData.FileReplacements.Count > 0)
             {
-                Brio.Log.Info("[MCDF] Using sync package: {n} files", mareData.FileReplacements.Count);
+                lastMareResult = mareData;
+                Brio.Log.Info("[MCDF] Using sync package: {n} files, skipped {s}", mareData.FileReplacements.Count, mareData.SkippedCount);
                 return await BuildFromMareAsync(source, mareData).ConfigureAwait(false);
             }
         }
