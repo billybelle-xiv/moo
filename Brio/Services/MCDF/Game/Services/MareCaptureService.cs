@@ -636,6 +636,9 @@ public class MareCaptureService
                 loggedProps = true;
             }
             var hash = GetStringProp(fileRep, "Hash");
+            var dataHash = GetStringProp(fileRep, "DataHash");
+            if(skipped < 1)
+                Brio.Log.Info("[MCDF] hash={hash} dataHash={dataHash} hashLen={hl} dataHashLen={dhl}", hash ?? "null", dataHash ?? "null", hash?.Length ?? 0, dataHash?.Length ?? 0);
             var fileSwapPath = GetStringProp(fileRep, "FileSwapPath");
             var gamePaths = GetProperty(fileRep, "GamePaths");
 
@@ -678,7 +681,7 @@ public class MareCaptureService
             }
 
             var fr = new FileReplacement(paths.Count > 0 ? paths.ToArray() : [resolvedPath], resolvedPath);
-            fr.Hash = hash ?? string.Empty;
+            fr.Hash = (!string.IsNullOrEmpty(dataHash) && dataHash.Length > (hash?.Length ?? 0)) ? dataHash : (hash ?? string.Empty);
             result.FileReplacements.Add(fr);
             count++;
         }
