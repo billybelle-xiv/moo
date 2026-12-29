@@ -141,11 +141,11 @@ public class MareCaptureService
         Brio.Log.Info("[MCDF] {plugin} Glamourer len={g} Manip len={m}", pluginKey, result.GlamourerString?.Length ?? 0, result.ManipulationString?.Length ?? 0);
 
         // FileReplacements is a property on CharacterData (Dictionary or similar).
-        var fileReplacements = GetProperty(characterData, "FileReplacements");
-        if(fileReplacements is not null)
+        var fileReps = GetProperty(characterData, "FileReplacements");
+        if(fileReps is not null)
         {
-            Brio.Log.Info("[MCDF] {plugin} FileReplacements type={type}", pluginKey, fileReplacements.GetType().Name);
-            ExtractFileReplacements(result, fileReplacements, fileCache);
+            Brio.Log.Info("[MCDF] {plugin} FileReplacements type={type}", pluginKey, fileReps.GetType().Name);
+            ExtractFileReplacements(result, fileReps, fileCache);
         }
 
         var fileReplacements = GetProperty(characterData, "FileReplacements");
@@ -626,12 +626,9 @@ public class MareCaptureService
                         if(gp is string gps) paths.Add(gps);
                 }
 
-                result.FileReplacements.Add(new FileReplacement
-                {
-                    GamePaths = paths.Count > 0 ? paths.ToArray() : [resolvedPath],
-                    Hash = hash ?? string.Empty,
-                    ResolvedPath = resolvedPath,
-                });
+                var fr = new FileReplacement(paths.Count > 0 ? paths.ToArray() : [resolvedPath], resolvedPath);
+                fr.Hash = hash ?? string.Empty;
+                result.FileReplacements.Add(fr);
                 count++;
             }
         }
