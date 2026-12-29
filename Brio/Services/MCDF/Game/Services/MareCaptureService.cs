@@ -20,7 +20,6 @@ namespace Brio.MCDF.Game.Services;
 public class MareCaptureService
 {
     private readonly IDalamudPluginInterface _pluginInterface;
-    private bool _dumpedNames;
 
     // Most popular first (user preference).
     private static readonly string[] PluginKeys =
@@ -39,19 +38,44 @@ public class MareCaptureService
         _pluginInterface = pluginInterface;
     }
 
-    /// <summary>
-    /// True when the sync service has a full, ready package for this player
-    /// (enough files and zero skipped textures).
-    /// </summary>
-    public bool IsFullyLoaded(IGameObject target)
+    // Advance on the framework thread in small batches. Never search directories,
+    // wait on a Task or construct an export package while browsing.
+    internal IEnumerable<bool> CheckReadiness(IGameObject target)
     {
-        if(target is null || target.Address == 0)
-            return false;
+        var installed = _pluginInterface.InstalledPlugins;
+        foreach(var key in PluginKeys)
+        {
+            if(!installed.Any(p => p.IsLoaded && (Normalize(p.InternalName) == key || Normalize(p.Name) == key)))
+                continue;
 
-        var result = TryCapture(target);
-        return result is not null
-               && result.SkippedCount == 0
-               && result.FileReplacements.Count > 50;
+            var data = FindCharacterData(key, target, out var cache);
+            if(data is null || GetProperty(data, "FileReplacements") is not { } replacements)
+                continue;
+
+            var files = PlayerFiles(replacements);
+            if(files is null || cache is null)
+                continue;
+
+            int count = 0;
+            foreach(var file in files)
+            {
+                if(file is null)
+                    continue;
+                if(string.IsNullOrEmpty(GetStringProp(file, "FileSwapPath")))
+                {
+                    var hash = GetStringProp(file, "Hash");
+                    if(hash.Length == 0 || LookupFileCache(cache, hash) is not { } entry
+                        || !File.Exists(GetStringProp(entry, "ResolvedFilepath", "FilePath", "Path")))
+                        yield break;
+                }
+                if(++count % 16 == 0)
+                    yield return false;
+            }
+            if(count == 0)
+                continue;
+            yield return count > 50;
+            yield break;
+        }
     }
 
     /// <summary>
@@ -61,9 +85,6 @@ public class MareCaptureService
     {
         if(target is null || target.Address == 0)
             return null;
-
-        var loaded = ListLoadedPluginNames();
-        Brio.Log.Info("[MCDF] Loaded plugins matching sync keys: {list}", loaded);
 
         foreach(var key in PluginKeys)
         {
@@ -76,7 +97,6 @@ public class MareCaptureService
                         key, result.FileReplacements.Count, !string.IsNullOrEmpty(result.GlamourerString));
                     return result;
                 }
-                Brio.Log.Info("[MCDF] {plugin} returned no usable package", key);
             }
             catch(Exception ex)
             {
@@ -84,48 +104,30 @@ public class MareCaptureService
             }
         }
 
-        Brio.Log.Info("[MCDF] No sync service returned a package; falling back to GPose.");
         return null;
     }
 
-    private MareCaptureResult? TryCaptureFromPlugin(string pluginKey, IGameObject target)
+    private object? FindCharacterData(string pluginKey, IGameObject target, out object? fileCache)
     {
+        fileCache = null;
         var plugin = FindLoadedPlugin(pluginKey);
         if(plugin is null)
-        {
-            Brio.Log.Info("[MCDF] {plugin} not loaded", pluginKey);
             return null;
-        }
-
         var serviceProvider = GetServiceProvider(plugin);
         if(serviceProvider is null)
-        {
-            var pluginType = plugin.GetType();
-            var flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
-            var fields = string.Join(", ", pluginType.GetFields(flags).Select(f => f.Name).Take(15));
-            Brio.Log.Info("[MCDF] {plugin} has no service provider. Type={type}, fields=[{fields}]",
-                pluginKey, pluginType.FullName, fields);
             return null;
-        }
 
         var pairManager = GetService(serviceProvider, plugin, pluginKey, "PlayerData.Pairs.PairManager")
                           ?? GetService(serviceProvider, plugin, pluginKey, "Pairs.PairManager")
                           ?? GetService(serviceProvider, plugin, pluginKey, "Pairs.SundesmoManager");
-        var fileCache = GetService(serviceProvider, plugin, pluginKey, "FileCache.FileCacheManager");
+        fileCache = GetService(serviceProvider, plugin, pluginKey, "FileCache.FileCacheManager");
 
         if(pairManager is null)
-        {
-            Brio.Log.Info("[MCDF] {plugin} has no PairManager (service provider type: {type})",
-                pluginKey, serviceProvider.GetType().FullName);
             return null;
-        }
 
         var pair = FindPair(pairManager, target, pluginKey);
         if(pair is null)
-        {
-            Brio.Log.Info("[MCDF] {plugin} has no pair for target", pluginKey);
             return null;
-        }
 
         // Snappy: LastReceivedCharacterData or GetCopyOfPairCharacterData().
         var characterData = GetProperty(pair, "LastReceivedCharacterData")
@@ -139,15 +141,14 @@ public class MareCaptureService
                                 ?? InvokeMethod(handler, "GetCopyOfPairCharacterData");
             }
         }
-        if(characterData is null)
-        {
-            Brio.Log.Info("[MCDF] {plugin} pair has no CharacterData (type={type})", pluginKey, pair.GetType().Name);
-            return null;
-        }
+        return characterData;
+    }
 
-        // Log CharacterData properties for debugging.
-        var cdProps = string.Join(", ", characterData.GetType().GetProperties().Select(p => p.Name).Take(15));
-        Brio.Log.Info("[MCDF] {plugin} CharacterData type={type} props=[{props}]", pluginKey, characterData.GetType().Name, cdProps);
+    private MareCaptureResult? TryCaptureFromPlugin(string pluginKey, IGameObject target)
+    {
+        var characterData = FindCharacterData(pluginKey, target, out var fileCache);
+        if(characterData is null)
+            return null;
 
         var result = new MareCaptureResult
         {
@@ -155,18 +156,14 @@ public class MareCaptureService
             ManipulationString = GetDataAsString(characterData, "ManipulationData", "ManipulationString"),
             CustomizePlusString = GetDataAsString(characterData, "CustomizePlusData", "CustomizePlusScale"),
         };
-        Brio.Log.Info("[MCDF] {plugin} Glamourer len={g} Manip len={m} C+ len={c}", pluginKey, result.GlamourerString?.Length ?? 0, result.ManipulationString?.Length ?? 0, result.CustomizePlusString?.Length ?? 0);
 
         // FileReplacements is a property on CharacterData (Dictionary or similar).
         var fileReps = GetProperty(characterData, "FileReplacements");
-        if(fileReps is not null)
+        if(fileReps is IDictionary)
         {
-            Brio.Log.Info("[MCDF] {plugin} FileReplacements type={type}", pluginKey, fileReps.GetType().Name);
             ExtractFileReplacements(result, fileReps, fileCache);
         }
-
-        var fileReplacements = GetProperty(characterData, "FileReplacements");
-        if(fileReplacements is IEnumerable list)
+        else if(fileReps is IEnumerable list)
         {
             foreach(var fileData in list)
             {
@@ -179,12 +176,13 @@ public class MareCaptureService
                 if(!string.IsNullOrEmpty(hash) && fileCache is not null)
                     localPath = ResolveHash(fileCache, hash);
 
-                if(string.IsNullOrEmpty(localPath))
+                if(string.IsNullOrEmpty(localPath) || !File.Exists(localPath))
                 {
-                    // File swap or unresolved — skip for now.
+                    result.SkippedCount++;
                     continue;
                 }
 
+                result.HashToPath[hash] = localPath;
                 result.FileReplacements.Add(new FileReplacement([.. gamePaths], localPath)
                 {
                     Hash = hash,
@@ -197,9 +195,48 @@ public class MareCaptureService
             : null;
     }
 
+    // Glamourer's public state IPC serializes ModelData (the displayed look).
+    // Read BaseData instead, with empty material overrides, without touching the actor.
+    internal CharacterData? CaptureVanilla(IGameObject target)
+    {
+        var plugin = FindLoadedPlugin("Glamourer");
+        if(plugin is null)
+            return null;
+
+        var services = GetFieldOrProp(plugin, "_services") ?? GetFieldOrProp(plugin, "Services");
+        if(services is null)
+            return null;
+
+        var assembly = plugin.GetType().Assembly;
+        var getService = services.GetType().GetMethods()
+            .Single(m => m.Name == "GetService" && m.IsGenericMethodDefinition && m.GetParameters().Length == 0);
+        object Resolve(string name) => getService.MakeGenericMethod(assembly.GetType(name, true)!)
+            .Invoke(services, null)!;
+
+        var helpers = Resolve("Glamourer.Api.ApiHelpers");
+        var state = helpers.GetType().GetMethod("FindState", BindingFlags.Instance | BindingFlags.NonPublic,
+            null, [typeof(int)], null)?.Invoke(helpers, [(int)target.ObjectIndex]);
+        if(state is null || GetFieldOrProp(state, "BaseData") is not { } baseData)
+            return null;
+
+        var converter = Resolve("Glamourer.Designs.DesignConverter");
+        var share = converter.GetType().GetMethods().Single(m =>
+            m.Name == "ShareBase64" && m.GetParameters().Length == 3
+            && m.GetParameters()[0].ParameterType == baseData.GetType().MakeByRefType());
+        var parameters = share.GetParameters();
+        var materials = Activator.CreateInstance(parameters[1].ParameterType.GetElementType()!);
+        var rules = parameters[2].ParameterType.GetElementType()!.GetField("All")?.GetValue(null);
+        if(materials is null || rules is null
+            || share.Invoke(converter, [baseData, materials, rules]) is not byte[] { Length: > 0 } bytes)
+            return null;
+
+        var data = new CharacterData();
+        data.GlamourerData[API.Data.Enum.ObjectKind.Player] = System.Text.Encoding.UTF8.GetString(bytes);
+        return data;
+    }
+
     private object? FindLoadedPlugin(string key)
     {
-        Brio.Log.Info("[MCDF] FindLoadedPlugin({key})", key);
         try
         {
             // Same approach as ECommons DalamudReflector: get PluginManager via
@@ -215,7 +252,6 @@ public class MareCaptureService
             var pluginManager = getMethod?.Invoke(null, null);
             if(pluginManager is null)
             {
-                Brio.Log.Info("[MCDF] PluginManager.Get returned null for {key}", key);
                 return FindLoadedPluginFallback(key);
             }
 
@@ -224,21 +260,6 @@ public class MareCaptureService
                 return FindLoadedPluginFallback(key);
 
             var normKey = Normalize(key);
-            // Dump names once.
-            if(!_dumpedNames)
-            {
-                _dumpedNames = true;
-                var names = new List<string>();
-                foreach(var item in installed)
-                {
-                    if(item is null) continue;
-                    var n = GetStringProp(item, "InternalName");
-                    var dn = GetStringProp(item, "Name");
-                    if(!string.IsNullOrEmpty(n))
-                        names.Add($"{n}/{dn}");
-                }
-                Brio.Log.Info("[MCDF] PluginManager names: {names}", string.Join(", ", names.Take(50)));
-            }
             foreach(var t in installed)
             {
                 if(t is null) continue;
@@ -248,20 +269,13 @@ public class MareCaptureService
                 if(Normalize(internalName) != normKey && Normalize(displayName) != normKey)
                     continue;
 
-                var isLoaded = GetProperty(t, "IsLoaded") is bool loaded && loaded;
                 var type = t.GetType().Name == "LocalDevPlugin" ? t.GetType().BaseType! : t.GetType();
                 var instance = type.GetField("instance", BindingFlags.NonPublic | BindingFlags.Instance)?.GetValue(t);
                 if(instance is not null)
                     return instance;
-                Brio.Log.Info("[MCDF] PluginManager matched {key} (InternalName={internal}, Name={name}, IsLoaded={loaded}) but instance null",
-                    key, internalName, displayName, isLoaded);
             }
-            Brio.Log.Info("[MCDF] PluginManager did not find {key} in InstalledPlugins", key);
         }
-        catch(Exception ex)
-        {
-            Brio.Log.Info(ex, "[MCDF] PluginManager lookup failed for {key}", key);
-        }
+        catch { }
 
         return FindLoadedPluginFallback(key);
     }
@@ -294,10 +308,6 @@ public class MareCaptureService
         var scope = GetFieldOrProp(plugin, "serviceScope");
         if(scope is not null)
         {
-            Brio.Log.Info("[MCDF] serviceScope type={type}", scope.GetType().FullName);
-            var scopeFlags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
-            var scopeFields = string.Join(", ", scope.GetType().GetFields(scopeFlags).Select(f => f.Name).Take(10));
-            Brio.Log.Info("[MCDF] serviceScope fields=[{fields}]", scopeFields);
             var sp = GetFieldOrProp(scope, "ServiceProvider") ?? GetProperty(scope, "ServiceProvider");
             if(sp is not null)
                 return sp;
@@ -361,21 +371,16 @@ public class MareCaptureService
 
         if(type is null)
         {
-            Brio.Log.Info("[MCDF] type {suffix} not in {key} assembly", typeSuffix, pluginKey);
             return null;
         }
 
-        Brio.Log.Info("[MCDF] found type {full} in {key} assembly", type.FullName, pluginKey);
         try
         {
             var result = getService.Invoke(serviceProvider, [type]);
-            if(result is null)
-                Brio.Log.Info("[MCDF] GetService returned null for {full}", type.FullName);
             return result;
         }
-        catch(Exception ex)
+        catch
         {
-            Brio.Log.Info(ex, "[MCDF] GetService threw for {full}", type.FullName);
             return null;
         }
     }
@@ -516,47 +521,6 @@ public class MareCaptureService
         return list;
     }
 
-    private string ListLoadedPluginNames()
-    {
-        try
-        {
-            var plugins = _pluginInterface.InstalledPlugins;
-            if(plugins is null) return "(none)";
-            var names = new List<string>();
-            foreach(var p in plugins)
-            {
-                var name = GetPluginName(p);
-                if(!string.IsNullOrEmpty(name))
-                    names.Add(name);
-            }
-            return names.Count == 0 ? "(none)" : string.Join(", ", names);
-        }
-        catch
-        {
-            return "(error listing)";
-        }
-    }
-
-    private static string? GetPluginName(object plugin)
-    {
-        var t = plugin.GetType();
-        foreach(var prop in new[] { "Name", "InternalName", "Manifest" })
-        {
-            var pi = t.GetProperty(prop);
-            if(pi is null) continue;
-            var val = pi.GetValue(plugin);
-            if(val is string s && !string.IsNullOrEmpty(s)) return s;
-            if(val is not null && prop == "Manifest")
-            {
-                var mn = val.GetType().GetProperty("InternalName")?.GetValue(val) as string
-                         ?? val.GetType().GetProperty("Name")?.GetValue(val) as string;
-                if(!string.IsNullOrEmpty(mn)) return mn;
-            }
-        }
-        return null;
-    }
-
-
     private static object? InvokeMethod(object target, string methodName)
     {
         try
@@ -602,58 +566,27 @@ public class MareCaptureService
         return null;
     }
 
+    private static IEnumerable? PlayerFiles(object replacements)
+    {
+        if(replacements is not IDictionary dict)
+            return replacements as IEnumerable;
+        foreach(var key in dict.Keys)
+            if(IsPlayerObjectKind(key))
+                return dict[key] as IEnumerable;
+        return null;
+    }
+
     private static void ExtractFileReplacements(MareCaptureResult result, object fileReplacements, object? fileCache)
     {
-        // Snappy: FileReplacements is Dictionary<ObjectKind, List<FileReplacementData>>.
-        // Get the Player key (ObjectKind=0) value, which is the list of file replacements.
-        if(fileReplacements is not IDictionary dict)
-        {
-            Brio.Log.Info("[MCDF] FileReplacements is not a dictionary");
+        if(PlayerFiles(fileReplacements) is not { } fileList)
             return;
-        }
-        Brio.Log.Info("[MCDF] FileReplacements dict count: {count}", dict.Count);
 
-        // Log all keys and value types.
-        foreach(var key in dict.Keys)
-        {
-            var val = dict[key];
-            var valType = val?.GetType().Name ?? "null";
-            var valCount = val is IEnumerable e ? e.Cast<object>().Count() : -1;
-            Brio.Log.Info("[MCDF] key={key} (type={kt}) value type={vt} count={vc}", key, key?.GetType().Name, valType, valCount);
-        }
-
-        // Find the Player ObjectKind (0) entry.
-        object? playerFiles = null;
-        foreach(var key in dict.Keys)
-        {
-            if(IsPlayerObjectKind(key))
-            {
-                playerFiles = dict[key];
-                break;
-            }
-        }
-        if(playerFiles is not IEnumerable fileList)
-        {
-            Brio.Log.Info("[MCDF] no Player ObjectKind in FileReplacements (playerFiles type={type})", playerFiles?.GetType().Name ?? "null");
-            return;
-        }
-
-        int count = 0;
         int skipped = 0;
-        bool loggedProps = false;
         foreach(var fileRep in fileList)
         {
             if(fileRep is null) continue;
-            if(!loggedProps)
-            {
-                var props = fileRep.GetType().GetProperties(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-                Brio.Log.Info("[MCDF] FileReplacementData props: {props}", string.Join(", ", props.Select(pr => pr.Name)));
-                loggedProps = true;
-            }
             var hash = GetStringProp(fileRep, "Hash");
             var dataHash = GetStringProp(fileRep, "DataHash");
-            if(skipped < 1)
-                Brio.Log.Info("[MCDF] hash={hash} dataHash={dataHash} hashLen={hl} dataHashLen={dhl}", hash ?? "null", dataHash ?? "null", hash?.Length ?? 0, dataHash?.Length ?? 0);
             var fileSwapPath = GetStringProp(fileRep, "FileSwapPath");
             var gamePaths = GetProperty(fileRep, "GamePaths");
 
@@ -664,7 +597,7 @@ public class MareCaptureService
             {
                 var cacheEntity = LookupFileCache(fileCache, hash);
                 if(cacheEntity is not null)
-                    resolvedPath = GetStringProp(cacheEntity, "ResolvedFilepath");
+                    resolvedPath = GetStringProp(cacheEntity, "ResolvedFilepath", "FilePath", "Path");
                 else
                 {
                     // Try direct file lookup in cache folder and Penumbra mods
@@ -677,33 +610,20 @@ public class MareCaptureService
                     if(Directory.Exists(penumbraMods))
                         searchPaths.Add(penumbraMods);
 
-                    if(skipped < 3)
-                        Brio.Log.Info("[MCDF] searching {count} paths for hash={hash}", searchPaths.Count, hash?[..Math.Min(16, hash?.Length ?? 0)]);
-
                     foreach(var searchPath in searchPaths)
                     {
                         var files = Directory.GetFiles(searchPath, hash + ".*", SearchOption.AllDirectories);
                         if(files.Length > 0)
                         {
                             resolvedPath = files[0];
-                            if(count < 3)
-                                Brio.Log.Info("[MCDF] found file on disk: {path}", resolvedPath);
                             break;
                         }
                     }
                 }
             }
-            else if(skipped < 3)
-                Brio.Log.Info("[MCDF] no hash or swap: hash={hash} swap={swap} fileCache={fc}", hash ?? "null", fileSwapPath ?? "null", fileCache is not null);
 
-            if(string.IsNullOrEmpty(resolvedPath))
+            if(string.IsNullOrEmpty(resolvedPath) || (string.IsNullOrEmpty(fileSwapPath) && !File.Exists(resolvedPath)))
             {
-                if(skipped < 5)
-                {
-                    var gp = GetProperty(fileRep, "GamePaths");
-                    var gpStr = gp is IEnumerable ge ? string.Join(",", ge.Cast<object>().Take(2)) : "none";
-                    Brio.Log.Info("[MCDF] skipped: hash={hash} paths={paths}", hash?[..Math.Min(16, hash?.Length ?? 0)] ?? "null", gpStr);
-                }
                 skipped++;
                 continue;
             }
@@ -715,17 +635,13 @@ public class MareCaptureService
                     if(gp is string gps) paths.Add(gps);
             }
 
-            if(count < 3)
-                Brio.Log.Info("[MCDF] resolvedPath={path} exists={exists}", resolvedPath ?? "null", !string.IsNullOrEmpty(resolvedPath) && File.Exists(resolvedPath));
             var fr = new FileReplacement(paths.Count > 0 ? paths.ToArray() : [resolvedPath], resolvedPath);
-            fr.Hash = (!string.IsNullOrEmpty(dataHash) && dataHash.Length > (hash?.Length ?? 0)) ? dataHash : (hash ?? string.Empty);
+            fr.Hash = !string.IsNullOrEmpty(fileSwapPath) ? string.Empty : (!string.IsNullOrEmpty(dataHash) && dataHash.Length > (hash?.Length ?? 0)) ? dataHash : (hash ?? string.Empty);
             result.FileReplacements.Add(fr);
             if(!string.IsNullOrEmpty(fr.Hash) && !string.IsNullOrEmpty(resolvedPath))
                 result.HashToPath[fr.Hash] = resolvedPath;
-            count++;
         }
         result.SkippedCount = skipped;
-        Brio.Log.Info("[MCDF] extracted {count} file replacements, skipped {skipped}", count, skipped);
     }
 
     private static bool IsPlayerObjectKind(object? key)

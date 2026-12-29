@@ -614,10 +614,7 @@ public class MCDFService : IDisposable
                 {
                     var filePath = hashToPath.GetValueOrDefault(item.Hash) ?? _fileCacheService.GetFileCacheByHash(item.Hash)?.ResolvedFilepath;
                     if(string.IsNullOrEmpty(filePath) || !File.Exists(filePath))
-                    {
-                        Brio.Log.Warning("[MCDF] Skipping file with hash {hash} - path not found", item.Hash);
-                        continue;
-                    }
+                        throw new FileNotFoundException($"Missing MCDF file for hash {item.Hash}");
                     var fsRead = File.OpenRead(filePath);
                     await using(fsRead.ConfigureAwait(false))
                     {

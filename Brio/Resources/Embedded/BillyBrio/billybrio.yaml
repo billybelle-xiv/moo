@@ -450,6 +450,14 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.75"
+    date: "December 29th 2026"
+    tagline: "Faster nearby saves and vanilla MCDFs"
+    testing: true
+    items:
+      - "/bb checks visible players in small batches. Grey names and spinning circles turn into selectable names with green checks when ready."
+      - "Save Vanilla MCDF from /bb or the player context menu uses Glamourer's base appearance without changing the player. No sync pairing required."
+      - "Modded saves still require a complete download and stop if a file goes missing."
   - version: "1.1.74"
     date: "December 28th 2026"
     tagline: "Fix the /bb command"

@@ -55,10 +55,9 @@ public class MareCharaFileData
                 else
                 {
                     var filePath = hashToPath?.GetValueOrDefault(file.First().Hash) ?? manager.GetFileCacheByHash(file.First().Hash)?.ResolvedFilepath;
-                    if(filePath != null)
-                    {
-                        Files.Add(new FileData(file.SelectMany(f => f.GamePaths), (int)new FileInfo(filePath).Length, file.First().Hash));
-                    }
+                    if(filePath == null)
+                        throw new FileNotFoundException($"Missing MCDF file for hash {file.Key}");
+                    Files.Add(new FileData(file.SelectMany(f => f.GamePaths), checked((int)new FileInfo(filePath).Length), file.First().Hash));
                 }
             }
         }

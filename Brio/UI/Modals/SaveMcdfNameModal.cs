@@ -1,11 +1,8 @@
-using Brio.Game.Actor;
-using Brio.Game.GPose;
-using Brio.IPC;
 using Brio.MCDF.Game.Services;
 using Brio.UI.Controls.Core;
 using Brio.UI.Controls.Stateless;
 using Dalamud.Bindings.ImGui;
-using Dalamud.Game.ClientState.Objects.SubKinds;
+using CharacterData = Brio.MCDF.API.Data.CharacterData;
 using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Plugin.Services;
@@ -32,24 +29,31 @@ public class SaveMcdfNameModal : Modal
     private string _fileName = string.Empty;
     private bool _focusInput;
     private bool _busy;
-    private MareCaptureResult? lastMareResult;
+    private bool _vanilla;
+    private ulong _sourceId;
+    private int _sourceIndex;
+    private readonly IObjectTable _objects;
 
     public static string SavedMcdfFolder =>
         global::Brio.Config.InterfaceConfiguration.ResolveMcdfSaveFolder();
 
-    public SaveMcdfNameModal(MCDFService mcdfService, IFramework framework, IToastGui toastGui)
+    public SaveMcdfNameModal(MCDFService mcdfService, IFramework framework, IToastGui toastGui, IObjectTable objects)
         : base("Save MCDF##brio_save_mcdf_modal", new(420, 130), ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoDecoration)
     {
         _mcdfService = mcdfService;
         _framework = framework;
         _toastGui = toastGui;
+        _objects = objects;
     }
 
-    public void Open(IGameObject source, string playerName)
+    public void Open(IGameObject source, string playerName, bool vanilla = false)
     {
         _source = source;
+        _sourceId = source.GameObjectId;
+        _sourceIndex = source.ObjectIndex;
+        _vanilla = vanilla;
         _playerName = playerName ?? "Player";
-        _fileName = Sanitize(_playerName);
+        _fileName = Sanitize(_playerName) + (vanilla ? " Vanilla" : "");
         _focusInput = true;
         _busy = false;
         base.Open();
@@ -65,7 +69,7 @@ public class SaveMcdfNameModal : Modal
 
     public override void DrawContent()
     {
-        ImBrio.SeparatorText($"Save MCDF: {_playerName}");
+        ImBrio.SeparatorText(_vanilla ? $"Save Vanilla MCDF: {_playerName}" : $"Save MCDF: {_playerName}");
         ImBrio.VerticalPadding(5);
 
         ImGui.TextUnformatted($"File name (saved under {SavedMcdfFolder})");
@@ -108,7 +112,15 @@ public class SaveMcdfNameModal : Modal
         if(_busy || _source is not { } source || source.Address == 0)
             return;
 
-        if(!_mcdfService.IsIPCAvailable)
+        if(_objects[_sourceIndex] is not ICharacter current || current.Address != source.Address
+            || current.GameObjectId != _sourceId || current.Name.TextValue != _playerName)
+        {
+            _toastGui.ShowError("That player is no longer available.");
+            return;
+        }
+
+        var vanilla = _vanilla;
+        if(!vanilla && !_mcdfService.IsIPCAvailable)
         {
             _toastGui.ShowError("Penumbra and Glamourer need to be available to save an MCDF.");
             return;
@@ -128,30 +140,48 @@ public class SaveMcdfNameModal : Modal
                 path = Path.Combine(SavedMcdfFolder, $"{name} {DateTime.Now:yyyy-MM-dd HH-mm-ss}.mcdf");
 
             var description = $"{_playerName} (saved by BillyBrio)";
-            // Reflection into the loaded sync service for the full package.
-            var data = await CaptureFullLookAsync(source).ConfigureAwait(false);
-            bool fullLook = data != null
-                            && (lastMareResult?.SkippedCount ?? 0) == 0
-                            && (lastMareResult?.FileReplacements.Count ?? 0) > 50;
+            if(!Brio.TryGetService<MareCaptureService>(out var mare))
+                return;
 
-            bool ok = false;
-            if(fullLook)
-                ok = await _mcdfService.WriteCharacterDataToFileAsync(data!, description, path).ConfigureAwait(false);
+            // SaveAsync starts on the framework thread. Capture before yielding.
+            CharacterData? data;
+            if(vanilla)
+            {
+                data = mare.CaptureVanilla(current);
+                if(data is null)
+                {
+                    _toastGui.ShowError("Couldn't read the base appearance. Check that Glamourer is loaded and compatible.");
+                    return;
+                }
+            }
+            else
+            {
+                // Always recheck the complete package. Popup status may be stale.
+                var package = mare.TryCapture(current);
+                if(package is null || package.SkippedCount != 0 || package.FileReplacements.Count <= 50)
+                {
+                    _toastGui.ShowError("Full modded look unavailable. Check pairing and wait for all files to download.");
+                    return;
+                }
+                data = await BuildFromMareAsync(current, package).ConfigureAwait(false);
+            }
 
+            var ok = data is not null && await _mcdfService.WriteCharacterDataToFileAsync(data, description, path).ConfigureAwait(false);
             await _framework.RunOnFrameworkThread(() =>
             {
-                if(ok && fullLook)
-                    _toastGui.ShowNormal($"Saved full modded MCDF as {Path.GetFileName(path)}");
+                if(ok)
+                {
+                    var kind = vanilla ? "vanilla" : "full modded";
+                    _toastGui.ShowNormal($"Saved {kind} MCDF as {Path.GetFileName(path)}");
+                    Close();
+                }
                 else
-                    _toastGui.ShowError("Couldn't save the MCDF. Wait until the green check appears (full modded look must be fully downloaded).");
+                    _toastGui.ShowError("Couldn't save the MCDF. Check the log for details.");
             }).ConfigureAwait(false);
-
-            if(ok && fullLook)
-                await _framework.RunOnFrameworkThread(Close).ConfigureAwait(false);
         }
         catch(Exception ex)
         {
-            Brio.Log.Warning(ex, "Save MCDF from context menu failed");
+            Brio.Log.Warning(ex, "Save MCDF failed");
             await _framework.RunOnFrameworkThread(() =>
                 _toastGui.ShowError("Couldn't save the MCDF. Check the log for details.")).ConfigureAwait(false);
         }
@@ -161,52 +191,7 @@ public class SaveMcdfNameModal : Modal
         }
     }
 
-    /// <summary>
-    /// Captures a full MCDF. Outside GPose, briefly enters GPose, clones and links
-    /// the target (same as Nearby/Yoink), reads from the unlocked copy, then leaves.
-    /// Also tries unlocking Glamourer first so the design is available.
-    /// </summary>
-    private async Task<global::Brio.MCDF.API.Data.CharacterData?> CaptureFullLookAsync(IGameObject source)
-    {
-        // Reflection into the loaded sync service (same approach as Snappy).
-        // This is the only path that can get the full package outside GPose.
-        if(Brio.TryGetService<MareCaptureService>(out var mare))
-        {
-            var mareData = await _framework.RunOnFrameworkThread(() => mare.TryCapture(source)).ConfigureAwait(false);
-            if(mareData is not null && mareData.FileReplacements.Count > 0)
-            {
-                lastMareResult = mareData;
-                Brio.Log.Info("[MCDF] Using sync package: {n} files, skipped {s}", mareData.FileReplacements.Count, mareData.SkippedCount);
-                return await BuildFromMareAsync(source, mareData).ConfigureAwait(false);
-            }
-        }
-
-        Brio.Log.Warning("[MCDF] No sync service returned a package for this player. They must be paired on a supported service (PlayerSync, Lightless Sync, Sundouleia, etc.).");
-        return null;
-    }
-
-    private static unsafe bool TryCopyVisibleLook(IPlayerCharacter source, ICharacter copy)
-    {
-        if(source.Address == 0 || copy.Address == 0)
-            return false;
-        var src = (FFXIVClientStructs.FFXIV.Client.Game.Character.Character*)source.Address;
-        var dst = (FFXIVClientStructs.FFXIV.Client.Game.Character.Character*)copy.Address;
-        var draw = src->GameObject.DrawObject;
-        if(draw == null)
-            return false;
-        var baseChara = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.CharacterBase*)draw;
-        if(baseChara->GetModelType() != FFXIVClientStructs.FFXIV.Client.Graphics.Scene.CharacterBase.ModelType.Human)
-            return true;
-        var human = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.Human*)baseChara;
-        dst->DrawData.CustomizeData = human->Customize;
-        for(int i = 0; i < 10; i++)
-        {
-            dst->DrawData.EquipmentModelIds[i] = human->EquipmentModels[i];
-        }
-        return true;
-    }
-
-    private async Task<global::Brio.MCDF.API.Data.CharacterData?> BuildFromMareAsync(IGameObject source, MareCaptureResult mare)
+    private async Task<CharacterData?> BuildFromMareAsync(IGameObject source, MareCaptureResult mare)
     {
         // Build a CharacterData the same way CreatePlayerData does, but with Mare's files.
         var data = await _mcdfService.CreatePlayerData(source, keepAllEffects: true).ConfigureAwait(false);
@@ -228,7 +213,6 @@ public class SaveMcdfNameModal : Modal
         if(!string.IsNullOrEmpty(mare.CustomizePlusString))
             data.CustomizePlusData[global::Brio.MCDF.API.Data.Enum.ObjectKind.Player] = mare.CustomizePlusString;
 
-        Brio.Log.Info("[MCDF] Mare overlay applied: {files} files", mare.FileReplacements.Count);
         return data;
     }
 
