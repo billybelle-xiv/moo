@@ -171,7 +171,8 @@ public class TimelineSequencerEditor(TimelineService timelineService, Configurat
 
             if(hasSelection)
             {
-                foreach(var sk in state.SelectedKeyframes)
+                foreach(var sk in state.SelectedKeyframes.OrderBy(sk =>
+                    host.Tracks[sk.TrackIndex].Keyframes.First(k => k.Id == sk.KeyframeId).Frame))
                 {
                     var duplicate = DuplicateKeyframe(host, sk.TrackIndex, sk.KeyframeId);
                     if(duplicate != null)
@@ -185,9 +186,11 @@ public class TimelineSequencerEditor(TimelineService timelineService, Configurat
                     newSelection.Add(new SelectedKeyframe(state.ContextTrackIndex, duplicate.Id));
             }
 
-            state.SelectedKeyframes.Clear();
-            foreach(var sk in newSelection)
-                state.SelectedKeyframes.Add(sk);
+            if(newSelection.Count > 0)
+            {
+                state.SelectedKeyframes = newSelection;
+                Refresh();
+            }
 
             ImGui.CloseCurrentPopup();
         }
@@ -529,7 +532,7 @@ public class TimelineSequencerEditor(TimelineService timelineService, Configurat
         return _presetNames.Length - 1;
     }
 
-    private static TrackKeyframe? DuplicateKeyframe(ITimelineHost host, int trackIndex, Guid keyframeId)
+    private TrackKeyframe? DuplicateKeyframe(ITimelineHost host, int trackIndex, Guid keyframeId)
     {
         if(trackIndex < 0 || trackIndex >= host.Tracks.Count)
             return null;
@@ -539,9 +542,17 @@ public class TimelineSequencerEditor(TimelineService timelineService, Configurat
         if(source == null)
             return null;
 
+        if(source.Frame >= TimelineService.FrameLimit) return null;
         var newFrame = source.Frame + 1;
-        while(track.Keyframes.Any(k => k.Frame == newFrame)) // the next free spot
-            newFrame++;
+        // The track is sorted. Walk a contiguous run once.
+        foreach(var key in track.Keyframes)
+        {
+            if(key.Frame > newFrame) break;
+            if(key.Frame == newFrame) newFrame++;
+        }
+
+        if(newFrame > TimelineService.FrameLimit) return null;
+        _timelineService.FrameMax = Math.Max(_timelineService.FrameMax, newFrame);
 
         var duplicate = new TrackKeyframe(newFrame, source.Transform)
         {

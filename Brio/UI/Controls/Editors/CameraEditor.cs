@@ -917,11 +917,10 @@ public static class CameraEditor
 
     public unsafe static void DrawBrioCutscene(string id, BrioCameraCapability _cameraCapability, CutsceneManager _cutsceneManager, ConfigurationService _configService)
     {
-        var cameraValues = _cameraCapability.CameraEntity.VirtualCamera.CutsceneCamValues;
-
         ImGui.Text("Camera Path ");
 
-        ImGui.InputText(string.Empty, ref cameraValues.CameraPath, 0, ImGuiInputTextFlags.ReadOnly);
+        var pathText = _cutsceneManager.LoadedPath;
+        ImGui.InputText("##cameraPath", ref pathText, 260, ImGuiInputTextFlags.ReadOnly);
 
         ImGui.SameLine();
 
@@ -933,7 +932,6 @@ public static class CameraEditor
                     // Closing the dialog keeps the one you had.
                     if(success && path.Count > 0 && _cutsceneManager.TryLoadPath(path[0]))
                     {
-                        cameraValues.CameraPath = path[0];
                         if(Path.GetDirectoryName(path[0]) is { } folderPath)
                         {
                             _configService.Configuration.LastXATPath = folderPath;
@@ -945,7 +943,7 @@ public static class CameraEditor
 
         ImGui.Separator();
 
-        using(ImRaii.Disabled(string.IsNullOrEmpty(cameraValues.CameraPath)))
+        using(ImRaii.Disabled(string.IsNullOrEmpty(_cutsceneManager.LoadedPath)))
         {
             ImBrio.Checkbox("Enable FOV", ref _cutsceneManager.CameraSettings.EnableFOV);
 

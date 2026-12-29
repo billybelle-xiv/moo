@@ -48,19 +48,26 @@ public class MetadataModal : Modal
 
     public void Open(FileEntry fileEntry)
     {
-        _fileEntry = fileEntry;
+        try
+        {
+            if(fileEntry.Load() is not Files.JsonDocumentBase file)
+                throw new InvalidDataException("Could not read metadata.");
 
-        _author = fileEntry.Author ?? string.Empty;
-        _version = fileEntry.Version ?? string.Empty;
-        _description = fileEntry.Description ?? string.Empty;
-        _tags = fileEntry.Tags != null
-            ? string.Join(", ", fileEntry.Tags.Where(x => x.Name != fileEntry.Author).Select(x => x.Name))
-            : string.Empty;
-
-        var (base64, img) = fileEntry.LoadPreviewForEdit();
-        _previewImage = img;
-        _base64Image = base64;
-        _previewImageFileSize = base64 != null ? System.Text.Encoding.UTF8.GetByteCount(base64) : null;
+            _fileEntry = fileEntry;
+            _author = file.Author ?? string.Empty;
+            _version = file.Version ?? string.Empty;
+            _description = file.Description ?? string.Empty;
+            // Only explicitly saved tags belong in the editor.
+            _tags = file.Tags == null ? string.Empty : string.Join(", ", file.Tags.Select(x => x.Name));
+            _base64Image = file.Base64Image;
+            _previewImage = FileEntry.DecodePreview(_base64Image);
+            _previewImageFileSize = _base64Image?.Length;
+        }
+        catch(Exception ex)
+        {
+            Brio.NotifyError($"Could not open metadata: {ex.Message}");
+            return;
+        }
 
         base.Open();
     }
@@ -190,8 +197,8 @@ public class MetadataModal : Modal
         {
             if(ImGui.Button("Save", new(buttonW, 0)))
             {
-                _fileEntry!.SaveMetadata(_author, _version, _description, _tags, _base64Image);
-                Close();
+                if(_fileEntry!.SaveMetadata(_author, _version, _description, _tags, _base64Image))
+                    Close();
             }
             ImBrio.AttachToolTip("Save the metadata to the file");
         }
@@ -228,6 +235,7 @@ public class MetadataModal : Modal
                     try
                     {
                         ResourceProvider.Instance.SaveFileDocument(_path, poseFile);
+                        Close();
                     }
                     catch(System.Exception ex)
                     {
@@ -235,8 +243,6 @@ public class MetadataModal : Modal
                         Brio.NotifyError($"The pose was NOT saved: {ex.Message}");
                     }
                 }
-
-                Close();
             }
             ImBrio.AttachToolTip("Export the current pose to a file with the specified metadata");
         }

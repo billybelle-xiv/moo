@@ -1,11 +1,10 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.RegularExpressions;
 
 namespace Brio.MCDF.API.Data;
 
-public partial class FileReplacement
+public class FileReplacement
 {
     public FileReplacement(string[] gamePaths, string filePath)
     {
@@ -18,7 +17,7 @@ public partial class FileReplacement
     public bool HasFileReplacement => GamePaths.Count >= 1 && GamePaths.Any(p => !string.Equals(p, ResolvedPath, StringComparison.Ordinal));
 
     public string Hash { get; set; } = string.Empty;
-    public bool IsFileSwap => !LocalPathRegex().IsMatch(ResolvedPath) && GamePaths.All(p => !LocalPathRegex().IsMatch(p));
+    public bool IsFileSwap => !IsLocal(ResolvedPath) && !GamePaths.Any(IsLocal);
     public string ResolvedPath { get; init; }
 
     public FileReplacementData ToFileReplacementDto()
@@ -36,6 +35,6 @@ public partial class FileReplacement
         return $"HasReplacement:{HasFileReplacement},IsFileSwap:{IsFileSwap} - {string.Join(",", GamePaths)} => {ResolvedPath}";
     }
 
-    [GeneratedRegex(@"^[a-zA-Z]:(/|\\)", RegexOptions.ECMAScript)]
-    private static partial Regex LocalPathRegex();
+    private static bool IsLocal(string path) => path.StartsWith("//", StringComparison.Ordinal)
+        || (path.Length >= 3 && char.IsAsciiLetter(path[0]) && path[1] == ':' && path[2] == '/');
 }

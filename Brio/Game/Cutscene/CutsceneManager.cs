@@ -23,7 +23,11 @@ public class CutsceneManager : IDisposable
     private readonly ITargetManager _targetManager;
     private readonly IFramework _framework;
 
-    private bool _animationStarted = false;
+    private bool _animationStarted;
+    private bool _actorsStarted;
+    private bool _windowsHidden;
+    public float? PlaybackFov { get; private set; }
+    public string LoadedPath { get; private set; } = string.Empty;
     private bool _waiting; // the delay before the camera starts; the setting itself stays how you set it
 
     //
@@ -46,9 +50,8 @@ public class CutsceneManager : IDisposable
     public int DelayAnimationTime = 0;
     public bool DelayAnimationStart = false;
 
-    public VirtualCamera VirtualCamera { get; } = new VirtualCamera(300);
     public CutsceneCameraSettings CameraSettings { get; } = new();
-    public XATCameraFile? CameraPath { get; set; } = null;
+    public XATCameraFile? CameraPath { get; private set; }
 
     public CutsceneManager(GPoseService gPoseService, EntityManager entityManager, ITargetManager targetManager, IFramework framework)
     {
@@ -103,6 +106,7 @@ public class CutsceneManager : IDisposable
     {
         _framework.RunOnFrameworkThread(() =>
         {
+            if(IsRunning) return;
             if(CameraPath is not { CameraFrames.Count: > 1 })
             {
                 Brio.NotifyError("That camera file has no movement in it.");
@@ -125,7 +129,8 @@ public class CutsceneManager : IDisposable
             }
 
             // Only once it really starts, or they'd stay hidden.
-            if(CloseWindowsOnPlay)
+            _windowsHidden = CloseWindowsOnPlay;
+            if(_windowsHidden)
             {
                 UIManager.Instance.TemporarilyHideAllOpenWindows();
             }
@@ -134,7 +139,6 @@ public class CutsceneManager : IDisposable
             _animationStarted = false;
             Stopwatch.Reset();
             Stopwatch.Start();
-            VirtualCamera.IsActiveCamera = true;
         });
     }
     public void StopPlayback()
@@ -143,20 +147,28 @@ public class CutsceneManager : IDisposable
         {
             if(IsRunning)
             {
-                if(CloseWindowsOnPlay)
+                if(_windowsHidden)
                 {
                     UIManager.Instance.ReopenAllTemporarilyHiddenWindows();
                 }
 
+                PlaybackFov = null;
                 Stopwatch.Reset();
                 _animationStarted = false;
-                VirtualCamera.IsActiveCamera = false;
-                if(StartAllActorAnimationsOnPlay)
+                if(_actorsStarted)
                 {
+                    _actorsStarted = false;
                     StopAllActors();
                 }
             }
         });
+    }
+
+    public void ClearPath()
+    {
+        StopPlayback();
+        LoadedPath = string.Empty;
+        CameraPath = null;
     }
 
     /// <summary>Opens a camera file. False (and a message) when it isn't one.</summary>
@@ -166,7 +178,12 @@ public class CutsceneManager : IDisposable
         {
             // All of it at once, so the file isn't kept locked.
             using var reader = new System.IO.BinaryReader(new System.IO.MemoryStream(System.IO.File.ReadAllBytes(path)));
-            CameraPath = new XATCameraFile(reader);
+            var candidate = new XATCameraFile(reader);
+            if(candidate.CameraFrames.Count < 2)
+                throw new System.IO.InvalidDataException("No camera movement.");
+            if(IsRunning) StopPlayback();
+            CameraPath = candidate;
+            LoadedPath = path;
             return true;
         }
         catch(Exception ex)
@@ -209,16 +226,15 @@ public class CutsceneManager : IDisposable
 
             if(StartAllActorAnimationsOnPlay)
             {
+                _actorsStarted = true;
                 StartAllActors();
             }
         }
 
         // Around again: straight to the start, without a frame of the normal camera in between.
-        if(CameraSettings.Loop && totalMillis >= CameraPath.CameraFrames[^1].Frame * FRAME_STEP)
-        {
-            Stopwatch.Restart();
-            totalMillis = 0;
-        }
+        double duration = CameraPath.CameraFrames[^1].Frame * FRAME_STEP;
+        if(CameraSettings.Loop && duration > 0)
+            totalMillis %= duration;
 
         CameraKeyframe? previousKey = CameraPath.CameraFrames[0];
         CameraKeyframe? nextKey = null;
@@ -268,7 +284,7 @@ public class CutsceneManager : IDisposable
         // Create a matrix with the base position
         var basePositionMatrix = Matrix4x4.CreateTranslation(-BasePosition);
 
-        VirtualCamera.FoV = rawFoV;
+        PlaybackFov = rawFoV;
 
         // Create the final matrix
         return basePositionMatrix * (localTranslationMatrix * invertedLocalRotationMatrix);

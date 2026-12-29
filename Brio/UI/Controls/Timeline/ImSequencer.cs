@@ -49,7 +49,7 @@ public class ImSequencerState
     public bool IsDraggingSplitter;
 
     public bool MovingCurrentFrame;
-    public int MovingPos = -1;
+    public float MovingPos = -1;
     public bool IsDragging;
 
     public bool IsBoxSelecting;
@@ -168,8 +168,8 @@ public class ImSequencer
             ImGui.BeginChild(sequenceName, childFrameSize, false, ImGuiWindowFlags.AlwaysVerticalScrollbar);
             try
             {
-                var childWidth = ImGui.GetContentRegionAvail().X;
-                var controlHeight = visibleTracks.Count * itemHeight;
+                var childWidth = Math.Max(1f, ImGui.GetContentRegionAvail().X);
+                var controlHeight = Math.Max(1, visibleTracks.Count) * itemHeight;
 
                 ImGui.InvisibleButton("contentBar", new Vector2(childWidth, controlHeight));
                 ImGui.SetItemAllowOverlap();
@@ -482,11 +482,17 @@ public class ImSequencer
                     var size = KeyframeHalfSize * ctx.Scale;
                     var keyframeRect = new ImRect(new Vector2(x - size, y - size), new Vector2(x + size, y + size));
 
-                    var isHovered = ctx.Hovered && ctx.IO.MousePos.X >= ctx.ContentMin.X + ctx.LeftOffset && keyframeRect.Contains(ctx.IO.MousePos);
+                    var visible = x >= ctx.ContentMin.X + ctx.LeftOffset && x <= ctx.ContentMax.X;
+                    var isHovered = visible && ctx.Hovered && ctx.IO.MousePos.X >= ctx.ContentMin.X + ctx.LeftOffset && keyframeRect.Contains(ctx.IO.MousePos);
                     var isSelected = state.SelectedKeyframes.Contains(new SelectedKeyframe(absoluteIndex, kf.Id));
 
                     if(isHovered && ImGui.IsMouseClicked((ImGuiMouseButton)1))
                     {
+                        if(!isSelected)
+                        {
+                            state.SelectedKeyframes.Clear();
+                            state.SelectedKeyframes.Add(new SelectedKeyframe(absoluteIndex, kf.Id));
+                        }
                         state.ContextKeyframe = kf;
                         state.ContextTrackIndex = absoluteIndex;
                         state.ContextMouseFrame = (int)Math.Round((ctx.IO.MousePos.X - (ctx.ContentMin.X + ctx.LeftOffset)) / state.FramePixelWidth + state.ZoomState.ViewMin);
@@ -504,7 +510,7 @@ public class ImSequencer
                         }
 
                         state.IsDragging = true;
-                        state.MovingPos = (int)ctx.IO.MousePos.X;
+                        state.MovingPos = ctx.IO.MousePos.X;
                         clickedOnKeyframe = true;
                     }
 
@@ -526,7 +532,7 @@ public class ImSequencer
                             ImGui.GetColorU32(ColorKeyframeDefault);
                     }
 
-                    if(x >= ctx.ContentMin.X + ctx.LeftOffset && x <= ctx.ContentMax.X)
+                    if(visible)
                     {
                         var shape = kf.InterpolationMode == InterpolationMode.Step ? KeyframeShape.Square : kf.Shape;
                         switch(shape)
@@ -610,7 +616,7 @@ public class ImSequencer
         var maxY = Math.Max(state.BoxSelectionStart.Y, state.BoxSelectionEnd.Y);
         var selectionRect = new ImRect(new Vector2(minX, minY), new Vector2(maxX, maxY));
 
-        for(var i = 0; i < visibleTracks.Count; i++)
+        for(var i = ctx.FirstRow; i < visibleTracks.Count && i <= ctx.LastRow; i++)
         {
             var track = visibleTracks[i];
             var absoluteIndex = tracks.IndexOf(track);
@@ -622,7 +628,7 @@ public class ImSequencer
                 var kfSize = KeyframeHalfSize * ctx.Scale;
                 var kfRect = new ImRect(new Vector2(x - kfSize, y - kfSize), new Vector2(x + kfSize, y + kfSize));
 
-                if(selectionRect.Overlaps(kfRect))
+                if(x >= ctx.ContentMin.X + ctx.LeftOffset && x <= ctx.ContentMax.X && selectionRect.Overlaps(kfRect))
                     state.SelectedKeyframes.Add(new SelectedKeyframe(absoluteIndex, kf.Id));
             }
         }
@@ -691,7 +697,7 @@ public class ImSequencer
     private static bool ProcessDragging(RenderContext ctx, ImSequencerState state, List<TimelineTrack> tracks, int frameMin, int frameMax)
     {
         ImGui.SetNextFrameWantCaptureMouse(true);
-        var diffX = (int)ctx.IO.MousePos.X - state.MovingPos;
+        var diffX = ctx.IO.MousePos.X - state.MovingPos;
         var diffFrame = (int)Math.Round(diffX / state.FramePixelWidth);
         var ret = false;
 
@@ -723,7 +729,7 @@ public class ImSequencer
                     if(GetTrack(tracks, trackIndex) is { } moved)
                         moved.Keyframes = [.. moved.Keyframes.OrderBy(k => k.Frame)];
 
-                state.MovingPos += (int)Math.Round(diffFrame * state.FramePixelWidth);
+                state.MovingPos += diffFrame * state.FramePixelWidth;
                 ret = true;
             }
         }
@@ -750,7 +756,11 @@ public class ImSequencer
 
                         if(selectedInGroup.Count == 1 && unselectedInGroup.Count != 0)
                             foreach(var kf in unselectedInGroup)
+                            {
+                                selectedInGroup[0].MergeMissing(kf);
                                 toDelete.Add(kf.Id);
+                                ret = true;
+                            }
                     }
                 }
 

@@ -141,6 +141,19 @@ public class TrackKeyframe(int frame, Transform transform)
     public WorldObjectKeyframe? WorldObject { get; set; }
     public WorldObjectComponents WorldObjectComponents { get; set; } = WorldObjectComponents.All;
 
+    // On drop, the moving key wins only for channels it actually animates.
+    public void MergeMissing(TrackKeyframe other)
+    {
+        if(other.Camera is { } camera)
+            MergeCamera(camera, other.CameraComponents & ~CameraComponents);
+        else if(other.Light is { } light)
+            MergeLight(light, other.LightComponents & ~LightComponents);
+        else if(other.WorldObject is { } world)
+            MergeWorldObject(world, other.WorldObjectComponents & ~WorldObjectComponents);
+        else
+            MergeTransform(other.Transform, other.Components & ~Components);
+    }
+
     public void MergeTransform(Transform transform, TransformComponents components)
     {
         var merged = Transform;

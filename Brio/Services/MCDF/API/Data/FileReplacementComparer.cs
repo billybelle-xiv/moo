@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Linq;
 
 namespace Brio.MCDF.API.Data;
 
@@ -15,37 +14,16 @@ public class FileReplacementComparer : IEqualityComparer<FileReplacement>
 
     public bool Equals(FileReplacement? x, FileReplacement? y)
     {
-        if(x == null || y == null) return false;
-        return x.ResolvedPath.Equals(y.ResolvedPath) && CompareLists(x.GamePaths, y.GamePaths);
+        if(ReferenceEquals(x, y)) return true;
+        return x != null && y != null && string.Equals(x.ResolvedPath, y.ResolvedPath, StringComparison.OrdinalIgnoreCase)
+            && x.GamePaths.SetEquals(y.GamePaths);
     }
 
     public int GetHashCode(FileReplacement obj)
     {
-        return HashCode.Combine(obj.ResolvedPath.GetHashCode(StringComparison.OrdinalIgnoreCase), GetOrderIndependentHashCode(obj.GamePaths));
-    }
-
-    private static bool CompareLists(HashSet<string> list1, HashSet<string> list2)
-    {
-        if(list1.Count != list2.Count)
-            return false;
-
-        for(int i = 0; i < list1.Count; i++)
-        {
-            if(!string.Equals(list1.ElementAt(i), list2.ElementAt(i), StringComparison.OrdinalIgnoreCase))
-                return false;
-        }
-
-        return true;
-    }
-
-    private static int GetOrderIndependentHashCode<T>(IEnumerable<T> source) where T : notnull
-    {
-        int hash = 0;
-        foreach(T element in source)
-        {
-            hash = unchecked(hash +
-                EqualityComparer<T>.Default.GetHashCode(element));
-        }
-        return hash;
+        int paths = 0;
+        foreach(var path in obj.GamePaths)
+            paths ^= StringComparer.Ordinal.GetHashCode(path);
+        return HashCode.Combine(StringComparer.OrdinalIgnoreCase.GetHashCode(obj.ResolvedPath), paths);
     }
 }

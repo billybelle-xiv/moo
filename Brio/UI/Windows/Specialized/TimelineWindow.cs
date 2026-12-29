@@ -90,8 +90,15 @@ public class TimelineWindow : Window, IDisposable
         ImGui.SameLine();
         ImGui.SetNextItemWidth(120f * ImGuiHelpers.GlobalScale);
         var max = _timelineService.FrameMax;
-        if(ImGui.DragInt("Length", ref max, 1f, _timelineService.FrameMin + 1, 10000))
-            _timelineService.FrameMax = Math.Max(_timelineService.FrameMin + 1, max);
+        if(ImGui.DragInt("Length", ref max, 1f, _timelineService.FrameMin + 1, TimelineService.FrameLimit))
+        {
+            _timelineService.FrameMax = Math.Clamp(max, _timelineService.FrameMin + 1, TimelineService.FrameLimit);
+            if(_timelineService.CurrentFrame > _timelineService.FrameMax)
+            {
+                _timelineService.CurrentFrame = _timelineService.FrameMax;
+                _timelineService.ApplyCurrentFrame(true);
+            }
+        }
         ImBrio.AttachToolTip("Length in Frames");
 
         var style = ImGui.GetStyle();

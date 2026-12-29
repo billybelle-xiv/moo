@@ -35,6 +35,7 @@ public abstract class ItemEntryBase : EntryBase
     public abstract object? Load();
 
     public virtual bool EditAble { get; }
+    protected virtual void RenameTag(string? previous, string tag) { }
     public virtual void AddTag(string tag) { }
     public virtual void RemoveTag(string tag) { }
     public virtual void OpenEditDetails() { }
@@ -185,8 +186,9 @@ public abstract class ItemEntryBase : EntryBase
                 if(_tagName.Length > 0 && _tagName != Author) // an empty name would only delete the old tag
                 {
                     if(_tagAction == TagAction.Rename && _contextSource != null)
-                        RemoveTag(_contextSource.Name);
-                    AddTag(_tagName);
+                        RenameTag(_contextSource.Name, _tagName);
+                    else
+                        AddTag(_tagName);
                 }
                 ImGui.CloseCurrentPopup();
             }

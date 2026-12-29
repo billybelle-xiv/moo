@@ -63,10 +63,9 @@ internal static class SceneFiles
         {
             if(working == canonical) return;
             var owner = Locate(canonical);
-            if(File.Exists(owner))
-                File.Delete(working);
-            else
-                File.Move(working, canonical);
+            // A matching name alone does not prove an older archive survived
+            // intact. Atomically replace it with the newly verified bytes.
+            File.Move(working, owner, true);
             Aliases[working] = canonical;
             lock(Queue)
                 if(Session.Contains(Path.GetFileName(working))) Session.Add(name);
@@ -170,21 +169,34 @@ internal static class SceneFiles
                         // An explicit import was verified during extraction. Keep
                         // the original untouched and cache only one private copy.
                         var copy = Locate(Path.Combine(_autos, f.Value));
-                        if(!File.Exists(copy)) CopyAtomic(f.Key, copy);
+                        if(!File.Exists(copy)) CopyAtomic(f.Key, copy, f.Value);
                         return copy;
                     }).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
                     foreach(var source in sources)
                         if(!File.Exists(source))
                             throw new FileNotFoundException("An actor's MCDF is unavailable. Retry once the look has loaded.", source);
                     Directory.CreateDirectory(folder);
-                    foreach(var source in sources) Store(source, folder, auto, export);
-                    SafeFile.Write(path, bytes, keepOld);
+                    var rollback = new Stack<Action>();
+                    try
+                    {
+                        foreach(var source in sources) Store(source, folder, auto, export, rollback);
+                        SafeFile.Write(path, bytes, keepOld);
+                    }
+                    catch
+                    {
+                        foreach(var undo in rollback)
+                        {
+                            try { undo(); }
+                            catch(Exception ex) { Brio.Log.Warning(ex, "Could not roll back a snapshot transfer."); }
+                        }
+                        throw;
+                    }
                 }
             });
         }
     }
 
-    private static void Store(string source, string folder, bool auto, bool export)
+    private static void Store(string source, string folder, bool auto, bool export, Stack<Action> rollback)
     {
         var name = Path.GetFileName(source);
         var assets = Path.Combine(folder, Assets);
@@ -194,7 +206,11 @@ internal static class SceneFiles
         // deserializing every autosave. They never contain arbitrary file paths.
         if(auto)
         {
-            File.WriteAllBytes(target + ".ref", Array.Empty<byte>());
+            if(!File.Exists(target + ".ref"))
+            {
+                File.WriteAllBytes(target + ".ref", Array.Empty<byte>());
+                rollback.Push(() => File.Delete(target + ".ref"));
+            }
             if(Path.GetDirectoryName(source) != _autos)
             {
                 Locations[name] = source;
@@ -204,23 +220,38 @@ internal static class SceneFiles
         if(!File.Exists(target))
         {
             if(!export && source.StartsWith(_autos + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            {
                 File.Move(source, target);
+                rollback.Push(() => File.Move(target, source));
+            }
             else
             {
                 // Save As must leave the other project self-contained.
                 CopyAtomic(source, target);
+                rollback.Push(() => File.Delete(target));
             }
         }
         if(!export) Locations[name] = target;
     }
 
-    private static void CopyAtomic(string source, string target)
+    private static void CopyAtomic(string source, string target, string? expected = null)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         var temp = target + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
             File.Copy(source, temp);
+            if(expected != null)
+            {
+                // An imported file can change between Load and Save As.
+                using var input = File.OpenRead(temp);
+                using var stream = new K4os.Compression.LZ4.Legacy.LZ4Stream(input, K4os.Compression.LZ4.Legacy.LZ4StreamMode.Decompress);
+                using var reader = new BinaryReader(stream);
+                var manifest = API.Data.MareCharaFileHeader.FromBinaryReader(temp, reader)?.CharaFileData;
+                if(manifest == null || ContentName(manifest.ToByteArray()) != expected)
+                    throw new InvalidDataException("The imported MCDF changed after loading.");
+                VerifiedMcdf.ReadPayload(stream, manifest);
+            }
             File.Move(temp, target);
         }
         finally { File.Delete(temp); }

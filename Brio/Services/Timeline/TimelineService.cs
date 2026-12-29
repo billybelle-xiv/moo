@@ -36,6 +36,7 @@ public class TimelineService : MediatorSubscriberBase
         set => _currentTime = value;
     }
 
+    internal const int FrameLimit = 10000;
     public int FrameMin { get; set; }
     public int FrameMax { get; set; } = 100;
     public bool IsPlaying { get; private set; }

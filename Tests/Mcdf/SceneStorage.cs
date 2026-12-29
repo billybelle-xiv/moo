@@ -42,7 +42,15 @@ internal static class SceneStorage
         writer.SetResult();
         await pending;
         if(Read(Auto(0)) != "original") throw new Exception("Lost in-flight snapshot");
+        var good = File.ReadAllBytes(Auto(0));
+        foreach(var invalid in new[] { good[..^1], good[..15], good.ToArray() })
+        {
+            if(invalid.Length == good.Length) Array.Clear(invalid, "BRIOSCN".Length + sizeof(int), sizeof(int));
+            try { service.Deserialize(invalid); throw new Exception("Accepted malformed scene"); }
+            catch(InvalidDataException) { }
+        }
         await Task.WhenAll(Enumerable.Range(1, 19).Select(n => Save(Auto(n), true, source)));
+        File.WriteAllText(Directory.GetFiles(autos, "*.mcdf", SearchOption.AllDirectories).Single(), "bad");
         var duplicate = (string)Call("Reserve")!;
         File.WriteAllText(duplicate, "original");
         Call("Identify", duplicate, "verified manifest"u8.ToArray());
@@ -52,6 +60,12 @@ internal static class SceneStorage
         Call("RemoveFolder", Path.GetDirectoryName(Auto(0))!, true);
         if(Read(Auto(19)) != "original" || Count(autos) != 1) throw new Exception("Rotation lost the only file");
         var project = Project("Test");
+        Directory.CreateDirectory(project + ".new");
+        try { await Save(project, false, source); throw new Exception("Write should fail"); }
+        catch(UnauthorizedAccessException) { }
+        catch(IOException) { }
+        if(Count(autos) != 1 || Read(Auto(4)) != "original") throw new Exception("Failed promotion lost the source");
+        Directory.Delete(project + ".new");
         await Save(project, false, source);
         await Save(Auto(20), true, source);
         if(Count(autos) != 0 || Count(root) != 1 || Read(Auto(1)) != "original" || Read(project) != "original")
@@ -75,15 +89,23 @@ internal static class SceneStorage
         await (Task)store.GetField("_tail", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
         if(Count(autos) != 0 || Read(Project("Copy")) != "changed") throw new Exception("Cleanup failed");
         var import = Path.Combine(root, "import.mcdf");
-        File.WriteAllText(import, "manual");
-        Call("RegisterImport", import, "import manifest"u8.ToArray());
+        var manifest = new Brio.MCDF.API.Data.MareCharaFileData { GlamourerData = "manual" };
+        Call("RegisterImport", import, manifest.ToByteArray());
+        void WriteImport() => Brio.MCDF.Game.Services.VerifiedMcdf.Write(import, manifest, _ => null, null);
+        manifest.GlamourerData = "different";
+        WriteImport();
+        try { await Save(Auto(42), true, import); throw new Exception("Changed import was silently accepted"); }
+        catch(InvalidDataException) { }
+        manifest.GlamourerData = "manual";
+        WriteImport();
+        var originalBytes = File.ReadAllBytes(import);
         await Save(Auto(42), true, import);
         await Save(Auto(43), true, import);
         if(Count(autos) != 1) throw new Exception("Duplicate import");
         await Save(Project("Imported"), false, import);
-        if(File.ReadAllText(import) != "manual" || Count(autos) != 0) throw new Exception("Moved external original");
+        if(!File.ReadAllBytes(import).SequenceEqual(originalBytes) || Count(autos) != 0) throw new Exception("Moved external original");
         File.Delete(import);
-        if(Read(Auto(42)) != "manual" || Read(Project("Imported")) != "manual") throw new Exception("Dependent on original");
+        if(Read(Auto(42)) != Read(Project("Imported"))) throw new Exception("Dependent on original");
         Console.WriteLine("PASS independent imports, pending saves, duplicate captures, cold lookup, cleanup, shared autosaves, rotation, promotion, save as, backups and owner deletion");
     }
 }

@@ -608,7 +608,6 @@ public class LibraryWindow : Window, IDisposable
     private void ClearFilters()
     {
         ClearSearchText();
-        _searchFilter.Clear();
         TagFilter.Clear();
 
         TryRefresh(true);
@@ -733,7 +732,6 @@ public class LibraryWindow : Window, IDisposable
                                 if(ImBrio.FontIconButton(FontAwesomeIcon.TimesCircle))
                                 {
                                     ClearSearchText();
-                                    _searchFilter.Clear();
                                     TagFilter.Clear();
                                     _searchNeedsFocus = true;
                                     TryRefresh(true);
@@ -832,6 +830,7 @@ public class LibraryWindow : Window, IDisposable
 
     private void ClearSearchText()
     {
+        _searchFilter.Clear();
         _searchText = string.Empty;
         _searchTextNeedsClear = true;
     }
@@ -843,13 +842,8 @@ public class LibraryWindow : Window, IDisposable
             _searchTextNeedsClear = false;
             _searchText = string.Empty;
 
-            // clear the search input buffer
-            data.BufTextLen = 0;
-            data.BufSize = 256 + 1;
-            data.CursorPos = 0;
-            data.SelectionStart = 0;
-            data.SelectionEnd = 0;
-            data.BufDirty = 1;
+            if(data.BufTextLen > 0)
+                data.DeleteChars(0, data.BufTextLen);
         }
 
         return 1;

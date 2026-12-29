@@ -15,6 +15,6 @@ public class FileCacheEntity(string hash, string path, string lastModifiedDateTi
 
     public void SetResolvedFilePath(string filePath)
     {
-        ResolvedFilepath = filePath.ToLowerInvariant().Replace("\\\\", "\\", StringComparison.Ordinal);
+        ResolvedFilepath = filePath;
     }
 }

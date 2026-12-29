@@ -2,12 +2,10 @@ using Brio.Config;
 using Brio.Core;
 using Brio.IPC;
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Threading;
 
 namespace Brio.MCDF.Game.FileCache;
 
@@ -17,26 +15,18 @@ public class FileCacheService : IDisposable
     public const string PenumbraPrefix = "{penumbra}";
     public const string CsvSplit = "|";
 
-    private readonly ConfigurationService _configurationService;
     private readonly PenumbraService _penumbraService;
 
-    private readonly ConcurrentDictionary<string, List<FileCacheEntity>> _fileCaches = new(StringComparer.Ordinal);
-    private readonly SemaphoreSlim _getCachesByPathsSemaphore = new(1, 1);
+    private readonly Dictionary<string, List<FileCacheEntity>> _fileCaches = new(StringComparer.OrdinalIgnoreCase);
+    private readonly object _gate = new();
 
-    public string TempPath => Path.Join(Path.GetTempPath(), "Brio");
+    public string TempPath { get; } = Path.Join(Path.GetTempPath(), "Brio", Guid.NewGuid().ToString("N"));
 
-    public string CacheFolder => GetTempPath(); //_configurationService.Configuration.MCDF.CacheFolder;
+    public string CacheFolder => GetTempPath();
 
     public FileCacheService(ConfigurationService configurationService, PenumbraService penumbraService)
     {
-        _configurationService = configurationService;
         _penumbraService = penumbraService;
-
-
-        //if(_configurationService.Configuration.MCDF.CacheFolder.IsNullOrEmpty())
-        //{
-        //    _configurationService.Configuration.MCDF.CacheFolder = TempPath;
-        //}
     }
 
     private string GetTempPath()
@@ -76,12 +66,11 @@ public class FileCacheService : IDisposable
             entries.Add(fileCache);
         }
     }
-    public void RemoveHashedFile(string hash, string prefixedFilePath)
+    private void RemoveHashedFile(string hash, string prefixedFilePath)
     {
         if(_fileCaches.TryGetValue(hash, out var caches))
         {
-            var removedCount = caches?.RemoveAll(c => string.Equals(c.PrefixedFilePath, prefixedFilePath, StringComparison.Ordinal));
-            Brio.Log.Debug("Removed from DB: {count} file(s) with hash {hash} and file cache {path}", removedCount!, hash, prefixedFilePath);
+            caches?.RemoveAll(c => string.Equals(c.PrefixedFilePath, prefixedFilePath, StringComparison.Ordinal));
 
             if(caches?.Count == 0)
             {
@@ -99,7 +88,7 @@ public class FileCacheService : IDisposable
             return null;
         }
 
-        if(!string.Equals(file.LastWriteTimeUtc.Ticks.ToString(CultureInfo.InvariantCulture), fileCache.LastModifiedDateTicks, StringComparison.Ordinal))
+        if(file.Length != fileCache.Size || !string.Equals(file.LastWriteTimeUtc.Ticks.ToString(CultureInfo.InvariantCulture), fileCache.LastModifiedDateTicks, StringComparison.Ordinal))
         {
             UpdateHashedFile(fileCache);
         }
@@ -107,7 +96,7 @@ public class FileCacheService : IDisposable
         return fileCache;
     }
 
-    public void UpdateHashedFile(FileCacheEntity fileCache, bool computeProperties = true)
+    private void UpdateHashedFile(FileCacheEntity fileCache, bool computeProperties = true)
     {
         //Brio.Log.Debug("Updating hash for {path}", fileCache.ResolvedFilepath);
         var oldHash = fileCache.Hash;
@@ -115,59 +104,48 @@ public class FileCacheService : IDisposable
         if(computeProperties)
         {
             var fi = new FileInfo(fileCache.ResolvedFilepath);
-            fileCache.Size = fi.Length;
+            var size = fi.Length;
+            var hash = BLAKE3.HashFile(fileCache.ResolvedFilepath);
+            fileCache.Size = size;
             fileCache.CompressedSize = null;
-            fileCache.Hash = BLAKE3.HashFile(fileCache.ResolvedFilepath);
+            fileCache.Hash = hash;
             fileCache.LastModifiedDateTicks = fi.LastWriteTimeUtc.Ticks.ToString(CultureInfo.InvariantCulture);
         }
         RemoveHashedFile(oldHash, prefixedPath);
         AddHashedFile(fileCache);
     }
 
-    public FileCacheEntity? CreateFileEntry(string path)
+    private static string? Prefix(string path, string? root, string prefix)
     {
-        FileInfo fi = new(path);
-        if(!fi.Exists) return null;
-        //Brio.Log.Verbose("Creating file entry for {path}", path);
-        var fullName = fi.FullName.ToLowerInvariant();
-        var modDir = _penumbraService.ModDirectory;
-        if(!string.IsNullOrEmpty(modDir) && fullName.Contains(modDir.ToLowerInvariant(), StringComparison.Ordinal))
-        {
-            string prefixedPath = fullName.Replace(modDir.ToLowerInvariant(), PenumbraPrefix + "\\", StringComparison.Ordinal).Replace("\\\\", "\\", StringComparison.Ordinal);
-            return CreateFileCacheEntity(fi, prefixedPath);
-        }
-
-        // Sync services (Mare etc.) resolve files outside Penumbra's mod folder.
-        // Old code returned null here, so those files never got a hash and were dropped
-        // from the MCDF (e.g. 61 of ~600). Copy into Brio cache and hash so export includes them.
-        try
-        {
-            var hash = BLAKE3.HashFile(fi.FullName);
-            var dest = Path.Combine(CacheFolder, $"ext_{hash}.bin");
-            if(!File.Exists(dest))
-                File.Copy(fi.FullName, dest, overwrite: false);
-            var destFi = new FileInfo(dest);
-            var cachePrefixed = destFi.FullName.ToLowerInvariant()
-                .Replace(CacheFolder.ToLowerInvariant(), CachePrefix + "\\", StringComparison.Ordinal)
-                .Replace("\\\\", "\\", StringComparison.Ordinal);
-            return CreateFileCacheEntity(destFi, cachePrefixed, hash);
-        }
-        catch(Exception ex)
-        {
-            Brio.Log.Warning(ex, "Couldn't cache external mod file {path}", path);
+        if(string.IsNullOrWhiteSpace(root)) return null;
+        var relative = Path.GetRelativePath(root, path);
+        if(Path.IsPathRooted(relative) || relative == ".." || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
             return null;
-        }
+        return Path.Combine(prefix, relative);
     }
 
-    public FileCacheEntity? CreateCacheEntry(string path)
+    private FileCacheEntity? CreateFileEntry(string path, string? prefixed)
     {
-        FileInfo fi = new(path);
+        var fi = new FileInfo(path);
         if(!fi.Exists) return null;
-        //Brio.Log.Verbose("Creating cache entry for {path}", path);
-        var fullName = fi.FullName.ToLowerInvariant();
-        if(!fullName.Contains(CacheFolder.ToLowerInvariant(), StringComparison.Ordinal)) return null;
-        string prefixedPath = fullName.Replace(CacheFolder.ToLowerInvariant(), CachePrefix + "\\", StringComparison.Ordinal).Replace("\\\\", "\\", StringComparison.Ordinal);
-        return CreateFileCacheEntity(fi, prefixedPath);
+        if(prefixed != null) return CreateFileCacheEntity(fi, prefixed);
+
+        // Sync files may be evicted while an export is queued. Keep a private
+        // copy and publish only after the copy completed and the hash matches.
+        var hash = BLAKE3.HashFile(fi.FullName);
+        var dest = Path.Combine(CacheFolder, $"ext_{hash}.bin");
+        if(!File.Exists(dest) || BLAKE3.HashFile(dest) != hash)
+        {
+            var temp = dest + ".new";
+            try
+            {
+                File.Copy(fi.FullName, temp, true);
+                if(BLAKE3.HashFile(temp) != hash) throw new IOException("Mod changed while caching.");
+                File.Move(temp, dest, true);
+            }
+            finally { File.Delete(temp); }
+        }
+        return CreateFileCacheEntity(new FileInfo(dest), Path.Combine(CachePrefix, Path.GetFileName(dest)), hash);
     }
 
     private FileCacheEntity? CreateFileCacheEntity(FileInfo fileInfo, string prefixedPath, string? hash = null)
@@ -177,97 +155,58 @@ public class FileCacheService : IDisposable
         entity = ReplacePathPrefixes(entity);
         AddHashedFile(entity);
         var result = GetValidatedFileCache(entity);
-        Brio.Log.Verbose("Creating cache entity for {name} success: {success}", fileInfo.FullName, (result != null));
         return result;
     }
 
     public FileCacheEntity? GetFileCacheByHash(string hash)
     {
-        if(_fileCaches.TryGetValue(hash, out var hashes))
+        lock(_gate)
         {
-            var item = hashes.OrderBy(p => p.PrefixedFilePath.Contains(PenumbraPrefix) ? 0 : 1).FirstOrDefault();
-            if(item != null) return GetValidatedFileCache(item);
+            if(!_fileCaches.TryGetValue(hash, out var hashes)) return null;
+            // Validation can remove or reindex an entry. Try every remaining
+            // candidate for the requested content, in local-first order.
+            foreach(var item in hashes.OrderBy(p => p.IsCacheEntry).ToArray())
+            {
+                var valid = GetValidatedFileCache(item);
+                if(valid != null && string.Equals(valid.Hash, hash, StringComparison.OrdinalIgnoreCase))
+                    return valid;
+            }
+            return null;
         }
-        return null;
     }
-    private FileCacheEntity? GetFileCacheByPath(string path)
-    {
-        var cleanedPath = path.Replace("/", "\\", StringComparison.OrdinalIgnoreCase).ToLowerInvariant()
-            .Replace(_penumbraService.ModDirectory!.ToLowerInvariant(), "", StringComparison.OrdinalIgnoreCase);
-        var entry = _fileCaches.SelectMany(v => v.Value).FirstOrDefault(f => f.ResolvedFilepath.EndsWith(cleanedPath, StringComparison.OrdinalIgnoreCase));
 
-        if(entry == null)
-        {
-            Brio.Log.Debug("Found no entries for {path}", cleanedPath);
-            return CreateFileEntry(path);
-        }
-
-        var validatedCacheEntry = GetValidatedFileCache(entry);
-
-        return validatedCacheEntry;
-    }
     public Dictionary<string, FileCacheEntity?> GetFileCachesByPaths(string[] paths)
     {
-        _getCachesByPathsSemaphore.Wait();
-
-        try
+        lock(_gate)
         {
-            var cleanedPaths = paths.Distinct(StringComparer.OrdinalIgnoreCase).ToDictionary(p => p,
-                p => p.Replace("/", "\\", StringComparison.OrdinalIgnoreCase)
-                    .Replace(_penumbraService.ModDirectory!, _penumbraService.ModDirectory!.EndsWith('\\') ? PenumbraPrefix + '\\' : PenumbraPrefix, StringComparison.OrdinalIgnoreCase)
-                    .Replace(CacheFolder, CacheFolder.EndsWith('\\') ? CachePrefix + '\\' : CachePrefix, StringComparison.OrdinalIgnoreCase)
-                    .Replace("\\\\", "\\", StringComparison.Ordinal),
-                StringComparer.OrdinalIgnoreCase);
-
-            Dictionary<string, FileCacheEntity?> result = new(StringComparer.OrdinalIgnoreCase);
-
-            var dict = new Dictionary<string, FileCacheEntity>(StringComparer.OrdinalIgnoreCase);
-            foreach(var known in _fileCaches.SelectMany(f => f.Value))
-                dict[known.PrefixedFilePath] = known; // the same file twice (it changed in between) isn't an error
-
-            foreach(var entry in cleanedPaths)
+            var known = new Dictionary<string, FileCacheEntity>(StringComparer.OrdinalIgnoreCase);
+            foreach(var entry in _fileCaches.Values.SelectMany(entries => entries))
+                known[entry.PrefixedFilePath] = entry;
+            var result = new Dictionary<string, FileCacheEntity?>(StringComparer.OrdinalIgnoreCase);
+            foreach(var path in paths.Distinct(StringComparer.OrdinalIgnoreCase))
             {
-                //_logger.LogDebug("Checking {path}", entry.Value);
-
-                if(dict.TryGetValue(entry.Value, out var entity))
-                {
-                    var validatedCache = GetValidatedFileCache(entity);
-                    result.Add(entry.Key, validatedCache);
-                }
-                else
-                {
-                    if(!entry.Value.Contains(CachePrefix, StringComparison.Ordinal))
-                        result.Add(entry.Key, CreateFileEntry(entry.Key));
-                    else
-                        result.Add(entry.Key, CreateCacheEntry(entry.Key));
-                }
+                var prefixed = Prefix(path, TempPath, CachePrefix) ?? Prefix(path, _penumbraService.ModDirectory, PenumbraPrefix);
+                result[path] = prefixed != null && known.TryGetValue(prefixed, out var entity)
+                    ? GetValidatedFileCache(entity) : CreateFileEntry(path, prefixed);
             }
-
             return result;
-        }
-        finally
-        {
-            _getCachesByPathsSemaphore.Release();
         }
     }
 
     private FileCacheEntity ReplacePathPrefixes(FileCacheEntity fileCache)
     {
-        if(fileCache.PrefixedFilePath.StartsWith(PenumbraPrefix, StringComparison.OrdinalIgnoreCase))
-        {
-            fileCache.SetResolvedFilePath(fileCache.PrefixedFilePath.Replace(PenumbraPrefix, _penumbraService.ModDirectory, StringComparison.Ordinal));
-        }
-        else if(fileCache.PrefixedFilePath.StartsWith(CachePrefix, StringComparison.OrdinalIgnoreCase))
-        {
-            fileCache.SetResolvedFilePath(fileCache.PrefixedFilePath.Replace(CachePrefix, TempPath, StringComparison.Ordinal));
-        }
-
+        var prefix = fileCache.IsCacheEntry ? CachePrefix : PenumbraPrefix;
+        var root = fileCache.IsCacheEntry ? TempPath : _penumbraService.ModDirectory;
+        fileCache.SetResolvedFilePath(string.IsNullOrEmpty(root) ? string.Empty
+            : Path.Combine(root, fileCache.PrefixedFilePath[(prefix.Length + 1)..]));
         return fileCache;
     }
+
     private FileCacheEntity? GetValidatedFileCache(FileCacheEntity fileCache)
     {
         var resultingFileCache = ReplacePathPrefixes(fileCache);
         //Brio.Log.Debug("Validating {path}", fileCache.PrefixedFilePath);
+        if(string.IsNullOrEmpty(resultingFileCache.ResolvedFilepath)) return null;
         resultingFileCache = Validate(resultingFileCache);
         return resultingFileCache;
     }

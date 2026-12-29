@@ -28,7 +28,7 @@ public class ReferenceImageEntity : Entity
     public override EntityFlags Flags => EntityFlags.HasContextButton | EntityFlags.DefaultOpen | EntityFlags.AllowOutsideGpose;
     public override int ContextButtonCount => 1;
 
-    public ReferenceImageEntity(string imagePath, IServiceProvider serviceProvider) : base($"ref_image_{imagePath.GetHashCode()}", serviceProvider)
+    public ReferenceImageEntity(string imagePath, IServiceProvider serviceProvider) : base($"ref_image_{Guid.NewGuid():N}", serviceProvider)
     {
         Path = imagePath;
         FriendlyName = System.IO.Path.GetFileNameWithoutExtension(imagePath);

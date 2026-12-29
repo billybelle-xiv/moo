@@ -692,9 +692,10 @@ public class MCDFService : IDisposable
         // wait until chara is not drawing and present so nothing spontaneously explodes
         await _actorRedrawService.WaitForDrawing(playerRelatedObject).ConfigureAwait(false);
         int totalWaitTime = 10000;
-        while(!await _dalamudService.IsObjectPresentAsync(playerRelatedObject).ConfigureAwait(false) && totalWaitTime > 0)
+        while(!await _dalamudService.IsObjectPresentAsync(playerRelatedObject).ConfigureAwait(false))
         {
-            Brio.Log.Debug("Character is null but it shouldn't be, waiting");
+            if(totalWaitTime <= 0)
+                throw new TimeoutException("Actor disappeared during MCDF capture.");
             await Task.Delay(50, ct).ConfigureAwait(false);
             totalWaitTime -= 50;
         }
@@ -830,7 +831,8 @@ public class MCDFService : IDisposable
         if(toCompute.Length > 0)
         {
             Brio.Log.Verbose("Getting Hashes for {amount} Files", toCompute.Length);
-            var computedPaths = _fileCacheService.GetFileCachesByPaths(toCompute.Select(c => c.ResolvedPath).ToArray());
+            var paths = toCompute.Select(c => c.ResolvedPath).ToArray();
+            var computedPaths = await Task.Run(() => _fileCacheService.GetFileCachesByPaths(paths), ct).ConfigureAwait(false);
             foreach(var file in toCompute)
             {
                 ct.ThrowIfCancellationRequested();
@@ -877,16 +879,16 @@ public class MCDFService : IDisposable
         if(boneIndices.All(u => u.Value.Count == 0)) return;
 
         int noValidationFailed = 0;
-        foreach(var file in fragment.FileReplacements.Where(f => !f.IsFileSwap && f.GamePaths.First().EndsWith("pap", StringComparison.OrdinalIgnoreCase)).ToList())
+        foreach(var file in fragment.FileReplacements.Where(f => !f.IsFileSwap && f.GamePaths.Any(p => p.EndsWith(".pap", StringComparison.OrdinalIgnoreCase))).ToList())
         {
             ct.ThrowIfCancellationRequested();
 
-            var skeletonIndices = await _framework.RunOnFrameworkThread(() => GetBoneIndicesFromPap(file.Hash)).ConfigureAwait(false);
+            var skeletonIndices = await GetBoneIndicesFromPap(file.Hash, ct).ConfigureAwait(false);
             bool validationFailed = false;
             if(skeletonIndices != null)
             {
                 // 105 is the maximum vanilla skellington spoopy bone index
-                if(skeletonIndices.All(k => k.Value.Max() <= 105))
+                if(skeletonIndices.All(k => k.Value.Count == 0 || k.Value.Max() <= 105))
                 {
                     Brio.Log.Verbose("All indices of {path} are <= 105, ignoring", file.ResolvedPath);
                     continue;
@@ -896,7 +898,7 @@ public class MCDFService : IDisposable
 
                 foreach(var boneCount in skeletonIndices.Select(k => k).ToList())
                 {
-                    if(boneCount.Value.Max() > boneIndices.SelectMany(b => b.Value).Max())
+                    if(boneCount.Value.Count > 0 && boneCount.Value.Max() > boneIndices.SelectMany(b => b.Value).Max())
                     {
                         Brio.Log.Debug("Found more bone indices on the animation {path} skeleton {skl} (max indice {idx}) than on any player related skeleton (max indice {idx2})",
                              file.ResolvedPath, boneCount.Key, boneCount.Value.Max(), boneIndices.SelectMany(b => b.Value).Max());
@@ -979,8 +981,9 @@ public class MCDFService : IDisposable
     {
         if(handler.Address == nint.Zero) return null;
         var chara = (CharacterBase*)(((Character*)handler.Address)->GameObject.DrawObject);
-        if(chara->GetModelType() != CharacterBase.ModelType.Human) return null;
+        if(chara == null || chara->GetModelType() != CharacterBase.ModelType.Human || chara->Skeleton == null) return null;
         var resHandles = chara->Skeleton->SkeletonResourceHandles;
+        if(resHandles == null) return null;
         Dictionary<string, List<ushort>> outputIndices = [];
         try
         {
@@ -988,8 +991,9 @@ public class MCDFService : IDisposable
             {
                 var handle = *(resHandles + i);
                 //Brio.Log.Verbose("Iterating over SkeletonResourceHandle #{i}:{x}", i, ((nint)handle).ToString("X"));
-                if((nint)handle == nint.Zero) continue;
+                if(handle == null || handle->HavokSkeleton == null) continue;
                 var curBones = handle->BoneCount;
+                if(curBones > handle->HavokSkeleton->Bones.Length) return null;
                 // this is unrealistic, the filename shouldn't ever be that long
                 if(handle->FileName.Length > 1024) continue;
                 var skeletonName = handle->FileName.ToString();
@@ -999,26 +1003,49 @@ public class MCDFService : IDisposable
                 {
                     var boneName = handle->HavokSkeleton->Bones[boneIdx].Name.String;
                     if(boneName == null) continue;
-                    outputIndices[skeletonName].Add((ushort)(boneIdx + 1));
+                    outputIndices[skeletonName].Add(boneIdx);
                 }
             }
         }
         catch(Exception ex)
         {
             Brio.Log.Warning(ex, "Could not process skeleton data");
+            return null;
         }
 
         return (outputIndices.Count != 0 && outputIndices.Values.All(u => u.Count > 0)) ? outputIndices : null;
     }
 
-    public unsafe Dictionary<string, List<ushort>>? GetBoneIndicesFromPap(string hash)
+    private async Task<Dictionary<string, List<ushort>>?> GetBoneIndicesFromPap(string hash, CancellationToken ct)
     {
-        if(_configurationService.Configuration.MCDF.DataStorage.BonesDictionary.TryGetValue(hash, out var bones)) return bones;
+        var known = await _framework.RunOnFrameworkThread(() =>
+            _configurationService.Configuration.MCDF.DataStorage.BonesDictionary.GetValueOrDefault(hash)).ConfigureAwait(false);
+        // Older builds cached failed reads and converted unmapped tracks (-1) to 65535.
+        if(known is { Count: > 0 } && known.Values.All(indices => !indices.Contains(ushort.MaxValue)))
+            return known;
 
-        var cacheEntity = _fileCacheService.GetFileCacheByHash(hash);
-        if(cacheEntity == null) return null;
+        // Keep the framework thread out of the cache lock and disk work.
+        return await Task.Run(async () =>
+        {
+            var path = _fileCacheService.GetFileCacheByHash(hash)?.ResolvedFilepath;
+            if(path == null) return null;
+            var data = ReadHavokData(path);
+            if(data == null) return null;
+            var temp = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".hkx");
+            try
+            {
+                await File.WriteAllBytesAsync(temp, data, ct).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
+                return await _framework.RunOnFrameworkThread(() => ParseBindings(hash, temp)).ConfigureAwait(false);
+            }
+            finally { File.Delete(temp); }
+        }, ct).ConfigureAwait(false);
+    }
 
-        using BinaryReader reader = new BinaryReader(File.Open(cacheEntity.ResolvedFilepath, FileMode.Open, FileAccess.Read, FileShare.Read));
+    private static byte[]? ReadHavokData(string path)
+    {
+        using var reader = new BinaryReader(File.OpenRead(path));
+        if(reader.BaseStream.Length < 26) return null;
 
         // most of this shit is from vfxeditor, surely nothing will change in the pap format :copium:
         reader.ReadInt32(); // ignore
@@ -1032,19 +1059,23 @@ public class MCDFService : IDisposable
         reader.ReadInt32(); // ignore
         var havokPosition = reader.ReadInt32();
         var footerPosition = reader.ReadInt32();
+        if(havokPosition < reader.BaseStream.Position || footerPosition > reader.BaseStream.Length || footerPosition <= havokPosition)
+            return null;
         var havokDataSize = footerPosition - havokPosition;
         reader.BaseStream.Position = havokPosition;
         var havokData = reader.ReadBytes(havokDataSize);
-        if(havokData.Length <= 8) return null; // no havok data
+        return havokData.Length == havokDataSize && havokData.Length > 8 ? havokData : null;
+    }
+
+    private unsafe Dictionary<string, List<ushort>>? ParseBindings(string hash, string tempHavokDataPath)
+    {
 
         var output = new Dictionary<string, List<ushort>>(StringComparer.OrdinalIgnoreCase);
-        var tempHavokDataPath = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName()) + ".hkx";
+        FFXIVClientStructs.Havok.Common.Serialize.Resource.hkResource* resource = null;
         var tempHavokDataPathAnsi = Marshal.StringToHGlobalAnsi(tempHavokDataPath);
 
         try
         {
-            File.WriteAllBytes(tempHavokDataPath, havokData);
-
             var loadoptions = stackalloc hkSerializeUtil.LoadOptions[1];
             loadoptions->TypeInfoRegistry = hkBuiltinTypeRegistry.Instance()->GetTypeInfoRegistry();
             loadoptions->ClassNameRegistry = hkBuiltinTypeRegistry.Instance()->GetClassNameRegistry();
@@ -1053,7 +1084,7 @@ public class MCDFService : IDisposable
                 Storage = (int)(hkSerializeUtil.LoadOptionBits.Default)
             };
 
-            var resource = hkSerializeUtil.LoadFromFile((byte*)tempHavokDataPathAnsi, null, loadoptions);
+            resource = hkSerializeUtil.LoadFromFile((byte*)tempHavokDataPathAnsi, null, loadoptions);
             if(resource == null)
             {
                 throw new InvalidOperationException("Resource was null after loading");
@@ -1063,19 +1094,22 @@ public class MCDFService : IDisposable
             fixed(byte* n1 = rootLevelName)
             {
                 var container = (hkRootLevelContainer*)resource->GetContentsPointer(n1, hkBuiltinTypeRegistry.Instance()->GetTypeInfoRegistry());
+                if(container == null) return null;
                 var animationName = @"hkaAnimationContainer"u8;
                 fixed(byte* n2 = animationName)
                 {
                     var animContainer = (hkaAnimationContainer*)container->findObjectByName(n2, null);
+                    if(animContainer == null) return null;
                     for(int i = 0; i < animContainer->Bindings.Length; i++)
                     {
                         var binding = animContainer->Bindings[i].ptr;
+                        if(binding == null) return null;
                         var boneTransform = binding->TransformTrackToBoneIndices;
                         string name = binding->OriginalSkeletonName.String! + "_" + i;
                         output[name] = [];
                         for(int boneIdx = 0; boneIdx < boneTransform.Length; boneIdx++)
                         {
-                            output[name].Add((ushort)boneTransform[boneIdx]);
+                            if(boneTransform[boneIdx] >= 0) output[name].Add((ushort)boneTransform[boneIdx]);
                         }
                         output[name].Sort();
                     }
@@ -1085,11 +1119,12 @@ public class MCDFService : IDisposable
         catch(Exception ex)
         {
             Brio.Log.Warning(ex, "Could not load havok file in {path}", tempHavokDataPath);
+            return null;
         }
         finally
         {
+            if(resource != null) resource->RemoveReference();
             Marshal.FreeHGlobal(tempHavokDataPathAnsi);
-            File.Delete(tempHavokDataPath);
         }
 
         _configurationService.Configuration.MCDF.DataStorage.BonesDictionary[hash] = output;

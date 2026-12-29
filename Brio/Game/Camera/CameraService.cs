@@ -86,8 +86,9 @@ public unsafe class CameraService : IDisposable
 
     private unsafe Matrix4x4* ProjectionDetour(IntPtr ptr, float fov, float aspect, float nearPlane, float farPlane, float a6, float a7)
     {
-        if(_gPoseService.IsGPosing && _cutsceneManager.VirtualCamera.IsActiveCamera && _cutsceneManager.CameraSettings.EnableFOV)
-            fov = _cutsceneManager.VirtualCamera.FoV;
+        if(_gPoseService.IsGPosing && _cutsceneManager.IsRunning && _cutsceneManager.CameraSettings.EnableFOV
+            && _cutsceneManager.PlaybackFov is float playbackFov)
+            fov = playbackFov;
         if(_gPoseService.IsGPosing && DollyService.Instance is { } dolly)
             fov = dolly.Fov(fov);
 
@@ -128,21 +129,13 @@ public unsafe class CameraService : IDisposable
         if(InputManagerService.ActionKeysPressedLastFrame(InputAction.Interface_StopAllActorsAnimations))
             _cutsceneManager.StopAllActors();
 
-        if(_virtualCameraService.CurrentCamera is not null && _virtualCameraService.CurrentCamera.IsFreeCamera)
+        var matrix = _cutsceneManager.UpdateCamera();
+        if(matrix is null && _virtualCameraService.CurrentCamera is { IsFreeCamera: true })
+            matrix = _virtualCameraService.UpdateMatrix();
+
+        if(matrix.HasValue)
         {
-            gsc->ViewMatrix = _virtualCameraService.UpdateMatrix();
-
-            _cameraMatrixLoad(GetCurrentCamera()->Camera.CameraBase.SceneCamera.RenderCamera, (nint)(&gsc->ViewMatrix));
-        }
-        else if(_cutsceneManager.VirtualCamera.IsActiveCamera)
-        {
-            var camMatrix = _cutsceneManager.UpdateCamera();
-
-            if(camMatrix is null)
-                return;
-
-            gsc->ViewMatrix = camMatrix.Value;
-
+            gsc->ViewMatrix = matrix.Value;
             _cameraMatrixLoad(GetCurrentCamera()->Camera.CameraBase.SceneCamera.RenderCamera, (nint)(&gsc->ViewMatrix));
         }
 

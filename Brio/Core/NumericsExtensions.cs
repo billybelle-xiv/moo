@@ -14,8 +14,14 @@ public static class NumericsExtensions
 
     public static Vector3 ToEuler(this Quaternion r)
     {
+        float sinPitch = 2f * (r.X * r.W - r.Y * r.Z);
+        // At a pole yaw and roll share an axis. Assign the combined turn to yaw.
+        if(MathF.Abs(sinPitch) >= 1f - 2e-7f)
+            return new Vector3(MathF.CopySign(90f, sinPitch),
+                MathF.IEEERemainder(2f * MathF.Atan2(r.Y, r.W), MathF.Tau) * MathHelpers.RadiansToDegrees, 0);
+
         float yaw = MathF.Atan2(2.0f * (r.Y * r.W + r.X * r.Z), 1.0f - 2.0f * (r.X * r.X + r.Y * r.Y));
-        float pitch = MathF.Asin(Math.Clamp(2.0f * (r.X * r.W - r.Y * r.Z), -1.0f, 1.0f));
+        float pitch = MathF.Asin(Math.Clamp(sinPitch, -1.0f, 1.0f));
         float roll = MathF.Atan2(2.0f * (r.X * r.Y + r.Z * r.W), 1.0f - 2.0f * (r.X * r.X + r.Z * r.Z));
 
         return new Vector3(pitch, yaw, roll) * MathHelpers.RadiansToDegrees;
@@ -60,6 +66,10 @@ public static class NumericsExtensions
 
     public static Transform ToTransform(this Matrix4x4 matrix)
     {
+        // A reflection needs one signed scale axis to leave a proper rotation.
+        if(matrix.GetDeterminant() < 0 && Matrix4x4.Decompose(matrix, out var signed, out var orientation, out var translation))
+            return new Transform { Position = translation, Rotation = orientation, Scale = signed };
+
         Vector3 position = matrix.Translation;
 
         Vector3 scale = new(

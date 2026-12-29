@@ -39,7 +39,6 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
     private static bool _startAnimationOnSelect = true;
     private static bool _isBaseMode = false;
 
-    private string _cameraPath = string.Empty;
     private ActionTimelineCapability _capability = null!;
     private bool _delimitSpeed = false;
 
@@ -162,10 +161,8 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
                 FaceReplay.Release(posing);
             if(_cutsceneManager is not null) // (the small section in the main window has no cutscene part)
             {
-                _cutsceneManager.StopPlayback();
-                _cutsceneManager.CameraPath = null;
+                _cutsceneManager.ClearPath();
             }
-            _cameraPath = string.Empty;
         }
 
         using var popup = ImRaii.Popup("animation_control");
@@ -1053,7 +1050,8 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
 
         ImGui.SameLine();
 
-        ImGui.InputText(string.Empty, ref _cameraPath, 260, ImGuiInputTextFlags.ReadOnly);
+        var pathText = _cutsceneManager.LoadedPath;
+        ImGui.InputText("##cameraPath", ref pathText, 260, ImGuiInputTextFlags.ReadOnly);
 
         ImGui.SameLine();
 
@@ -1065,7 +1063,6 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
                     // Closing the dialog keeps the one you had.
                     if(success && path.Count > 0 && _cutsceneManager.TryLoadPath(path[0]))
                     {
-                        _cameraPath = path[0];
                         if(Path.GetDirectoryName(path[0]) is { } folderPath)
                         {
                             _configService.Configuration.LastXATPath = folderPath;
@@ -1078,7 +1075,7 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
         ImGui.Separator();
         ImBrio.VerticalPadding(2);
 
-        using(ImRaii.Disabled(string.IsNullOrEmpty(_cameraPath)))
+        using(ImRaii.Disabled(string.IsNullOrEmpty(_cutsceneManager.LoadedPath)))
         {
             ImBrio.Checkbox("Enable FOV", ref _cutsceneManager.CameraSettings.EnableFOV);
 

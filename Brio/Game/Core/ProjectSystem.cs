@@ -117,6 +117,7 @@ public class ProjectSystem : IDisposable
 
     // Saving while a scene is still coming in would keep only the half that's there already.
     private volatile bool _saving;
+    private int _sceneGeneration;
 
     private bool StillLoading()
     {
@@ -155,12 +156,13 @@ public class ProjectSystem : IDisposable
             _sceneService.WarnIfSkipped();
             var project = new Project { Name = projectName, Path = path, Description = Description, Created = DateTime.UtcNow, Location = GetLocationName(scene.Manifest.MetaData?.Territory ?? 0) };
             var open = CurrentProject;
+            var generation = _sceneGeneration;
             await SceneFiles.SaveAsync(_sceneService, scene, path).ConfigureAwait(false);
             await _framework.RunOnFrameworkThread(() =>
             {
                 BrioProjects.Projects.Add(project);
                 SaveProjectData();
-                if(_gPoseService.IsGPosing && ReferenceEquals(open, CurrentProject))
+                if(generation == _sceneGeneration && _gPoseService.IsGPosing && ReferenceEquals(open, CurrentProject))
                 {
                     CurrentProject = project;
                     TakePreviewPicture(project);
@@ -216,7 +218,11 @@ public class ProjectSystem : IDisposable
     public void ClearScene() => _sceneService.ClearScene();
 
     /// <summary>What's in GPose now isn't the project that was open, so Save mustn't write over it.</summary>
-    public void CloseProject() => CurrentProject = null;
+    public void CloseProject()
+    {
+        _sceneGeneration++;
+        CurrentProject = null;
+    }
 
     public void LoadProject(Project project, bool destroyAll, bool useRelativeLightPositions = true, bool useRelativeWorldObjectPositions = true, SceneImportOptions importOptions = SceneImportOptions.All)
     {
@@ -696,7 +702,7 @@ public class ProjectSystem : IDisposable
         try
         {
             // Only ever delete our own preview pictures.
-            if(File.Exists(path) && Path.GetFullPath(path).StartsWith(Path.GetFullPath(PreviewFolder), StringComparison.OrdinalIgnoreCase))
+            if(File.Exists(path) && string.Equals(Path.GetDirectoryName(Path.GetFullPath(path)), Path.GetFullPath(PreviewFolder), StringComparison.OrdinalIgnoreCase))
                 File.Delete(path);
         }
         catch(Exception ex)
@@ -709,32 +715,33 @@ public class ProjectSystem : IDisposable
     {
         // The list is a small file of its own. If it got damaged, the one before it, or the project files
         // themselves, bring the projects back. (It used to keep all of BillyBrio from starting.)
-        if(TryReadList(BrioDataPath, out var list))
-        {
-            BrioProjects = list;
-            return;
-        }
-        bool damaged = File.Exists(BrioDataPath);
-        BrioProjects = TryReadList(BrioDataPath + ".bak", out var before) ? before : new BrioProjects();
+        bool valid = TryReadList(BrioDataPath, out var list);
+        if(valid) BrioProjects = list;
+        bool damaged = !valid && File.Exists(BrioDataPath);
+        if(!valid)
+            BrioProjects = TryReadList(BrioDataPath + ".bak", out var before) ? before : new BrioProjects();
         try
         {
             int found = 0;
+            var indexed = BrioProjects.Projects.Select(p => p.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
             foreach(var file in Directory.EnumerateFiles(ProjectSaveFolder, "*.brioproj")
                 .Concat(Directory.EnumerateDirectories(ProjectSaveFolder).SelectMany(d => Directory.EnumerateFiles(d, "*.brioproj"))).Order())
             {
-                if(BrioProjects.Projects.Exists(p => string.Equals(p.Path, file, StringComparison.OrdinalIgnoreCase)))
+                if(!indexed.Add(file))
                     continue;
                 // "My project-2026-12-25-11-02-33" was called "My project".
-                var name = System.Text.RegularExpressions.Regex.Replace(Path.GetFileNameWithoutExtension(file), @"-\d{4}(-\d\d){5}$", "");
+                var name = Path.GetFileNameWithoutExtension(file);
+                if(Path.GetDirectoryName(file) == ProjectSaveFolder)
+                    name = System.Text.RegularExpressions.Regex.Replace(name, @"-\d{4}(-\d\d){5}$", "");
                 BrioProjects.Projects.Add(new Project { Name = name.Length > 0 ? name : "Project", Path = file, Created = File.GetCreationTimeUtc(file) });
                 found++;
             }
-            if(!damaged && BrioProjects.Projects.Count == 0)
+            if((valid && found == 0) || (!damaged && BrioProjects.Projects.Count == 0))
                 return; // simply nothing saved yet
             if(damaged)
                 File.Copy(BrioDataPath, BrioDataPath + ".damaged", true);
-            SaveProjectData();
-            Brio.Log.Warning($"The project list couldn't be read, so it was made again: {BrioProjects.Projects.Count} project(s), {found} of them from their own files.");
+            SafeFile.Write(BrioDataPath, MessagePackSerializer.Serialize(BrioProjects), keepOld: valid);
+            Brio.Log.Warning($"Recovered the project list: {BrioProjects.Projects.Count} project(s), {found} of them from their own files.");
         }
         catch(Exception ex)
         {

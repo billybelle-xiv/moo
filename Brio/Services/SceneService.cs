@@ -89,8 +89,9 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
         var reader = new SceneReader(data);
         var scene = new BrioScene();
 
-        if(reader.TryGet<SceneManifestDTO>(SceneChunkType.Manifest, out var manifest) && manifest is not null)
-            scene.Manifest = manifest;
+        if(!reader.TryGet<SceneManifestDTO>(SceneChunkType.Manifest, out var manifest) || manifest is null)
+            throw new InvalidDataException("Missing scene manifest.");
+        scene.Manifest = manifest;
 
         if(reader.TryGet<List<ActorDTO>>(SceneChunkType.Actors, out var actors) && actors is not null)
             scene.Actors = actors;
@@ -215,16 +216,22 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
             reader.ReadBytes(Magic.Length);
             Version = reader.ReadInt32();
             ChunkCount = reader.ReadInt32();
+            if(Version != FormatVersion || ChunkCount <= 0 || ChunkCount > (stream.Length - stream.Position) / 12)
+                throw new InvalidDataException("Invalid scene header or unsupported version.");
 
             for(int i = 0; i < ChunkCount; i++)
             {
                 var type = (SceneChunkType)reader.ReadInt32();
                 _ = reader.ReadInt32();
                 var length = reader.ReadInt32();
+                if(length < 0 || length > stream.Length - stream.Position || _chunks.ContainsKey(type))
+                    throw new InvalidDataException("Invalid or duplicate scene chunk.");
                 var payload = reader.ReadBytes(length);
 
                 _chunks[type] = payload;
             }
+            if(stream.Position != stream.Length)
+                throw new InvalidDataException("Incomplete scene.");
         }
 
         public bool TryGet<T>(SceneChunkType type, out T? value)

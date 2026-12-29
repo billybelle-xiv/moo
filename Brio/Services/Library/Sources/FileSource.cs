@@ -181,6 +181,7 @@ public class FileEntry : ItemEntryBase
     private string? _description;
     private string? _author;
     private string? _version;
+    private readonly string _fullName;
 
     public FileEntry(FileSource source, string path, FileTypeInfoBase fileInfo) : base(source)
     {
@@ -189,7 +190,7 @@ public class FileEntry : ItemEntryBase
         FilePath = path;
         SourceInfo = Path.GetRelativePath(source.DirectoryPath, path);
 
-        _name = Path.GetFileNameWithoutExtension(path);
+        _name = _fullName = Path.GetFileNameWithoutExtension(path);
         if(_name.Length >= 60)
         {
             _name = string.Concat(_name.AsSpan(0, 55), "...");
@@ -223,6 +224,9 @@ public class FileEntry : ItemEntryBase
 
     private DateTime? _changed;
     public override DateTime Changed => _changed ??= File.GetLastWriteTimeUtc(FilePath);
+
+    public override bool Search(string[] query) =>
+        base.Search(query) || (_name != _fullName && SearchUtility.Matches(_fullName, query));
 
     public override string? Description => _description;
     public override string? Author => _author;
@@ -269,22 +273,7 @@ public class FileEntry : ItemEntryBase
             return _previewImage;
 
         _noPreview = true; // look once, or a file without a picture is read from the disk again every frame
-        try
-        {
-            string? base64Image = GetBase64ImageData();
-            if(base64Image != null)
-            {
-                byte[] imgData = Convert.FromBase64String(base64Image);
-                _previewImage = UIManager.Instance.LoadImage(imgData);
-                _noPreview = false;
-            }
-        }
-        catch(Exception)
-        {
-            _previewImage?.Dispose();
-            _previewImage = null;
-        }
-
+        _previewImage = DecodePreview(GetBase64ImageData());
         return _previewImage;
     }
 
@@ -336,49 +325,35 @@ public class FileEntry : ItemEntryBase
         ModalManager.Instance.OpenEditMetadataModal(this);
     }
 
-    public (string? Base64Image, IDalamudTextureWrap? Image) LoadPreviewForEdit()
+    public static IDalamudTextureWrap? DecodePreview(string? base64Image)
     {
-        string? base64Image = GetBase64ImageData();
-        if(base64Image == null)
-            return (null, null);
-
+        if(base64Image == null) return null;
         try
         {
-            byte[] imgData = Convert.FromBase64String(base64Image);
-            return (base64Image, UIManager.Instance.LoadImage(imgData));
+            return UIManager.Instance.LoadImage(Convert.FromBase64String(base64Image));
         }
         catch(Exception)
         {
-            return (null, null);
+            return null;
         }
     }
 
-    public void SaveMetadata(string? author, string? version, string? description, string tags, string? base64Image)
+    public bool SaveMetadata(string? author, string? version, string? description, string tags, string? base64Image)
     {
-        Tags?.Clear();
-        Tags?.AddRange(tags.Split(',').Select(tag => tag.Trim()).Where(x => x != _author).Where(x => !x.IsWhiteSpace()));
-        TagCollection autoTags = new();
-        _author = author?.NullIfEmpty();
-        _version = version?.NullIfEmpty();
-        _description = description?.NullIfEmpty();
-
-        EditDetails((ref file) =>
+        if(!EditDetails(file =>
         {
-            file.Author = _author;
-            file.Version = _version;
-            file.Description = _description;
+            file.Author = author?.NullIfEmpty();
+            file.Version = version?.NullIfEmpty();
+            file.Description = description?.NullIfEmpty();
             file.Base64Image = base64Image;
-
-            if(Tags != null)
-                file.Tags = Tags;
-            file.GetAutoTags(ref autoTags);
-        });
-
-        Tags?.AddRange(autoTags);
+            file.Tags = new TagCollection();
+            file.Tags.AddRange(tags.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
+        })) return false;
 
         _previewImage?.Dispose();
         _previewImage = null;
         _noPreview = false;
+        return true;
     }
 
     public override void DrawActions(bool isModal)
@@ -405,51 +380,49 @@ public class FileEntry : ItemEntryBase
         FileTypeInfo?.DrawActions(this, isModal);
     }
 
-    // Need a named delegate because of the ref
-    private delegate void EditDetailsDelegate(ref JsonDocumentBase handler);
-
-    private void EditDetails(EditDetailsDelegate handler)
+    private bool EditDetails(Action<JsonDocumentBase> edit)
     {
         try
         {
-            if(_fileInfo?.IsFileType<JsonDocumentBase>() == true)
-            {
-                if(_fileInfo.Load(FilePath) is JsonDocumentBase file)
-                {
-                    handler(ref file);
-                    ResourceProvider.Instance.SaveFileDocument(this.FilePath, file);
-                }
-            }
+            if(Load() is not JsonDocumentBase file)
+                throw new InvalidDataException("Could not read metadata.");
+
+            edit(file);
+            var displayTags = file.Tags == null ? new TagCollection() : new TagCollection(file.Tags);
+            file.GetAutoTags(ref displayTags);
+            ResourceProvider.Instance.SaveFileDocument(FilePath, file);
+
+            _changed = null;
+            _author = file.Author;
+            _description = file.Description;
+            _version = file.Version;
+            Tags.Replace(displayTags);
+            return true;
         }
         catch(Exception ex)
         {
-            Brio.Log.Error(ex, "Exception while trying to modify a pose file!");
+            Brio.Log.Error(ex, "Exception while trying to modify a library file.");
             Brio.NotifyError($"\"{_name}\" was NOT changed: {ex.Message}");
+            return false;
         }
     }
 
-    public override void AddTag(string tag)
+    public override void AddTag(string tag) => RenameTag(null, tag);
+
+    protected override void RenameTag(string? previous, string tag)
     {
-        EditDetails((ref file) =>
+        if(string.IsNullOrWhiteSpace(tag) || tag == Author) return;
+        EditDetails(file =>
         {
-            if(tag != file.Author && !tag.IsWhiteSpace())
-            {
-                file.Tags ??= [];
-                file.Tags.Add(tag);
-                this.Tags.Add(tag);
-            }
+            file.Tags ??= [];
+            if(previous != null) file.Tags.Remove(Tag.Get(previous));
+            file.Tags.Add(tag);
         });
     }
 
     public override void RemoveTag(string tag)
     {
-        EditDetails((ref file) =>
-        {
-            if(tag != file.Author)
-            {
-                file.Tags?.Remove(tag);
-                this.Tags.Remove(tag);
-            }
-        });
+        if(tag != Author)
+            EditDetails(file => file.Tags?.Remove(Tag.Get(tag)));
     }
 }

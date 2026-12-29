@@ -254,7 +254,6 @@ public class FreeCamValues
 public class CutsceneCamValues
 {
     public bool StartAnimationOnSelect = true;
-    public string CameraPath = string.Empty;
 
     public Vector3 Scale = Vector3.One;
     public Vector3 Offset = Vector3.Zero;

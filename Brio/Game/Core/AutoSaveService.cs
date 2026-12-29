@@ -211,25 +211,14 @@ public class AutoSaveService : MediatorSubscriberBase, IDisposable
             await saved.ConfigureAwait(false);
             lock(_disk)
             {
-                if(poses)
+                try
                 {
-                    var posespath = Path.Combine(path, "Poses");
-                    Directory.CreateDirectory(posespath);
-
-                    // Two characters with the same name each get their own file.
-                    var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    foreach(var actor in scene.Actors)
-                    {
-                        string plain = global::Brio.Core.SafeFile.Name(actor.FriendlyName, "Actor"), name = plain;
-                        for(int n = 2; !taken.Add(name); n++)
-                            name = $"{plain} ({n})";
-                        ResourceProvider.Instance.SaveFileDocument(Path.Combine(posespath, $"{name}.pose"), actor.PoseFile);
-
-                        if(actor.HasChild && actor.Child?.PoseFile != null)
-                            ResourceProvider.Instance.SaveFileDocument(Path.Combine(posespath, $"{name}-Companion.pose"), actor.Child.PoseFile);
-                    }
+                    if(poses) SavePoses(scene, path);
                 }
-
+                catch(Exception ex)
+                {
+                    Brio.Log.Warning(ex, "Scene saved but some individual poses could not be written.");
+                }
                 CleanOldSaves();
             }
             Brio.Log.Verbose("AutoSaved!");
@@ -238,6 +227,26 @@ public class AutoSaveService : MediatorSubscriberBase, IDisposable
         catch(Exception ex)
         {
             Brio.Log.Error(ex, "Exception AutoSaving!");
+        }
+    }
+
+    internal static string UniquePoseName(HashSet<string> taken, string plain)
+    {
+        string name = plain;
+        for(int n = 2; !taken.Add(name); n++) name = $"{plain} ({n})";
+        return name + ".pose";
+    }
+
+    private static void SavePoses(BrioScene scene, string path)
+    {
+        var poses = Directory.CreateDirectory(Path.Combine(path, "Poses")).FullName;
+        var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach(var actor in scene.Actors)
+        {
+            var name = global::Brio.Core.SafeFile.Name(actor.FriendlyName, "Actor");
+            ResourceProvider.Instance.SaveFileDocument(Path.Combine(poses, UniquePoseName(taken, name)), actor.PoseFile);
+            if(actor.HasChild && actor.Child?.PoseFile != null)
+                ResourceProvider.Instance.SaveFileDocument(Path.Combine(poses, UniquePoseName(taken, name + "-Companion")), actor.Child.PoseFile);
         }
     }
 
