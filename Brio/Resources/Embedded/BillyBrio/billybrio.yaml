@@ -450,6 +450,11 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.54"
+    date: "December 28th 2026"
+    tagline: "Log FileReplacements structure"
+    items:
+      - "Added logging for FileReplacements dictionary structure."
   - version: "1.1.53"
     date: "December 28th 2026"
     tagline: "Fix compile errors"

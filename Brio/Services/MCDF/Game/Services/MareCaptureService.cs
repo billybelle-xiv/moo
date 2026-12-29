@@ -590,6 +590,9 @@ public class MareCaptureService
         // FileReplacements is Dictionary<ObjectKind, List<FileReplacementData>>.
         // FileReplacementData has: Hash, GamePaths[], FileSwapPath.
         // Resolved path comes from FileCacheManager.GetFileCacheByHash(hash).ResolvedFilepath.
+        Brio.Log.Info("[MCDF] FileReplacements is IEnumerable: {isEnum}", fileReplacements is IEnumerable);
+        if(fileReplacements is IDictionary dict)
+            Brio.Log.Info("[MCDF] FileReplacements dict count: {count}", dict.Count);
         if(fileReplacements is not IEnumerable outer) return;
         int count = 0;
         foreach(var entry in outer)
