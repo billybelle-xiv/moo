@@ -140,7 +140,7 @@ public class MareCaptureService
             ManipulationString = GetDataAsString(characterData, "ManipulationData", "ManipulationString"),
             CustomizePlusString = GetDataAsString(characterData, "CustomizePlusData", "CustomizePlusScale"),
         };
-        Brio.Log.Info("[MCDF] {plugin} Glamourer len={g} Manip len={m}", pluginKey, result.GlamourerString?.Length ?? 0, result.ManipulationString?.Length ?? 0);
+        Brio.Log.Info("[MCDF] {plugin} Glamourer len={g} Manip len={m} C+ len={c}", pluginKey, result.GlamourerString?.Length ?? 0, result.ManipulationString?.Length ?? 0, result.CustomizePlusString?.Length ?? 0);
 
         // FileReplacements is a property on CharacterData (Dictionary or similar).
         var fileReps = GetProperty(characterData, "FileReplacements");
