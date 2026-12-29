@@ -450,6 +450,11 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.58"
+    date: "December 28th 2026"
+    tagline: "Try multiple FileCache lookup methods"
+    items:
+      - "Right-click Save MCDF now tries GetFileCacheByHash and GetFirstFileCacheEntityByHash with various signatures."
   - version: "1.1.57"
     date: "December 28th 2026"
     tagline: "Log why files are skipped"

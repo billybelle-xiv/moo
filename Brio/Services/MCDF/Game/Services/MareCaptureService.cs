@@ -7,6 +7,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Brio.MCDF.Game.Services;
@@ -635,11 +636,11 @@ public class MareCaptureService
                 resolvedPath = fileSwapPath;
             else if(fileCache is not null && !string.IsNullOrEmpty(hash))
             {
-                var cacheEntity = InvokeMethodWithArg(fileCache, "GetFileCacheByHash", hash);
+                var cacheEntity = LookupFileCache(fileCache, hash);
                 if(cacheEntity is not null)
                     resolvedPath = GetStringProp(cacheEntity, "ResolvedFilepath");
                 else if(skipped < 3)
-                    Brio.Log.Info("[MCDF] GetFileCacheByHash returned null for hash={hash}", hash?[..Math.Min(16, hash?.Length ?? 0)]);
+                    Brio.Log.Info("[MCDF] cache lookup returned null for hash={hash}", hash?[..Math.Min(16, hash?.Length ?? 0)]);
             }
             else if(skipped < 3)
                 Brio.Log.Info("[MCDF] no hash or swap: hash={hash} swap={swap} fileCache={fc}", hash ?? "null", fileSwapPath ?? "null", fileCache is not null);
@@ -676,6 +677,38 @@ public class MareCaptureService
         {
             return string.Equals(key.ToString(), "Player", StringComparison.Ordinal);
         }
+    }
+
+    private static object? LookupFileCache(object fileCache, string hash)
+    {
+        // Snappy tries: GetFileCacheByHash, GetFirstFileCacheEntityByHash
+        var methodNames = new[] { "GetFileCacheByHash", "GetFirstFileCacheEntityByHash" };
+        foreach(var methodName in methodNames)
+        {
+            var methods = fileCache.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                .Where(m => m.Name == methodName && m.GetParameters().Length >= 1 && m.GetParameters()[0].ParameterType == typeof(string))
+                .ToList();
+            foreach(var method in methods)
+            {
+                try
+                {
+                    var args = new object[method.GetParameters().Length];
+                    args[0] = hash;
+                    for(int i = 1; i < args.Length; i++)
+                    {
+                        var pt = method.GetParameters()[i].ParameterType;
+                        if(pt == typeof(bool)) args[i] = false;
+                        else if(pt == typeof(CancellationToken)) args[i] = CancellationToken.None;
+                        else args[i] = null!;
+                    }
+                    var result = method.Invoke(fileCache, args);
+                    if(result is not null)
+                        return result;
+                }
+                catch { }
+            }
+        }
+        return null;
     }
 
     private static object? InvokeMethodWithArg(object target, string methodName, string arg)
