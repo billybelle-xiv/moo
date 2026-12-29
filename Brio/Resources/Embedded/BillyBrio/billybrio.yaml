@@ -450,6 +450,11 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.60"
+    date: "December 28th 2026"
+    tagline: "Log cache folder and file existence"
+    items:
+      - "Right-click Save MCDF now logs the cache folder path and whether files exist on disk."
   - version: "1.1.59"
     date: "December 28th 2026"
     tagline: "Try GetAllFileCachesByHash with validate=false"

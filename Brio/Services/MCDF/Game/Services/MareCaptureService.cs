@@ -646,8 +646,19 @@ public class MareCaptureService
                 var cacheEntity = LookupFileCache(fileCache, hash);
                 if(cacheEntity is not null)
                     resolvedPath = GetStringProp(cacheEntity, "ResolvedFilepath");
-                else if(skipped < 3)
-                    Brio.Log.Info("[MCDF] cache lookup returned null for hash={hash}", hash?[..Math.Min(16, hash?.Length ?? 0)]);
+                else
+                {
+                    // Try direct file lookup in cache folder
+                    var cacheFolder = GetStringProp(fileCache, "CacheFolder");
+                    if(!string.IsNullOrEmpty(cacheFolder) && skipped < 3)
+                    {
+                        var possiblePath = Path.Combine(cacheFolder, hash);
+                        var exists = Directory.Exists(cacheFolder) && Directory.GetFiles(cacheFolder, hash + ".*").Length > 0;
+                        Brio.Log.Info("[MCDF] cache miss for hash={hash} folder={folder} exists={exists}", hash?[..Math.Min(16, hash?.Length ?? 0)], cacheFolder, exists);
+                    }
+                    else if(skipped < 3)
+                        Brio.Log.Info("[MCDF] cache lookup returned null for hash={hash}", hash?[..Math.Min(16, hash?.Length ?? 0)]);
+                }
             }
             else if(skipped < 3)
                 Brio.Log.Info("[MCDF] no hash or swap: hash={hash} swap={swap} fileCache={fc}", hash ?? "null", fileSwapPath ?? "null", fileCache is not null);
