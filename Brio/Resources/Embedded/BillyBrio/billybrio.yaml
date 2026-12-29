@@ -450,6 +450,11 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.55"
+    date: "December 28th 2026"
+    tagline: "Use Snappy's Player ObjectKind lookup"
+    items:
+      - "Right-click Save MCDF now gets the Player ObjectKind (0) from FileReplacements dictionary like Snappy does."
   - version: "1.1.54"
     date: "December 28th 2026"
     tagline: "Log FileReplacements structure"

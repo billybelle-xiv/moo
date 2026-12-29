@@ -587,55 +587,77 @@ public class MareCaptureService
 
     private static void ExtractFileReplacements(MareCaptureResult result, object fileReplacements, object? fileCache)
     {
-        // FileReplacements is Dictionary<ObjectKind, List<FileReplacementData>>.
-        // FileReplacementData has: Hash, GamePaths[], FileSwapPath.
-        // Resolved path comes from FileCacheManager.GetFileCacheByHash(hash).ResolvedFilepath.
-        Brio.Log.Info("[MCDF] FileReplacements is IEnumerable: {isEnum}", fileReplacements is IEnumerable);
-        if(fileReplacements is IDictionary dict)
-            Brio.Log.Info("[MCDF] FileReplacements dict count: {count}", dict.Count);
-        if(fileReplacements is not IEnumerable outer) return;
-        int count = 0;
-        foreach(var entry in outer)
+        // Snappy: FileReplacements is Dictionary<ObjectKind, List<FileReplacementData>>.
+        // Get the Player key (ObjectKind=0) value, which is the list of file replacements.
+        if(fileReplacements is not IDictionary dict)
         {
-            if(entry is null) continue;
-            var value = entry.GetType().GetProperty("Value")?.GetValue(entry) ?? entry;
-            if(value is not IEnumerable inner) continue;
+            Brio.Log.Info("[MCDF] FileReplacements is not a dictionary");
+            return;
+        }
+        Brio.Log.Info("[MCDF] FileReplacements dict count: {count}", dict.Count);
 
-            foreach(var fileRep in inner)
+        // Find the Player ObjectKind (0) entry.
+        object? playerFiles = null;
+        foreach(var key in dict.Keys)
+        {
+            if(IsPlayerObjectKind(key))
             {
-                if(fileRep is null) continue;
-                var hash = GetStringProp(fileRep, "Hash");
-                var fileSwapPath = GetStringProp(fileRep, "FileSwapPath");
-                var gamePaths = GetProperty(fileRep, "GamePaths");
-
-                string? resolvedPath = null;
-                // File swaps have the path directly.
-                if(!string.IsNullOrEmpty(fileSwapPath))
-                    resolvedPath = fileSwapPath;
-                // Otherwise resolve via FileCacheManager.
-                else if(fileCache is not null && !string.IsNullOrEmpty(hash))
-                {
-                    var cacheEntity = InvokeMethodWithArg(fileCache, "GetFileCacheByHash", hash);
-                    if(cacheEntity is not null)
-                        resolvedPath = GetStringProp(cacheEntity, "ResolvedFilepath");
-                }
-
-                if(string.IsNullOrEmpty(resolvedPath)) continue;
-
-                var paths = new List<string>();
-                if(gamePaths is IEnumerable gpEnum)
-                {
-                    foreach(var gp in gpEnum)
-                        if(gp is string gps) paths.Add(gps);
-                }
-
-                var fr = new FileReplacement(paths.Count > 0 ? paths.ToArray() : [resolvedPath], resolvedPath);
-                fr.Hash = hash ?? string.Empty;
-                result.FileReplacements.Add(fr);
-                count++;
+                playerFiles = dict[key];
+                break;
             }
         }
+        if(playerFiles is not IEnumerable fileList)
+        {
+            Brio.Log.Info("[MCDF] no Player ObjectKind in FileReplacements");
+            return;
+        }
+
+        int count = 0;
+        foreach(var fileRep in fileList)
+        {
+            if(fileRep is null) continue;
+            var hash = GetStringProp(fileRep, "Hash");
+            var fileSwapPath = GetStringProp(fileRep, "FileSwapPath");
+            var gamePaths = GetProperty(fileRep, "GamePaths");
+
+            string? resolvedPath = null;
+            if(!string.IsNullOrEmpty(fileSwapPath))
+                resolvedPath = fileSwapPath;
+            else if(fileCache is not null && !string.IsNullOrEmpty(hash))
+            {
+                var cacheEntity = InvokeMethodWithArg(fileCache, "GetFileCacheByHash", hash);
+                if(cacheEntity is not null)
+                    resolvedPath = GetStringProp(cacheEntity, "ResolvedFilepath");
+            }
+
+            if(string.IsNullOrEmpty(resolvedPath)) continue;
+
+            var paths = new List<string>();
+            if(gamePaths is IEnumerable gpEnum)
+            {
+                foreach(var gp in gpEnum)
+                    if(gp is string gps) paths.Add(gps);
+            }
+
+            var fr = new FileReplacement(paths.Count > 0 ? paths.ToArray() : [resolvedPath], resolvedPath);
+            fr.Hash = hash ?? string.Empty;
+            result.FileReplacements.Add(fr);
+            count++;
+        }
         Brio.Log.Info("[MCDF] extracted {count} file replacements", count);
+    }
+
+    private static bool IsPlayerObjectKind(object? key)
+    {
+        if(key is null) return false;
+        try
+        {
+            return Convert.ToInt32(key) == 0;
+        }
+        catch
+        {
+            return string.Equals(key.ToString(), "Player", StringComparison.Ordinal);
+        }
     }
 
     private static object? InvokeMethodWithArg(object target, string methodName, string arg)
