@@ -49,7 +49,7 @@ public class MareCaptureService
                 continue;
             try
             {
-                var data = FindCharacterData(key, target, out var cache);
+                var data = FindCharacterData(key, target, out var cache, out var redirects);
                 if(data is null || GetProperty(data, "FileReplacements") is not { } replacements
                     || PlayerFiles(replacements) is not { } entries)
                     continue;
@@ -59,7 +59,12 @@ public class MareCaptureService
                 {
                     if(entry is null)
                         throw new InvalidOperationException("Empty sync file entry.");
-                    files.Add(new Replacement(GetStringProp(entry, "Hash"), GetStringProp(entry, "DataHash"),
+                    var hash = GetStringProp(entry, "Hash");
+                    var dataHash = GetStringProp(entry, "DataHash");
+                    var alternate = ActiveAlternate(redirects, hash);
+                    // A compressed texture has its own content ID. Never label those
+                    // bytes with the original hash or require both variants.
+                    files.Add(new Replacement(alternate ?? hash, alternate == null ? dataHash : "",
                         GetStringProp(entry, "FileSwapPath"), [.. GetStringList(GetProperty(entry, "GamePaths"))]));
                 }
                 if(files.Count == 0)
@@ -73,14 +78,46 @@ public class MareCaptureService
                     result.CustomizePlusString = GetDataAsString(data, "CustomizePlusData", "CustomizePlusScale") ?? "";
                 }
 
+                // Snapshot the collection ID on the framework thread, never retain
+                // a live game object in a background cache job.
+                Guid? collection = null;
+                Brio.TryGetService<global::Brio.IPC.PenumbraService>(out var penumbra);
+                try { collection = penumbra?.GetCollectionGuidForObject(target); }
+                catch(Exception) { /* PlayerSync's cache is still usable. */ }
                 var folder = cache == null ? "" : GetStringProp(cache, "CacheFolder");
                 return Task.Run<MareCaptureResult?>(async () =>
                 {
                     var hashes = files.Where(f => f.Swap.Length == 0)
                         .SelectMany(f => new[] { f.Hash, f.DataHash }).Where(h => h.Length > 0)
                         .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-                    var paths = cache == null ? new Dictionary<string, string>()
-                        : await new SyncFileResolver(cache).ResolveAsync(hashes).ConfigureAwait(false);
+                    async Task<Dictionary<string, string>> ActiveFiles(string[] missingHashes)
+                    {
+                        var found = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                        if(collection is not Guid id || penumbra == null)
+                            return found;
+                        var wanted = missingHashes.ToHashSet(StringComparer.OrdinalIgnoreCase);
+                        var candidates = files.Where(f => f.Swap.Length == 0 && (wanted.Contains(f.Hash) || wanted.Contains(f.DataHash)))
+                            .SelectMany(f => f.Paths.Select(path => (File: f, Path: path))).ToArray();
+                        try
+                        {
+                            var resolved = await penumbra.ResolveCollectionFiles(id, candidates.Select(c => c.Path).ToArray()).ConfigureAwait(false);
+                            if(resolved?.Length == candidates.Length)
+                            {
+                                for(int i = 0; i < candidates.Length; i++)
+                                {
+                                    var file = candidates[i].File;
+                                    foreach(var hash in new[] { file.Hash, file.DataHash })
+                                        if(wanted.Contains(hash) && !found.ContainsKey(hash) && SyncFileResolver.MatchesFile(resolved[i], hash))
+                                            found[hash] = resolved[i];
+                                }
+                            }
+                        }
+                        catch(Exception) { /* Fall back to the remaining cache lookups. */ }
+                        return found;
+                    }
+
+                    var paths = cache == null ? await ActiveFiles(hashes).ConfigureAwait(false)
+                        : await new SyncFileResolver(cache).ResolveAsync(hashes, ActiveFiles).ConfigureAwait(false);
                     var missing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                     foreach(var file in files)
                     {
@@ -130,8 +167,41 @@ public class MareCaptureService
         return Task.FromResult<MareCaptureResult?>(null);
     }
 
-    private object? FindCharacterData(string pluginKey, IGameObject target, out object? fileCache)
+    internal static string? ActiveAlternate(IDictionary<string, string>? redirects, string hash)
     {
+        if(redirects == null || hash.Length == 0)
+            return null;
+        if(!redirects.TryGetValue(hash, out var alternate)
+            && !redirects.TryGetValue(hash.ToUpperInvariant(), out alternate)
+            && !redirects.TryGetValue(hash.ToLowerInvariant(), out alternate))
+            return null;
+        return alternate is { Length: 40 or 64 } && alternate.All(Uri.IsHexDigit) ? alternate : null;
+    }
+
+    // Refresh the inexpensive online roster separately from the file checks.
+    // A crowded area should not put a synced player behind every unpaired PC.
+    internal HashSet<nint> OnlineAddresses()
+    {
+        var addresses = new HashSet<nint>();
+        try
+        {
+            var plugin = FindLoadedPlugin("PlayerSync") ?? FindLoadedPlugin("MareSempiterne");
+            if(plugin != null && GetServiceProvider(plugin) is { } services
+                && GetService(services, plugin, "PlayerSync", "PlayerData.Pairs.PairManager") is { } manager
+                && InvokeMethod(manager, "GetOnlineUserPairs") is { } online)
+            {
+                foreach(var pair in EnumeratePairs(online))
+                    if(GetProperty(pair, "Address") is nint address && address != 0)
+                        addresses.Add(address);
+            }
+        }
+        catch(Exception) { /* Ordinary per-player lookup remains available. */ }
+        return addresses;
+    }
+
+    private object? FindCharacterData(string pluginKey, IGameObject target, out object? fileCache, out IDictionary<string, string>? redirects)
+    {
+        redirects = null;
         fileCache = null;
         var plugin = FindLoadedPlugin(pluginKey);
         if(plugin is null)
@@ -152,6 +222,7 @@ public class MareCaptureService
         if(pair is null)
             return null;
 
+        redirects = GetProperty(pair, "ActiveCompressionRedirects") as IDictionary<string, string>;
         // Snappy: LastReceivedCharacterData or GetCopyOfPairCharacterData().
         var characterData = GetProperty(pair, "LastReceivedCharacterData")
                             ?? InvokeMethod(pair, "GetCopyOfPairCharacterData");

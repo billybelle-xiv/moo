@@ -23,14 +23,20 @@ public static class NearbyMcdfSaver
 
     private readonly record struct PlayerKey(ulong Id, nint Address, string Name);
     private enum Look { Unknown, Incomplete, Ready }
-    private static readonly Dictionary<PlayerKey, (Look State, long Checked, string Detail)> Status = [];
-    private static Task<MareCaptureResult?>? _probe;
-    private static PlayerKey _checking;
+    private readonly record struct Check(Look State, long Checked, string Detail, int Missing, long UnchangedSince);
+    private static readonly Dictionary<PlayerKey, Check> Status = [];
+    private static readonly Dictionary<PlayerKey, Task<MareCaptureResult?>> Probes = [];
+    private static HashSet<nint> _online = [];
+    private static long _nextRoster;
     private static long _nextProbe;
+    private static int _priorityChecks;
 
     private static void Reset()
     {
-        _probe = null;
+        Probes.Clear();
+        _online.Clear();
+        _nextRoster = 0;
+        _priorityChecks = 0;
         Status.Clear();
     }
 
@@ -55,7 +61,7 @@ public static class NearbyMcdfSaver
             return;
         }
 
-        ImGui.TextDisabled("Hover a circle for file counts. Green checks mean ready.");
+        ImGui.TextDisabled("Hover a status icon for file counts. Green checks mean ready.");
         ImGui.Separator();
 
         ImGui.SetNextItemWidth(260);
@@ -68,6 +74,37 @@ public static class NearbyMcdfSaver
             ImGui.TextDisabled("Object table unavailable.");
             ImGui.End();
             return;
+        }
+
+        var now = Environment.TickCount64;
+        if(now >= _nextRoster && Brio.TryGetService<MareCaptureService>(out var sync))
+        {
+            _nextRoster = now + 1000;
+            _online = sync.OnlineAddresses();
+        }
+        // Dictionary.Remove is safe during enumeration on .NET Core 3+.
+        foreach(var (key, probe) in Probes)
+        {
+            if(!probe.IsCompleted)
+                continue;
+            Probes.Remove(key);
+            var package = probe.IsCompletedSuccessfully ? probe.Result : null;
+            if(probe.IsFaulted)
+                _ = probe.Exception;
+            var state = package == null ? Look.Unknown : package.Complete ? Look.Ready : Look.Incomplete;
+            if(Status.Count >= 256)
+                Status.Clear();
+            var detail = package == null
+                ? (probe.IsFaulted ? "Cache lookup failed. Retrying..." : "No synced look found. Check pairing or save vanilla.")
+                : $"{package.Provider} — {package.CachedCount} files cached, {package.MissingCount} missing"
+                    + (package.InvalidCount > 0 ? $"\n{package.InvalidCount} invalid file entries." : "")
+                    + (package.Complete ? "\nReady to save." : "\nAll files are required for a modded save.");
+            int missing = package?.SkippedCount ?? 0;
+            var last = Status.GetValueOrDefault(key);
+            var since = last.Checked != 0 && last.State == state && last.Missing == missing ? last.UnchangedSince : now;
+            if(state == Look.Incomplete && now - since >= 6000)
+                detail += "\nStill missing files. BillyBrio will keep checking automatically.";
+            Status[key] = new Check(state, now, detail, missing, since);
         }
 
         var local = objectTable.LocalPlayer;
@@ -92,7 +129,7 @@ public static class NearbyMcdfSaver
             return order != 0 ? order : a.Distance.CompareTo(b.Distance);
         });
 
-        var now = Environment.TickCount64;
+        bool priority = false;
         IPlayerCharacter? candidate = null;
         PlayerKey candidateKey = default;
         long oldest = long.MaxValue;
@@ -108,20 +145,36 @@ public static class NearbyMcdfSaver
             {
                 // Include off-screen players so distant modded looks can rise to the top.
                 bool ready = state == Look.Ready;
-                if(last < oldest && (last == 0 || now - last >= (ready ? 5000 : 2000)))
+                bool paired = _online.Contains(key.Address) || state == Look.Incomplete;
+                long interval = ready ? 5000 : paired ? 750 : 3000;
+                // Reserve regular turns for new pairs and other sync providers.
+                bool preferred = _priorityChecks >= 8 ? !paired : paired;
+                if(!Probes.ContainsKey(key) && (last == 0 || now - last >= interval)
+                    && ((preferred && !priority) || (preferred == priority && last < oldest)))
                 {
                     candidate = player;
                     candidateKey = key;
                     oldest = last;
+                    priority = preferred;
                 }
                 float h = ImGui.GetTextLineHeight();
                 ImGui.Dummy(new Vector2(h));
                 if(ImGui.IsItemVisible())
                 {
-                    DrawStatus(ImGui.GetItemRectMin() + new Vector2(h / 2), h, ready);
+                    var center = ImGui.GetItemRectMin() + new Vector2(h / 2);
+                    var check = Status.GetValueOrDefault(key);
+                    if(state == Look.Incomplete && now - check.UnchangedSince >= 6000)
+                    {
+                        var draw = ImGui.GetWindowDrawList();
+                        draw.AddLine(center - new Vector2(0, h * 0.35f), center + new Vector2(0, h * 0.1f), 0xFF40BCFF, 2.5f);
+                        draw.AddCircleFilled(center + new Vector2(0, h * 0.32f), 1.6f, 0xFF40BCFF);
+                    }
+                    else if(state == Look.Unknown && last != 0)
+                        ImGui.GetWindowDrawList().AddLine(center - new Vector2(h / 3, 0), center + new Vector2(h / 3, 0), 0xFF999999, 2f);
+                    else
+                        DrawStatus(center, h, ready);
                     if(ImGui.IsItemHovered())
-                        ImGui.SetTooltip(Status.TryGetValue(key, out var status)
-                            ? status.Detail : "Checking for synced files...");
+                        ImGui.SetTooltip(check.Detail ?? "Checking for synced files...");
                 }
 
                 ImGui.SameLine();
@@ -151,30 +204,14 @@ public static class NearbyMcdfSaver
             return;
         }
 
-        if(_probe is { IsCompleted: true })
-        {
-            var package = _probe.IsCompletedSuccessfully ? _probe.Result : null;
-            if(_probe.IsFaulted)
-                _ = _probe.Exception;
-            var state = package == null ? Look.Unknown : package.Complete ? Look.Ready : Look.Incomplete;
-            if(Status.Count >= 256)
-                Status.Clear();
-            var detail = package == null
-                ? (_probe.IsFaulted ? "Cache lookup failed. Retrying..." : "No synced look found. Check pairing or save vanilla.")
-                : $"{package.Provider} — {package.CachedCount} files cached, {package.MissingCount} missing"
-                    + (package.InvalidCount > 0 ? $"\n{package.InvalidCount} invalid file entries." : "")
-                    + (package.Complete ? "\nReady to save." : "\nAll files are required for a modded save.");
-            Status[_checking] = (state, now, detail);
-            _probe = null;
-            return;
-        }
-
-        if(_probe == null && candidate != null && now >= _nextProbe
+        // Rate-limit framework work, but allow independent cache queries to overlap.
+        if(Probes.Count < 3 && candidate != null && now >= _nextProbe
             && Brio.TryGetService<MareCaptureService>(out var mare))
         {
-            _checking = candidateKey;
-            _nextProbe = now + 150;
-            _probe = mare.CaptureAsync(candidate, preview: true);
+            bool paired = _online.Contains(candidateKey.Address) || Status.GetValueOrDefault(candidateKey).State == Look.Incomplete;
+            _priorityChecks = paired ? _priorityChecks + 1 : 0;
+            _nextProbe = now + (paired ? 40 : 100);
+            Probes[candidateKey] = mare.CaptureAsync(candidate, preview: true);
         }
     }
 

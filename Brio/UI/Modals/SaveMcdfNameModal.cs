@@ -211,8 +211,11 @@ public class SaveMcdfNameModal : Modal
 
     private async Task<CharacterData?> BuildFromMareAsync(IGameObject source, MareCaptureResult mare)
     {
-        // Build a CharacterData the same way CreatePlayerData does, but with Mare's files.
-        var data = await _mcdfService.CreatePlayerData(source, keepAllEffects: true).ConfigureAwait(false);
+        // A complete sync package already includes the design. Avoid redrawing
+        // the player and re-hashing every visible resource just to replace it.
+        var data = string.IsNullOrEmpty(mare.GlamourerString)
+            ? await _mcdfService.CreatePlayerData(source, keepAllEffects: true).ConfigureAwait(false)
+            : new CharacterData();
         if(data is null)
             return null;
 

@@ -86,6 +86,7 @@ public class PenumbraService : BrioIPC
 
     private readonly GetModDirectory _penumbraResolveModDir;
 
+    private readonly ResolvePaths _resolveCollectionPaths;
     private readonly ResolvePlayerPathsAsync _penumbraResolvePaths;
     private readonly GetGameObjectResourcePaths _penumbraResourcePaths;
     private readonly GetPlayerMetaManipulations _penumbraGetMetaManipulations;
@@ -119,6 +120,7 @@ public class PenumbraService : BrioIPC
         _penumbraAssignTemporaryCollection = new AssignTemporaryCollection(_pluginInterface);
         //_penumbraEnabled = new GetEnabledState(_pluginInterface);
 
+        _resolveCollectionPaths = new ResolvePaths(_pluginInterface);
         _penumbraResolvePaths = new ResolvePlayerPathsAsync(_pluginInterface);
         _penumbraResourcePaths = new GetGameObjectResourcePaths(_pluginInterface);
         _penumbraGetMetaManipulations = new GetPlayerMetaManipulations(_pluginInterface);
@@ -207,6 +209,15 @@ public class PenumbraService : BrioIPC
             OnPenumbraResourceLoaded?.Invoke(ptr, arg1, arg2);
         }
     }
+
+    internal Task<string[]?> ResolveCollectionFiles(Guid collection, string[] paths)
+        => _framework.RunOnFrameworkThread(() =>
+        {
+            if(!IsAvailable || collection == Guid.Empty)
+                return null;
+            return _resolveCollectionPaths.Invoke(collection, paths, out var resolved) == PenumbraApiEc.Success
+                ? resolved : null;
+        });
 
     public async Task<(string[] forward, string[][] reverse)> ResolvePathsAsync(string[] forward, string[] reverse)
     {

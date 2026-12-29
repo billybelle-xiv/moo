@@ -450,6 +450,14 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.78"
+    date: "December 29th 2026"
+    tagline: "Faster PlayerSync checks and compressed textures"
+    testing: true
+    items:
+      - "/bb checks online pairs first and follows PlayerSync's active compressed file replacements. Verified Penumbra paths can fill gaps in the cache."
+      - "Hover a status icon for details. A dash means no synced package was found. An amber exclamation means files are still missing and checks continue."
+      - "Saving a complete synced look with a design skips the extra character redraw."
   - version: "1.1.77"
     date: "December 29th 2026"
     tagline: "File counts and dependable scene snapshots"
