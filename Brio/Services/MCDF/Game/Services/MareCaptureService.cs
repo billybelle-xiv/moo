@@ -624,9 +624,16 @@ public class MareCaptureService
 
         int count = 0;
         int skipped = 0;
+        bool loggedProps = false;
         foreach(var fileRep in fileList)
         {
             if(fileRep is null) continue;
+            if(!loggedProps)
+            {
+                var props = fileRep.GetType().GetProperties(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                Brio.Log.Info("[MCDF] FileReplacementData props: {props}", string.Join(", ", props.Select(pr => pr.Name)));
+                loggedProps = true;
+            }
             var hash = GetStringProp(fileRep, "Hash");
             var fileSwapPath = GetStringProp(fileRep, "FileSwapPath");
             var gamePaths = GetProperty(fileRep, "GamePaths");
@@ -681,6 +688,28 @@ public class MareCaptureService
 
     private static object? LookupFileCache(object fileCache, string hash)
     {
+        // Try GetAllFileCachesByHash with validate=false first
+        var allMethod = fileCache.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+            .FirstOrDefault(m => m.Name == "GetAllFileCachesByHash" && m.GetParameters().Length >= 1);
+        if(allMethod is not null)
+        {
+            try
+            {
+                var args = new object[allMethod.GetParameters().Length];
+                args[0] = hash;
+                for(int i = 1; i < args.Length; i++)
+                {
+                    var pt = allMethod.GetParameters()[i].ParameterType;
+                    if(pt == typeof(bool)) args[i] = false; // validate=false
+                    else args[i] = null!;
+                }
+                var result = allMethod.Invoke(fileCache, args);
+                if(result is System.Collections.IList list && list.Count > 0)
+                    return list[0];
+            }
+            catch { }
+        }
+
         // Snappy tries: GetFileCacheByHash, GetFirstFileCacheEntityByHash
         var methodNames = new[] { "GetFileCacheByHash", "GetFirstFileCacheEntityByHash" };
         foreach(var methodName in methodNames)
