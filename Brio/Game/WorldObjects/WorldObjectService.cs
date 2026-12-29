@@ -89,9 +89,10 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                         vfx.VFX->Update(0.0f);
                     }
 
-                    if((vfx.Moved || fresh) && vfx.ShouldStartWithoutSpeed)
+                    bool moved = vfx.Moved;
+                    vfx.Moved = false;
+                    if((moved || fresh) && vfx.ShouldStartWithoutSpeed)
                     {
-                        vfx.Moved = false;
                         vfx.SetSpeed(0f);
                     }
 
@@ -222,6 +223,7 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
     public Task<IWorldObject?> SpawnPieceAsync(ObjectPathKind kind, string path, string name, Vector3 scale, IWorldObject? instead, PieceBounds.Box? size = null) =>
         _framework.RunOnFrameworkThread(() =>
         {
+            if(!_gPoseService.IsGPosing) return null;
             IWorldObject? made = kind switch
             {
                 ObjectPathKind.Model => SpawnBgObjectInternal(path),
@@ -385,6 +387,11 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
         if(string.IsNullOrWhiteSpace(path)) return null;
 
         var handle = new BGOObject(path, SpawnPlace());
+        if(!handle.IsValid)
+        {
+            handle.Dispose();
+            return null;
+        }
         handle.SetIndex(_spawnedObjects.Add(handle));
         CreateAndAttachEntity(handle);
 
@@ -395,6 +402,11 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
         if(string.IsNullOrWhiteSpace(path)) return null;
 
         var handle = new StaticVfxObject(path, _vfxService, SpawnPlace());
+        if(!handle.IsValid)
+        {
+            handle.Dispose();
+            return null;
+        }
         handle.LoopLikeItsFile();
         handle.SetIndex(_spawnedObjects.Add(handle));
         CreateAndAttachEntity(handle);
@@ -406,14 +418,24 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
         if(wci is null) return null;
 
         var handle = new BrioPropObject(wci.Value, SpawnPlace());
+        if(!handle.IsValid)
+        {
+            handle.Dispose();
+            return null;
+        }
         handle.SetIndex(_spawnedObjects.Add(handle));
         CreateAndAttachEntity(handle);
 
         return handle;
     }
-    private FurnitureObject SpawnFurnitureInternal(string path)
+    private FurnitureObject? SpawnFurnitureInternal(string path)
     {
         var handle = new FurnitureObject(path, _sglService, SpawnPlace());
+        if(!handle.IsValid)
+        {
+            handle.Dispose();
+            return null;
+        }
         handle.SetIndex(_spawnedObjects.Add(handle));
         CreateAndAttachEntity(handle);
 
@@ -510,7 +532,10 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                 _framework.RunOnFrameworkThread(() =>
                 {
                     if(dto.MapPosition is not { } mapPos)
+                    {
+                        missing?.Invoke("The saved map piece has no location.");
                         return;
+                    }
                     var found = global::Brio.Game.WorldObjects.MapObjectPicker.Instance?.FindOnMap(dto.Path, mapPos);
                     if(found is not { } piece)
                     {
@@ -518,7 +543,12 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                         missing?.Invoke("This piece of the map wasn't found where it was.");
                         return;
                     }
-                    var worldObj = HasMapObject(piece.Draw) ? null : AddMapObject(piece.Draw, dto.Path, hide: dto.Hidden, select: false, gameObject: piece.Game, name: piece.Name);
+                    if(HasMapObject(piece.Draw))
+                    {
+                        missing?.Invoke("This map piece is already being edited.");
+                        return;
+                    }
+                    var worldObj = AddMapObject(piece.Draw, dto.Path, hide: dto.Hidden, select: false, gameObject: piece.Game, name: piece.Name);
                     worldObj?.SetTransform(dto.Transform); // map pieces always go back to their exact spot
                     if(worldObj is not null && _worldObjectEntities.Components[worldObj.EntityIndex] is { } mapEntity && mapEntity.TryGetCapability<global::Brio.Capabilities.WorldObjects.WorldObjectTransformCapability>(out var spot))
                         spot.Snapshot(); // Reset is the map's own spot, but undo comes back here first
@@ -565,27 +595,17 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                     PutAt(worldObj, transform);
                     GiveName(worldObj, dto.FriendlyName, dto.GivenName);
 
-                    _framework.RunUntilSatisfied(
-                        () => worldObj?.VsualStateDirty is false,
-                        (_) =>
-                        {
-                            if(dto.Color.HasValue)
-                                worldObj?.SetCustomColor(dto.Color.Value);
-                            else if(dto.StainID != 0)
-                                worldObj?.SetStain((byte)dto.StainID);
-                            if(dto.SeeThrough > 0f)
-                                worldObj?.SetTransparency(dto.SeeThrough);
-                            HideAgain(worldObj, dto);
-                        },
-                        1000,
-                        dontStartFor: 1);
-
+                    if(worldObj == null) return;
+                    RestoreFurniture(worldObj, dto.Color, (byte)dto.StainID, dto.SeeThrough, dto);
                     MoveToFolder(worldObj, folder, dto.IsTransformFrozen, dto.ColorTag);
                 });
                 break;
             case WorldObjectType.Prop:
                 if(dto.PropModel is null)
+                {
+                    missing?.Invoke("The saved prop has no model data.");
                     break;
+                }
                 _framework.RunOnFrameworkThread(() =>
                 {
                     var worldObj = SpawnPropInternal(dto.PropModel.ToWeaponCreateInfo());
@@ -600,16 +620,34 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
         }
     }
 
+    private void RestoreFurniture(FurnitureObject obj, Vector4? color, byte stain, float transparency, WorldObjectDTO? dto = null)
+    {
+        var path = obj.Path;
+        var address = obj.Address;
+        bool Current() => obj.IsValid && obj.Address == address && obj.Path == path;
+        _ = _framework.RunUntilSatisfied(() => !Current() || !obj.VsualStateDirty, _ =>
+        {
+            if(!Current()) return;
+            if(color.HasValue) obj.SetCustomColor(color.Value);
+            else if(stain != 0) obj.SetStain(stain);
+            if(transparency > 0f) obj.SetTransparency(transparency);
+            if(dto != null) HideAgain(obj, dto);
+        }, 1000, dontStartFor: 1);
+    }
+
     private void GiveVfx(StaticVfxObject? vfx, WorldObjectDTO dto)
     {
         if(vfx is not { IsValid: true })
             return;
         dto.GiveVfx(vfx);
-        _ = _framework.RunOnTick(() =>
+        var path = vfx.Path;
+        var address = vfx.Address;
+        bool Current() => vfx.IsValid && vfx.Path == path && vfx.Address == address;
+        _ = _framework.RunUntilSatisfied(() => !Current() || vfx.HasResource, ready =>
         {
-            if(vfx.IsValid)
+            if(ready && Current() && vfx.HasResource)
                 dto.GiveVfxLook(vfx);
-        }, delayTicks: 5);
+        }, 600, dontStartFor: 5);
     }
 
     // BillyBrio: it was hidden when the scene was saved. A moment later, because props are built once more right after they appear.
@@ -618,9 +656,11 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
         HeldObjects.Give(obj, dto);
         if(obj is null || !dto.Hidden)
             return;
+        var path = obj.Path;
+        var address = obj.Address;
         _ = _framework.RunOnTick(() =>
         {
-            if(obj.IsValid)
+            if(obj.IsValid && obj.Address == address && obj.Path == path)
                 obj.IsVisible = false;
         }, delayTicks: 5);
     }
@@ -671,7 +711,7 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
         {
             case WorldObjectType.BgObject:
             case WorldObjectType.MapObject: // a copy of a map piece is a regular spawned object
-                if(!obj.Path.EndsWith(".mdl", StringComparison.Ordinal))
+                if(!obj.Path.EndsWith(".mdl", StringComparison.OrdinalIgnoreCase))
                     break; // event objects with their own kind of model can't be copied
                 _framework.RunOnFrameworkThread(() =>
                 {
@@ -703,21 +743,11 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
                     PutAt(worldObj, currentTransform);
                     GiveName(worldObj, called, given);
 
-                    if(obj is FurnitureObject furniture)
+                    if(obj is FurnitureObject furniture && worldObj != null)
                     {
-                        _framework.RunUntilSatisfied(
-                            () => worldObj?.VsualStateDirty is false,
-                            (_) =>
-                            {
-                                if(furniture.IsCustomColor)
-                                    worldObj?.SetCustomColor(furniture.CustomColor);
-                                else if(furniture.StainID != 0)
-                                    worldObj?.SetStain((byte)furniture.StainID);
-                                if(furniture.Transparency > 0f)
-                                    worldObj?.SetTransparency(furniture.Transparency);
-                            },
-                            1000,
-                            dontStartFor: 1);
+                        // Snapshot now. The original may be edited or deleted while this copy loads.
+                        var color = furniture.IsCustomColor ? furniture.CustomColor : (Vector4?)null;
+                        RestoreFurniture(worldObj, color, (byte)furniture.StainID, furniture.Transparency);
                     }
                 });
                 break;

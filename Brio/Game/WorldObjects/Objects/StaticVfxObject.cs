@@ -71,7 +71,7 @@ public unsafe class StaticVfxObject : WorldObject
                 // Something else may have switched it off or blacked it out: Show always brings it back.
                 VFX->IsVisible = true;
                 var color = VFX->Color;
-                if(color.X == 0f && color.Y == 0f && color.Z == 0f)
+                if(color.X == 0f && color.Y == 0f && color.Z == 0f && color.W == 0f)
                 {
                     color.X = 1f; color.Y = 1f; color.Z = 1f; color.W = 1f;
                     VFX->Color = color;
@@ -133,10 +133,10 @@ public unsafe class StaticVfxObject : WorldObject
     /// <summary>One that ends starts again when it's over. Something like a fire goes on by itself.</summary>
     public void LoopLikeItsFile()
     {
-        int length = Length;
+        var (length, loops) = EffectLength.Timing(Path);
         VfxRefreshIntervalSeconds = Math.Clamp((length + 59) / 60, 2, 31);
         Expires = DateTime.Now.AddSeconds(VfxRefreshIntervalSeconds);
-        IsLooping = length != EffectLength.Endless;
+        IsLooping = loops;
     }
 
     public void Reload()
@@ -252,7 +252,7 @@ public unsafe class StaticVfxObject : WorldObject
     public void NewSparks()
     {
         Seed = (uint)Random.Shared.Next(1, int.MaxValue);
-        Hold(HeldAt ?? Math.Max(1, (int)Played));
+        Hold(HeldAt ?? (int)Math.Clamp(Played, 1f, EffectLength.Longest));
     }
 
     private void Hold(int moment)
@@ -399,8 +399,7 @@ public unsafe class StaticVfxObject : WorldObject
         VFX->CleanupRender();
         VFX->Dtor(1);
 
-        // techically this is wrong as if you have more then one of the same VFX it still be loaded in engine.
-        // But it's ok, we don't need to worry about this, just have the user rspawn the VFX if anything goes wrong
+        VFX = null;
         _vFXService.RemoveHandledVFX(Path);
     }
 

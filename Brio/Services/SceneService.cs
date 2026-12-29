@@ -54,7 +54,7 @@ public class BrioScene
     public List<FolderDTO> Folders { get; set; } = [];
 }
 
-public class SceneService(EntityManager _entityManager, GlamourerService _glamourerService, PenumbraService _penumbraService, CustomizePlusService _customizePlusService, VirtualCameraManager _virtualCameraManager, IFramework _framework, LightingService _lightingService, WorldObjectService _worldObjectService, IObjectTable _objectTable, ActorRedrawService _redrawService, IClientState _clientState, OverworldHideService _overworldHideService, ActorSpawnService _actorSpawnService, PhysicsService _physicsService)
+public class SceneService(EntityManager _entityManager, GlamourerService _glamourerService, PenumbraService _penumbraService, CustomizePlusService _customizePlusService, VirtualCameraManager _virtualCameraManager, IFramework _framework, LightingService _lightingService, WorldObjectService _worldObjectService, IObjectTable _objectTable, ActorRedrawService _redrawService, IClientState _clientState, OverworldHideService _overworldHideService, ActorSpawnService _actorSpawnService, PhysicsService _physicsService, global::Brio.Game.GPose.GPoseService _gpose)
 {
     private const int FormatVersion = 1;
     private static readonly byte[] Magic = "BRIOSCN"u8.ToArray();
@@ -252,7 +252,8 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
     //
 
 
-    public bool IsLoading { get; private set; }
+    private int _loadSession;
+    public bool IsLoading { get => field && _loadSession == _gpose.Session; private set; }
 
     /// <summary>How many things couldn't be put in the last scene that was saved.</summary>
     public int LastSkipped { get; private set; }
@@ -469,6 +470,17 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
     /// <summary>False: it didn't start (someone is still loading), and it said so.</summary>
     public bool ImportScene(BrioScene scene, bool destroyAll = true, bool useRelativeLightPositions = true, bool useRelativeWorldObjectPositions = true, SceneImportOptions importOptions = SceneImportOptions.All)
     {
+        if(!_gpose.IsGPosing) return false;
+        if((importOptions & SceneImportOptions.All) == SceneImportOptions.None)
+        {
+            Brio.NotifyError("Select at least one scene category before importing.");
+            return false;
+        }
+        if(IsLoading)
+        {
+            Brio.NotifyError("Wait for the current scene to finish loading.");
+            return false;
+        }
         // Someone who's still loading can't be taken away yet. It used to go on anyway, and the new scene ended up on top of the old one.
         var config = ConfigurationService.Instance.Configuration;
         bool replaces = destroyAll || config.SceneDestoryActorsBeforeImport || (config.Import.OnlyLoadSceneEntities && importOptions.HasFlag(SceneImportOptions.Actors));
@@ -479,6 +491,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
             return false;
         }
 
+        _loadSession = _gpose.Session;
         int number = ++_loadNumber;
         IsLoading = true;
         try
@@ -488,6 +501,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
         }
         catch
         {
+            ++_loadNumber; // retire callbacks queued by the failed import
             IsLoading = false; // or auto-saving and clearing would wait for it forever
             throw;
         }
@@ -495,6 +509,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
 
     private unsafe void ImportNow(BrioScene scene, int number, bool destroyAll, bool useRelativeLightPositions, bool useRelativeWorldObjectPositions, SceneImportOptions importOptions)
     {
+        bool Current() => number == _loadNumber && _loadSession == _gpose.Session && _gpose.IsGPosing;
         global::Brio.Game.World.WorldStop.LetGo();
 
         // "Only load what's in the scene": replace the whole current scene and
@@ -536,6 +551,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
         if(ConfigurationService.Instance.Configuration.SceneDestoryActorsBeforeImport || destroyAll)
         {
             actorCapability.DestroyAll(hideYou: onlySceneEntities);
+            Cleared?.Invoke(); // a replacement autosave or partial import has no project to overwrite
 
             _virtualCameraManager.DestroyAll();
             _lightingService.DestroyAll();
@@ -599,6 +615,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
 
                 void SpawnActor()
                 {
+                    if(!Current()) return;
                     Entities.Core.EntityId actorId;
                     Dalamud.Game.ClientState.Objects.Types.ICharacter actor;
                     try
@@ -614,28 +631,35 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
                         return;
                     }
 
+                    ActorEntity? target = null;
                     _framework.RunUntilSatisfied(
-                        () => _entityManager.EntityExists(actorId) && actor.Native()->IsReadyToDraw(), // (gone again: that memory isn't theirs anymore)
-                        (__) =>
+                        () =>
+                        {
+                            if(!Current()) return true;
+                            target = _entityManager.GetEntity<ActorEntity>(actorId);
+                            return target != null && actor.IsValid() && actor.Native()->IsReadyToDraw();
+                        },
+                        ready =>
                         {
                             _framework.RunOnTick(() =>
                             {
-                                var entity = _entityManager.GetEntity<ActorEntity>(actorId);
-                                if(entity is null)
-                                    ActorFinished(); // gone already: don't wait for them
-                                else
+                                if(!Current()) return;
+                                if(!ready || target is not { IsAttached: true } entity || !actor.IsValid()
+                                    || !ReferenceEquals(entity, _entityManager.GetEntity<ActorEntity>(actorId)))
                                 {
-                                    entity.IsLoading = true;
-                                    entity.LoadingDescription = $"Loading {actorFile.Name}...";
-                                    entity.IsLoadedFromProject = true;
-
-                                    Reparent(entity, actorFile.ParentFolderId);
-
-                                    _ = ApplyDataToActor(entity, actorFile, exactPositions, ActorFinished);
+                                    MissingThings.Add(new() { Kind = MissingThings.Kind.Person, Who = actorFile.Name,
+                                        What = "The actor disappeared or did not finish loading." });
+                                    ActorFinished();
+                                    return;
                                 }
+                                entity.IsLoading = true;
+                                entity.LoadingDescription = $"Loading {actorFile.Name}...";
+                                entity.IsLoadedFromProject = true;
+                                Reparent(entity, actorFile.ParentFolderId);
+                                _ = ApplyDataToActor(entity, actorFile, exactPositions, ActorFinished);
                             });
                         },
-                        100,
+                        600,
                         dontStartFor: 3
                     );
                 }
@@ -777,7 +801,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
         // Done once everyone has arrived too (an MCDF can take a while), or after about a minute.
         void CheckDone(int waited)
         {
-            if(number != _loadNumber)
+            if(!Current())
                 return; // another scene is being loaded by now
             if(Volatile.Read(ref pendingActors) > 0 && waited < 3600)
                 _framework.RunOnTick(() => CheckDone(waited + 30), delayTicks: 30);
@@ -805,7 +829,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
 
         void HideOverworldOnce()
         {
-            if(!onlySceneEntities || overworldHidden)
+            if(!Current() || !onlySceneEntities || overworldHidden)
                 return;
 
             overworldHidden = true;
@@ -834,6 +858,9 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
 
     private void ApplySavedCustomizePlusProfile(ActorEntity actorEntity, ActorAppearanceCapability appearance, ActorDTO actorFile, bool quiet = false, bool exactPositions = false)
     {
+        if(!actorEntity.IsAttached || (quiet && (!appearance.IsProfileOverridden || appearance.HasMCDF
+            || appearance.SelectedDesign.id != actorFile.CustomizePlusProfile)))
+            return;
         if(!actorFile.HasCustomizePlus || actorFile.CustomizePlusProfile is not Guid profileId || profileId == Guid.Empty)
         {
             if(!quiet)
@@ -912,6 +939,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
             return;
         }
 
+        ++_loadNumber;
         Brio.Log.Info("[Clear] Clearing the scene...");
 
         try
@@ -1027,6 +1055,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
             bool finishScheduled = false;
             try
             {
+                if(!actorEntity.IsAttached) return;
                 Brio.Log.Verbose("Applying data to actor: " + actorEntity.Id);
 
                 var pem = actorFile.HasPenumbra;
@@ -1048,6 +1077,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
                         while(global::Brio.MCDF.Game.Services.MCDFService.Instance?.IsApplyingMCDF == true && DateTime.UtcNow < deadline)
                             await Task.Delay(250);
 
+                        if(!actorEntity.IsAttached) return;
                         var result = await appearanceCapability.LoadMCDF(actorFile.McdfPath, newActorIfSelf: false);
                         mcdfReloaded = result == global::Brio.API.BrioApiResult.Success;
                         if(mcdfReloaded)
@@ -1076,6 +1106,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
                         : new() { Kind = MissingThings.Kind.Mcdf, Who = actorFile.Name, What = $"Their MCDF isn't where it was: {System.IO.Path.GetFileName(actorFile.McdfPath)}", Tip = actorFile.McdfPath, Actor = actorEntity, Saved = actorFile, Exact = exactPositions });
                 }
 
+                if(!actorEntity.IsAttached) return;
                 if(!mcdfReloaded)
                 {
                     var applyGlamourer = _glamourerService.IsAvailable && actorFile.HasGlamourer
@@ -1151,13 +1182,19 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
 
                     companionCapability.SetCompanion(actorFile.Child.Companion);
 
+                    var expected = actorFile.Child.Companion;
+                    bool MatchesChild() => actorEntity.IsAttached && companionCapability.Character.IsValid()
+                        && companionCapability.Character.CalculateCompanionInfo(out var actual)
+                        && actual.Kind == expected.Kind && actual.Id == expected.Id
+                        && companionCapability.GetCompanionAsEntity() is not null;
                     await _framework.RunUntilSatisfied(
-                        () => companionCapability.GetCompanionAsEntity() is not null,
-                        (_) =>
+                        () => !actorEntity.IsAttached || MatchesChild(),
+                        ready =>
                         {
+                            if(!actorEntity.IsAttached) return;
                             Brio.Log.Verbose("Importing pose for companion: " + actorFile.Child);
 
-                            if(actorFile.Child.PoseFile is not null)
+                            if(ready && MatchesChild() && actorFile.Child.PoseFile is not null)
                             {
                                 var companionEntity = companionCapability.GetCompanionAsEntity();
 
@@ -1183,17 +1220,21 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
                 // done (the open-world hide waits for every actor to report done).
                 _ = _framework.RunOnTick(() =>
                 {
-                    if(actorFile.IsTransformFrozen && actorEntity.TryGetCapability<PosingCapability>(out var frozenPosing))
-                        frozenPosing.ModelPosing.IsTransformFrozen = true;
-
-                    if(actorEntity.TryGetCapability<SkeletonPosingCapability>(out var sliderPosing))
+                    try
                     {
-                        global::Brio.Game.Posing.ExpressionSliders.SetAllWeights(sliderPosing, actorFile.ExpressionWeights);
-                        global::Brio.Game.Posing.Alive.Set(sliderPosing, actorFile.Breathing, actorFile.Blinking);
-                        global::Brio.Game.Posing.MovingFace.Restore(sliderPosing, actorFile.MovingFace, actorFile.MovingFaceStrength, actorFile.MovingFaceSpeed, actorFile.MovingFacePosition, actorFile.MovingFacePlaying);
-                    }
+                        if(!actorEntity.IsAttached) return;
+                        if(actorFile.IsTransformFrozen && actorEntity.TryGetCapability<PosingCapability>(out var frozenPosing))
+                            frozenPosing.ModelPosing.IsTransformFrozen = true;
 
-                    onFinished?.Invoke();
+                        if(actorEntity.TryGetCapability<SkeletonPosingCapability>(out var sliderPosing))
+                        {
+                            global::Brio.Game.Posing.ExpressionSliders.SetAllWeights(sliderPosing, actorFile.ExpressionWeights);
+                            global::Brio.Game.Posing.Alive.Set(sliderPosing, actorFile.Breathing, actorFile.Blinking);
+                            global::Brio.Game.Posing.MovingFace.Restore(sliderPosing, actorFile.MovingFace, actorFile.MovingFaceStrength, actorFile.MovingFaceSpeed, actorFile.MovingFacePosition, actorFile.MovingFacePlaying);
+                        }
+
+                    }
+                    finally { onFinished?.Invoke(); }
                 }, delayTicks: 20);
                 finishScheduled = true;
 

@@ -61,7 +61,7 @@ public static class FrameworkExtensions
 
     private static void ProcessTask<T>(IFramework framework, DeferredTask<T> task)
     {
-        var thisTick = task.TickCount++;
+        var thisTick = ++task.TickCount;
         bool result = false;
 
         try
@@ -131,7 +131,7 @@ class DeferredTask<T>
     public Func<bool, T> CompleteAction { get; set; } = null!;
     public string DebugPath { get; set; } = null!;
     public int MaxFrames { get; set; }
-    public int TickCount { get; set; } = -1;
+    public int TickCount { get; set; }
     public bool DeferOnceMore { get; set; } = false;
 
     public override string ToString() => $"{DebugPath}. T: {MaxFrames} C: {TickCount}";

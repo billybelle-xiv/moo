@@ -504,8 +504,22 @@ public sealed class PathDatabase
         PreferExisting,
     }
 
+    internal static void ValidateStore(PathStore store)
+    {
+        if(store?.Entries == null || store.KeyVersion != 1)
+            throw new InvalidDataException("Invalid catalog store or unsupported key version.");
+        foreach(var entry in store.Entries.Values)
+        {
+            if(entry == null || entry.Name == null || entry.Description == null || entry.Expansion == null
+                || entry.KnownTerritoryLocations == null || entry.Tags == null || entry.Subtypes == null || entry.AssetType == null
+                || entry.Tags.Contains(null!) || entry.Subtypes.Contains(null!) || entry.AssetType.Contains(null!))
+                throw new InvalidDataException("Incomplete catalog metadata.");
+        }
+    }
+
     public static MergeResult MergeStore(PathStore target, PathMetaExport import, ConflictPolicy policy = ConflictPolicy.LastWriteWins)
     {
+        ValidateStore(import.DB);
         if(import.DB.KeyVersion != target.KeyVersion)
             throw new InvalidDataException(
                 $"Key version mismatch: import={import.DB.KeyVersion}, target={target.KeyVersion}. ");
@@ -589,8 +603,12 @@ public sealed class PathDatabase
         using var reader = new BinaryReader(stream);
 
         reader.ReadBytes(magic.Length);
-        _ = reader.ReadInt32();
+        int expected = typeof(T) == typeof(PathStore) ? PathStore.FormatVersion : PathMetaExport.FormatVersion;
+        if(reader.ReadInt32() != expected)
+            throw new InvalidDataException("Unsupported catalog format.");
         var length = reader.ReadInt32();
+        if(length <= 0 || length != stream.Length - stream.Position)
+            throw new InvalidDataException("Invalid catalog payload length.");
         var payload = reader.ReadBytes(length);
 
         return MessagePackSerializer.Deserialize<T>(payload, SerializerOptions);

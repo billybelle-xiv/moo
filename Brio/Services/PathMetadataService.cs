@@ -28,35 +28,18 @@ public class PathMetadataService
         _db = gameData.PathDatabase;
 
         var dataDir = Path.Combine(pluginInterface.GetPluginConfigDirectory(), "Data");
-        Directory.CreateDirectory(dataDir);
-
         _userFile = Path.Combine(dataDir, "PathStore.user.bpath");
-        //_pluginFile = Path.Combine(dataDir, "PathStore.plugin.bpath");
+        _pluginFile = Path.Combine(dataDir, "PathStore.plugin.bpath");
 
-        byte[] userBytes = [];
-        if(File.Exists(_userFile))
-            userBytes = File.ReadAllBytes(_userFile);
-
-        byte[] pluginBytes = [];
-
-        //if(File.Exists(_pluginFile))
-        //    pluginBytes = File.ReadAllBytes(_pluginFile);
-
-        _pluginFile = string.Empty;
-
-        using var pathStream = resourceProvider.GetRawResourceStream("Data.PathStore.bpath");
-        using(var ms = new MemoryStream())
+        Load(PathTarget.User);
+        if(!Load(PathTarget.Plugin))
         {
-            pathStream.CopyTo(ms);
-            pluginBytes = ms.ToArray();
+            using var stream = resourceProvider.GetRawResourceStream("Data.PathStore.bpath");
+            using var ms = new MemoryStream();
+            stream.CopyTo(ms);
+            Load(PathTarget.Plugin, ms.ToArray());
         }
-
-        if(userBytes.Length > 0)
-            Load(PathTarget.User, ref userBytes);
-        Load(PathTarget.Plugin, ref pluginBytes);
     }
-
-    //
 
     public PathStore StoreFor(PathTarget target)
         => target == PathTarget.Plugin ? _db.PluginStore : _db.UserStore;
@@ -65,49 +48,66 @@ public class PathMetadataService
 
     //
 
-    public void Set(PathTarget target, string path, PathData meta)
+    private PathStore Stage(PathTarget target)
     {
-        _db.SetMetaData(StoreFor(target), path, meta);
-        Save(target);
-    }
-    public bool Remove(PathTarget target, string path)
-    {
-        var removed = _db.RemoveMetaData(StoreFor(target), path);
-        if(removed)
-            Save(target);
-        return removed;
+        var original = StoreFor(target);
+        return new PathStore { KeyVersion = original.KeyVersion, Entries = new(original.Entries) };
     }
 
-    public void Save(PathTarget target)
+    private void Commit(PathTarget target, PathStore staged)
+    {
+        PathDatabase.Save(FileFor(target), staged, PathStore.Magic, PathStore.FormatVersion);
+        StoreFor(target).Entries = staged.Entries;
+    }
+
+    public bool Set(PathTarget target, string path, PathData meta)
+    {
+        var staged = Stage(target);
+        _db.SetMetaData(staged, path, meta.Clone());
+        return TryCommit(target, staged);
+    }
+
+    public bool Remove(PathTarget target, string path)
+    {
+        var staged = Stage(target);
+        return _db.RemoveMetaData(staged, path) && TryCommit(target, staged);
+    }
+
+    private bool TryCommit(PathTarget target, PathStore staged)
     {
         try
         {
-            PathDatabase.Save(FileFor(target), StoreFor(target), PathStore.Magic, PathStore.FormatVersion);
+            Commit(target, staged);
+            return true;
         }
         catch(Exception ex)
         {
             Brio.Log.Error(ex, "Failed to save path metadata store");
+            Brio.NotifyError("Catalog changes could not be saved. Check the configuration folder.");
+            return false;
         }
     }
-    private void Load(PathTarget target, ref byte[] data)
+
+    private bool Load(PathTarget target, byte[]? data = null)
     {
         try
         {
-            var loaded = PathDatabase.Deserialize<PathStore>(data, PathStore.Magic);
+            if(data == null && !File.Exists(FileFor(target))) return false;
+            var loaded = PathDatabase.Deserialize<PathStore>(data ?? File.ReadAllBytes(FileFor(target)), PathStore.Magic);
+            PathDatabase.ValidateStore(loaded);
             var store = StoreFor(target);
-
             store.KeyVersion = loaded.KeyVersion;
-            store.Entries.Clear();
-            foreach(var entry in loaded.Entries)
-                store.Entries[entry.Key] = entry.Value;
+            store.Entries = loaded.Entries;
+            return true;
         }
         catch(Exception ex)
         {
             Brio.Log.Error(ex, $"Failed to load data for store {target}");
+            return false;
         }
     }
 
-    public void Export(PathTarget target, string file)
+    public bool Export(PathTarget target, string file)
     {
         try
         {
@@ -116,18 +116,22 @@ public class PathMetadataService
                 ExportedUTC = DateTime.UtcNow.Ticks,
                 DB = StoreFor(target),
             };
-            File.WriteAllBytes(file, PathDatabase.Serialize(export, PathMetaExport.Magic, PathMetaExport.FormatVersion));
+            PathDatabase.Save(file, export, PathMetaExport.Magic, PathMetaExport.FormatVersion);
+            return true;
         }
         catch(Exception ex)
         {
             Brio.Log.Error(ex, "Failed to export path metadata store");
+            Brio.NotifyError("Catalog export failed. Check the destination.");
+            return false;
         }
     }
     public MergeResult Import(PathTarget target, string file, PathDatabase.ConflictPolicy policy = PathDatabase.ConflictPolicy.LastWriteWins)
     {
         var import = PathDatabase.Deserialize<PathMetaExport>(File.ReadAllBytes(file), PathMetaExport.Magic);
-        var result = PathDatabase.MergeStore(StoreFor(target), import, policy);
-        Save(target);
+        var staged = Stage(target);
+        var result = PathDatabase.MergeStore(staged, import, policy);
+        Commit(target, staged);
         return result;
     }
 }

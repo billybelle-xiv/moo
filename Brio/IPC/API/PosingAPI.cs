@@ -56,9 +56,7 @@ public unsafe class PosingAPI(GPoseService gPoseService, EntityManager entityMan
         {
             if(entity.TryGetCapability<PosingCapability>(out var posingCapability))
             {
-                posingCapability.ImportPose(filename);
-
-                return true;
+                return posingCapability.ImportPose(filename, asIPCpose: true);
             }
         }
         return false;
@@ -156,6 +154,11 @@ public unsafe class PosingAPI(GPoseService gPoseService, EntityManager entityMan
                         transform.Scale = scale.Value;
                 }
 
+                if(!float.IsFinite(transform.Position.LengthSquared()) || !float.IsFinite(transform.Scale.LengthSquared())
+                    || !float.IsFinite(transform.Rotation.LengthSquared()) || transform.Rotation.LengthSquared() < 1e-12f)
+                    return false;
+                if(rotation.HasValue)
+                    transform.Rotation = Quaternion.Normalize(transform.Rotation);
                 transformCapability.Transform = transform;
 
                 return true;

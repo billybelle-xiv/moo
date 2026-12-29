@@ -178,7 +178,10 @@ public unsafe class VFXService : MediatorSubscriberBase
             if(HandledVFX.TryGetValue(hash, out var left) && left > 1)
                 HandledVFX[hash] = left - 1;
             else
+            {
                 HandledVFX.Remove(hash);
+                _freed.Remove(hash);
+            }
         }
     }
 

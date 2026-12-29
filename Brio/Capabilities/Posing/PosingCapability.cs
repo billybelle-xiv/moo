@@ -126,21 +126,23 @@ public class PosingCapability : ActorCharacterCapability, IHistoryCompatible
         ImportPose(JsonSerializer.Deserialize<PoseFile>(ResourceProvider.Instance.GetRawResourceString(resourcesPath)), option, freezeOnLoad: freezeOnLoad, asBody: asBody, transformComponents: tfc);
     }
 
-    public void ImportPose(string path, PoseImporterOptions? options = null)
+    public bool ImportPose(string path, PoseImporterOptions? options = null, bool asIPCpose = false)
     {
         try
         {
             if(path.EndsWith(".cmp", StringComparison.OrdinalIgnoreCase))
             {
-                ImportPose(ResourceProvider.Instance.GetFileDocument<CMToolPoseFile>(path), options);
-                return;
+                ImportPose(ResourceProvider.Instance.GetFileDocument<CMToolPoseFile>(path), options, asIPCpose: asIPCpose);
+                return true;
             }
 
-            ImportPose(ResourceProvider.Instance.GetFileDocument<PoseFile>(path), options);
+            ImportPose(ResourceProvider.Instance.GetFileDocument<PoseFile>(path), options, asIPCpose: asIPCpose);
+            return true;
         }
         catch
         {
             Brio.NotifyError("Invalid pose file.");
+            return false;
         }
     }
 
@@ -177,7 +179,7 @@ public class PosingCapability : ActorCharacterCapability, IHistoryCompatible
                 poseData => poseData
             );
 
-        if(poseFile.Bones.Count == 0 && poseFile.MainHand.Count == 0 && poseFile.OffHand.Count == 0)
+        if(!HasPoseBones(poseFile))
         {
             Brio.NotifyError("Invalid pose file.");
             Brio.Log.Info($"Invalid pose file. {reconcile} {reset} {generateSnapshot} {asExpression} {expressionPhase2} {asScene} {asIPCpose} {asBody}");
@@ -236,7 +238,7 @@ public class PosingCapability : ActorCharacterCapability, IHistoryCompatible
 
         if(asExpression == false)
             ModelPosing.ImportModelPose(poseFile, options, asScene, applyModelTransform,
-                forceAbsolutePosition: forceAbsolutePosition && poseFile.ModelAbsoluteValues.Position != Vector3.Zero);
+                forceAbsolutePosition: forceAbsolutePosition && HasAbsolutePlacement(poseFile));
 
         if(expressionPhase2)
         {
@@ -252,6 +254,14 @@ public class PosingCapability : ActorCharacterCapability, IHistoryCompatible
         if(generateSnapshot)
             _framework.RunOnTick(() => Snapshot(reset, reconcile, asExpression: asExpression), delayTicks: 4);
     }
+
+    internal static bool HasPoseBones(PoseData file)
+        => file.Bones.Count > 0 || file.MainHand.Count > 0 || file.OffHand.Count > 0
+            || file.Prop.Count > 0 || file.Ornament.Count > 0;
+
+    // Legacy files without placement have the zero-scale identity difference.
+    internal static bool HasAbsolutePlacement(PoseData file)
+        => file.ModelAbsoluteValues.Position != Vector3.Zero || file.ModelAbsoluteValues.Scale != Vector3.Zero;
 
     public PoseFile ExportPoseAsFileData()
     {

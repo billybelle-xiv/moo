@@ -12,11 +12,19 @@ try
     NearbyChecks.Run();
     await FrameworkChecks.Run();
     RoundTwoChecks.Run(dir.FullName);
+    ThirdAuditChecks.Run(dir.FullName);
     var source = Path.Combine(dir.FullName, "test.tex");
     var output = Path.Combine(dir.FullName, "test.mcdf");
     var manifest = new MareCharaFileData { GlamourerData = "design" };
     void Write() => VerifiedMcdf.Write(output, manifest, _ => source, null);
     Write(); // A vanilla look has no embedded files.
+    try
+    {
+        VerifiedMcdf.Write(output, manifest, _ => source, () => File.WriteAllText(output, "newer"), overwrite: false);
+        throw new Exception("Popup overwrote a competing save");
+    }
+    catch(IOException) { }
+    if(File.ReadAllText(output) != "newer") throw new Exception("Competing save lost");
 
     var bytes = new byte[1024 * 1024 + 17];
     new Random(42).NextBytes(bytes);

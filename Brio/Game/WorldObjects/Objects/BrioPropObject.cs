@@ -123,8 +123,10 @@ public unsafe class BrioPropObject : WorldObject
 
     public override void Destroy()
     {
+        if(!IsValid) return;
         Weapon->CleanupRender();
         Weapon->Dtor(1);
+        Weapon = null;
     }
 
     public override void Dispose()

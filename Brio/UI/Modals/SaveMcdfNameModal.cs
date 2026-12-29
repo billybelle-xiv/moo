@@ -51,6 +51,11 @@ public class SaveMcdfNameModal : Modal
 
     public void Open(IGameObject source, string playerName)
     {
+        if(_busy)
+        {
+            _toastGui.ShowError("Wait for the current MCDF save to finish.");
+            return;
+        }
         _source = source;
         _sourceId = source.GameObjectId;
         _sourceIndex = source.ObjectIndex;
@@ -68,7 +73,6 @@ public class SaveMcdfNameModal : Modal
         _source = null;
         _playerName = string.Empty;
         _fileName = string.Empty;
-        _busy = false;
     }
 
     public override void DrawContent()
@@ -133,6 +137,9 @@ public class SaveMcdfNameModal : Modal
             return;
         }
 
+        var sourceIndex = _sourceIndex;
+        var sourceId = _sourceId;
+        var playerName = _playerName;
         var vanilla = _vanilla;
         if(!vanilla && !_mcdfService.IsIPCAvailable)
         {
@@ -182,14 +189,14 @@ public class SaveMcdfNameModal : Modal
                 }
                 data = await _framework.RunOnTick(async () =>
                 {
-                    if(_objects[_sourceIndex] is not ICharacter player || player.Address != current.Address
-                        || player.GameObjectId != _sourceId || player.Name.TextValue != _playerName)
+                    if(_objects[sourceIndex] is not ICharacter player || player.Address != current.Address
+                        || player.GameObjectId != sourceId || player.Name.TextValue != playerName)
                         return null;
                     return await BuildFromMareAsync(player, package).ConfigureAwait(false);
                 }).ConfigureAwait(false);
             }
 
-            var ok = data is not null && await _mcdfService.WriteCharacterDataToFileAsync(data, description, path, () => _verifying = true).ConfigureAwait(false);
+            var ok = data is not null && await _mcdfService.WriteCharacterDataToFileAsync(data, description, path, () => _verifying = true, overwrite: false).ConfigureAwait(false);
             await _framework.RunOnFrameworkThread(() =>
             {
                 if(ok)
@@ -238,6 +245,6 @@ public class SaveMcdfNameModal : Modal
     {
         var safe = string.Concat((name ?? "Player").Select(c =>
             char.IsLetterOrDigit(c) || c == ' ' || c == '-' || c == '_' || c == '\'' ? c : '_')).Trim();
-        return safe.Length == 0 ? "Player" : safe;
+        return global::Brio.Core.SafeFile.Name(safe, "Player");
     }
 }

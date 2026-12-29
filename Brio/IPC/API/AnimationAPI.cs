@@ -66,6 +66,7 @@ public unsafe class AnimationAPI(GPoseService gPoseService, EntityManager entity
 
     public bool SetActorSpeed(IGameObject gameObject, float speed)
     {
+        if(!float.IsFinite(speed)) return false;
         if(_gPoseService.IsGPosing == false) return false;
 
         if(_entityManager.TryGetEntity(gameObject.Native(), out var entity))

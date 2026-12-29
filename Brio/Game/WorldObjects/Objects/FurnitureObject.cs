@@ -358,6 +358,7 @@ public unsafe class FurnitureObject : WorldObject
 
         SGL->Deinit();
         _sGLService.DestroySGL(SGL);
+        SGL = null;
     }
 
     public override void Dispose()

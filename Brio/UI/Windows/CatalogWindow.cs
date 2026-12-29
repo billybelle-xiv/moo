@@ -132,6 +132,7 @@ public partial class CatalogWindow : Window, IDisposable
         if(ConfigurationService.Instance.IsDebug)
             items.Add("Metadata");
 
+        if(categorySelection >= items.Count) categorySelection = 0;
         if(ImBrio.ButtonSelectorStrip("emote_category_filter", Vector2.Zero, ref categorySelection, [.. items]))
         {
 
@@ -297,12 +298,12 @@ public partial class CatalogWindow : Window, IDisposable
         ImGui.SameLine(0, 12 * ImGuiHelpers.GlobalScale);
 
         if(ImBrio.ToggelFontIconButton("meta_kind_model", FontAwesomeIcon.Cube, new Vector2(24, 5), _metaKind == ObjectPathKind.Model, tooltip: "Models"))
-            _metaKind = ObjectPathKind.Model;
+            SetMetaKind(ObjectPathKind.Model);
 
         ImGui.SameLine();
 
         if(ImBrio.ToggelFontIconButton("meta_kind_vfx", FontAwesomeIcon.Fire, new Vector2(24, 5), _metaKind == ObjectPathKind.VFX, tooltip: "VFX"))
-            _metaKind = ObjectPathKind.VFX;
+            SetMetaKind(ObjectPathKind.VFX);
 
         ImGui.SameLine(0, 12 * ImGuiHelpers.GlobalScale);
 
@@ -351,12 +352,12 @@ public partial class CatalogWindow : Window, IDisposable
                 string key = $"meta_{row.Index}";
 
                 bool isSelected = model.Path == _metaSelectedPath;
-                var metadata = _pathMetadata.PathDatabase.GetPathDataByPath(model.Path);
+                var metadata = store.Entries.GetValueOrDefault(PathData.Hash(model.Path));
 
                 var name = metadata is not null ? $"{metadata.Name} ({model.DisplayName})" : model.DisplayName;
 
                 string label = metadata is not null ? $"* {name}" : model.DisplayName;
-                if(ImGui.Selectable($"{label}###{key}", isSelected))
+                if(ImGui.Selectable($"{label}###{key}", isSelected) && !isSelected)
                     LoadMetaEditing(model.Path, model);
 
                 if(ImGui.IsItemHovered())
@@ -384,8 +385,7 @@ public partial class CatalogWindow : Window, IDisposable
         {
             if(ImBrio.FontIconButton("meta_preview_destroy", FontAwesomeIcon.Ban, "Destroy preview"))
             {
-                _worldObjectService.Destroy(_metaPreview!);
-                _metaPreview = null;
+                ClearPreview();
             }
         }
 
@@ -393,6 +393,7 @@ public partial class CatalogWindow : Window, IDisposable
 
         if(ImBrio.FontIconButton("meta_preview_destroy_all", FontAwesomeIcon.Bomb, "Destroy all world objects"))
         {
+            ++_previewRevision;
             _worldObjectService.DestroyAll();
             _metaPreview = null;
         }
@@ -460,8 +461,8 @@ public partial class CatalogWindow : Window, IDisposable
 
         if(ImBrio.FontIconButton("###meta_save", FontAwesomeIcon.Save, "Save"))
         {
-            _pathMetadata.Set(_metaTarget, _metaSelectedPath, _metaEditing);
-            LoadMetaEditing(_metaSelectedPath, _metaSelectedInfo);
+            if(_pathMetadata.Set(_metaTarget, _metaSelectedPath, _metaEditing))
+                RefreshMetadata();
         }
 
         ImGui.SameLine();
@@ -470,8 +471,8 @@ public partial class CatalogWindow : Window, IDisposable
         {
             if(ImBrio.FontIconButton("###meta_delete", FontAwesomeIcon.Trash, "Delete"))
             {
-                _pathMetadata.Remove(_metaTarget, _metaSelectedPath);
-                LoadMetaEditing(_metaSelectedPath, _metaSelectedInfo);
+                if(_pathMetadata.Remove(_metaTarget, _metaSelectedPath))
+                    RefreshMetadata();
             }
         }
 
@@ -567,25 +568,58 @@ public partial class CatalogWindow : Window, IDisposable
         }
     }
 
+    private int _previewRevision;
+
+    private void ClearPreview()
+    {
+        ++_previewRevision;
+        if(_metaPreview is { IsValid: true })
+            _worldObjectService.Destroy(_metaPreview);
+        _metaPreview = null;
+    }
+
     private async void SpawnMetaPreview()
     {
-        if(string.IsNullOrEmpty(_metaSelectedPath))
-            return;
-
+        if(string.IsNullOrEmpty(_metaSelectedPath)) return;
+        ClearPreview();
+        int revision = _previewRevision;
         try
         {
-            _metaPreview = _metaKind == ObjectPathKind.Model
+            IWorldObject? preview = _metaKind == ObjectPathKind.Model
                 ? await _worldObjectService.SpawnBgObjectAsync(_metaSelectedPath)
                 : await _worldObjectService.SpawnStaticVfxAsync(_metaSelectedPath);
+            if(revision == _previewRevision)
+                _metaPreview = preview;
+            else if(preview is { IsValid: true })
+                _worldObjectService.Destroy(preview);
         }
-        catch(System.Exception ex)
+        catch(Exception ex)
         {
             Brio.Log.Error(ex, "Couldn't show the preview.");
         }
     }
 
+    private void SetMetaKind(ObjectPathKind kind)
+    {
+        if(_metaKind == kind) return;
+        ClearPreview();
+        _metaKind = kind;
+        _metaSelectedPath = string.Empty;
+        _metaSelectedInfo = null;
+        _metaEditing = null;
+    }
+
+    private void RefreshMetadata()
+    {
+        ApplyModelFilter();
+        ApplyVfxFilter();
+        if(!string.IsNullOrEmpty(_metaSelectedPath))
+            LoadMetaEditing(_metaSelectedPath, _metaSelectedInfo);
+    }
+
     private void SetMetaTarget(PathTarget target)
     {
+        if(_metaTarget == target) return;
         _metaTarget = target;
         if(!string.IsNullOrEmpty(_metaSelectedPath))
             LoadMetaEditing(_metaSelectedPath, _metaSelectedInfo);
@@ -593,12 +627,8 @@ public partial class CatalogWindow : Window, IDisposable
 
     private void LoadMetaEditing(string path, GamePathInfo? info = null)
     {
-        if(_metaPreview is { IsValid: true } && path != _metaSelectedPath)
-        {
-            _worldObjectService.Destroy(_metaPreview);
-            _metaPreview = null;
-        }
-
+        if(path != _metaSelectedPath) ClearPreview();
+        _metaSubtypeInput = _metaAssetInput = _metaTagInput = _metaTerritoryInput = string.Empty;
         _metaSelectedPath = path;
         _metaSelectedInfo = info;
         _metaEditing = _pathMetadata.StoreFor(_metaTarget).Entries.TryGetValue(PathData.Hash(path), out var data)
@@ -609,6 +639,7 @@ public partial class CatalogWindow : Window, IDisposable
 
     private void ExportMetadata()
     {
+        var target = _metaTarget;
         UIManager.Instance.FileDialogManager.SaveFileDialog(
             "Export Path Metadata###export_path_meta", "Brio Path DB (*.briopdb){.briopdb}", "paths", ".briopdb",
             (success, path) =>
@@ -616,8 +647,8 @@ public partial class CatalogWindow : Window, IDisposable
                 if(!success)
                     return;
 
-                _pathMetadata.Export(_metaTarget, path);
-                _metaLastExport = path;
+                if(_pathMetadata.Export(target, path))
+                    _metaLastExport = path;
             });
     }
 
@@ -635,6 +666,7 @@ public partial class CatalogWindow : Window, IDisposable
 
     private void ImportMetadata()
     {
+        var target = _metaTarget;
         UIManager.Instance.FileDialogManager.OpenFileDialog(
             "Import Path Metadata###import_path_meta", "Brio Path DB (*.briopdb){.briopdb}",
             (success, path) =>
@@ -644,10 +676,10 @@ public partial class CatalogWindow : Window, IDisposable
 
                 try
                 {
-                    var result = _pathMetadata.Import(_metaTarget, path);
+                    var result = _pathMetadata.Import(target, path);
                     Brio.NotifyInfo($"Imported path metadata ({result}).");
-                    if(!string.IsNullOrEmpty(_metaSelectedPath))
-                        LoadMetaEditing(_metaSelectedPath, _metaSelectedInfo);
+                    if(target == _metaTarget) RefreshMetadata();
+                    else { ApplyModelFilter(); ApplyVfxFilter(); }
                 }
                 catch(Exception ex)
                 {
@@ -1206,6 +1238,12 @@ public partial class CatalogWindow : Window, IDisposable
     }
 
     //
+
+    public override void OnClose()
+    {
+        ClearPreview();
+        base.OnClose();
+    }
 
     private void OnGPoseStateChange(bool newState)
     {

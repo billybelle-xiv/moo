@@ -6,6 +6,8 @@ public static class IntExtensions
 {
     public static string ToWords(this int number, string separator = " ")
     {
+        if(number < 0 || number >= 1000)
+            return number.ToString(System.Globalization.CultureInfo.InvariantCulture);
         string[] ones = { "", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen" };
         string[] tens = { "", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety" };
 

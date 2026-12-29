@@ -117,6 +117,7 @@ public unsafe class BGOObject : WorldObject
         // has to be done this way or boom, dont know what I did wrong
         ((BgObject*)Address)->CleanupRender();
         ((BgObject*)Address)->Dtor(1);
+        BgObject = null;
     }
 
     public override void Dispose()

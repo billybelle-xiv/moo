@@ -18,6 +18,7 @@ namespace Brio.Game.GPose;
 
 public unsafe class GPoseService : MediatorSubscriberBase
 {
+    internal int Session { get; private set; }
     public bool IsGPosing => _isInFakeGPose || _isInGPose;
 
     public delegate void OnGPoseStateDelegate(bool newState);
@@ -130,6 +131,7 @@ public unsafe class GPoseService : MediatorSubscriberBase
     public void TriggerGPoseChange()
     {
         var gposing = IsGPosing;
+        if(!gposing) ++Session;
         Brio.Log.Debug($"GPose state changed to {gposing}");
         // One at a time: if one part trips here, the others still have to clean up (people shown again, time going on...).
         if(OnGPoseStateChange is { } handlers)

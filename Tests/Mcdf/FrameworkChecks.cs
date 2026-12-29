@@ -62,6 +62,12 @@ public class FrameworkChecks : DispatchProxy
         if(applied || !reads.Contains("get_ObjectKind") || reads.Count(m => m == "get_Name") != 2 ||
             ((MCDFService)service).McdfApplicationTask != null)
             throw new Exception("MCDF target validation or self protection failed");
+        var reserve = type.GetMethod("TryLoadAndApplyAsync", flags)!;
+        var count = type.GetField("_currentApplicationCount", flags)!;
+        count.SetValue(service, 1);
+        if(reserve.Invoke(service, [actor, "ignored"]) != null || (int)count.GetValue(service)! != 1)
+            throw new Exception("A busy MCDF load lost its exclusive reservation");
+        count.SetValue(service, 0);
         Console.WriteLine("PASS worker MCDF load dispatches actor reads and rejects self before extraction");
     }
 }

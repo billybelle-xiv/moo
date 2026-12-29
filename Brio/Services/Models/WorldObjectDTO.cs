@@ -122,7 +122,7 @@ public class WorldObjectDTO
             return;
         to.VfxRefreshIntervalSeconds = VfxEvery;
         to.IsLooping = VfxLoops;
-        to.Expires = DateTime.Now.AddSeconds(VfxEvery);
+        to.Expires = DateTime.Now.AddSeconds(to.VfxRefreshIntervalSeconds);
         to.ShouldResume = !VfxStaysPut;
         to.ShouldStartWithoutSpeed = VfxStartsStill;
         if(VfxSeed != 0)

@@ -58,8 +58,8 @@ public class MCDFService : IDisposable
     public Task? UiBlockingComputation { get; private set; }
     public string DataApplicationProgress { get; private set; } = string.Empty;
 
-    public bool IsSavingMCDF => UiBlockingComputation is { IsCompleted: false }; // (a task made from async code never says Running)
-    public bool IsApplyingMCDF => _currentApplicationCount > 0;
+    public bool IsSavingMCDF => Volatile.Read(ref _saving) > 0;
+    public bool IsApplyingMCDF => Volatile.Read(ref _currentApplicationCount) > 0;
 
     //
 
@@ -115,11 +115,34 @@ public class MCDFService : IDisposable
 
     public Task<(MareCharaFileHeader LoadedFile, long ExpectedLength)> LoadMCDFHeader(string path)
         => LoadedMcdfHeader = Task.Run(() => LoadFileHeader(path));
-    public async Task SaveMCDF(string path, string description, IGameObject gameObject)
-    {
-        UiBlockingComputation = Task.Run(async () => await SaveOrSay(description, path, gameObject).ConfigureAwait(false));
+    private int _saving;
 
-        await UiBlockingComputation.ConfigureAwait(false);
+    public async Task<bool> SaveMCDF(string path, string description, IGameObject gameObject)
+    {
+        Interlocked.Increment(ref _saving);
+        try
+        {
+            var work = Task.Run(() => SaveOrSay(description, path, gameObject));
+            UiBlockingComputation = work;
+            return await work.ConfigureAwait(false);
+        }
+        finally { Interlocked.Decrement(ref _saving); }
+    }
+
+    // Reserve before opening the header, including the gap before ApplyMCDF dispatches.
+    internal Task<bool>? TryLoadAndApplyAsync(IGameObject actor, string path)
+        => Interlocked.CompareExchange(ref _currentApplicationCount, 1, 0) == 0
+            ? LoadAndApplyAsync(actor, path) : null;
+
+    private async Task<bool> LoadAndApplyAsync(IGameObject actor, string path)
+    {
+        try
+        {
+            var header = LoadMCDFHeader(path);
+            await header.ConfigureAwait(false);
+            return await ApplyMCDF(actor, header).ConfigureAwait(false);
+        }
+        finally { Interlocked.Decrement(ref _currentApplicationCount); }
     }
 
     public void ApplyMCDFToGPoseTarget()
@@ -526,7 +549,7 @@ public class MCDFService : IDisposable
 
     /// <summary>Serializes CharacterData to an .mcdf on disk (no second read of the actor).</summary>
     internal async Task<bool> WriteCharacterDataToFileAsync(API.Data.CharacterData data, string description,
-        string filePath, Action? verifying = null, bool scene = false)
+        string filePath, Action? verifying = null, bool scene = false, bool overwrite = true)
     {
         try
         {
@@ -535,7 +558,7 @@ public class MCDFService : IDisposable
                 var manifest = new MareCharaFileData(_fileCacheService, description, data, data.HashToPath);
                 string? Resolve(string hash) => data.HashToPath.GetValueOrDefault(hash)
                     ?? _fileCacheService.GetFileCacheByHash(hash)?.ResolvedFilepath;
-                VerifiedMcdf.Write(filePath, manifest, Resolve, verifying);
+                VerifiedMcdf.Write(filePath, manifest, Resolve, verifying, overwrite);
                 if(scene)
                 {
                     Snapshots.Remember(filePath, manifest, entry => Resolve(entry.Hash));
@@ -565,10 +588,10 @@ public class MCDFService : IDisposable
             return null;
         });
 
-        if(gposeTaget is not null && gposeTaget.Address == IntPtr.Zero)
+        if(gposeTaget is null || gposeTaget.Address == IntPtr.Zero)
             return;
 
-        await Task.Run(async () => await SaveOrSay(description, filePath, gposeTaget!).ConfigureAwait(false));
+        await SaveMCDF(filePath, description, gposeTaget).ConfigureAwait(false);
     }
     public async Task ExportTargetAsMCDFAsync(string description, string filePath)
     {
@@ -577,19 +600,17 @@ public class MCDFService : IDisposable
         if(gposeTaget.CanApply == false)
             return;
 
-        await Task.Run(async () => await SaveOrSay(description, filePath, gposeTaget.GameObject).ConfigureAwait(false));
+        await SaveMCDF(filePath, description, gposeTaget.GameObject).ConfigureAwait(false);
     }
 
     // BillyBrio: an export you asked for doesn't fail without a word.
-    private async Task SaveOrSay(string description, string filePath, IGameObject gameObject)
+    private async Task<bool> SaveOrSay(string description, string filePath, IGameObject gameObject)
     {
         if(await SaveCharaFileAsync(description, filePath, gameObject).ConfigureAwait(false))
-            return;
-        _ = _framework.RunOnFrameworkThread(() =>
-        {
-            if(!_glamourerService.CheckForLock(gameObject)) // (that one already got its own message)
-                Brio.NotifyError("The MCDF couldn't be saved. Make sure they're on screen, then try again.");
-        });
+            return true;
+        await _framework.RunOnFrameworkThread(() =>
+            Brio.NotifyError("The MCDF couldn't be saved. Check the source and destination, then try again.")).ConfigureAwait(false);
+        return false;
     }
 
     internal async Task<bool> SaveCharaFileAsync(string description, string filePath, IGameObject gameObject)

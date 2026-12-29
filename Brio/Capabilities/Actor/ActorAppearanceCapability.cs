@@ -215,6 +215,7 @@ public class ActorAppearanceCapability : ActorCharacterCapability
             return BrioApiResult.UnknownError;
 
         bool applied;
+        bool started = false;
         try
         {
             if(_mCDFService.IsApplyingMCDF)
@@ -226,12 +227,14 @@ public class ActorAppearanceCapability : ActorCharacterCapability
             if(newActorIfSelf && await _framework.RunOnFrameworkThread(() => IsSelf))
                 return await LoadMCDFOnNewActor(path);
 
+            var load = _mCDFService.TryLoadAndApplyAsync(GameObject, path);
+            if(load is null)
+                return BrioApiResult.IsApplyingMCDF;
+
+            started = true;
             Entity.LoadingDescription = "Loading MCDF...";
             Entity.IsLoading = true;
-
-            var header = _mCDFService.LoadMCDFHeader(path);
-            await header;
-            applied = await _mCDFService.ApplyMCDF(GameObject, header);
+            applied = await load;
 
             if(applied)
             {
@@ -257,7 +260,7 @@ public class ActorAppearanceCapability : ActorCharacterCapability
         }
         finally
         {
-            Entity.IsLoading = false;
+            if(started) Entity.IsLoading = false;
         }
 
         return applied ? BrioApiResult.Success : BrioApiResult.UnknownError;
@@ -269,13 +272,12 @@ public class ActorAppearanceCapability : ActorCharacterCapability
         {
             Entity.LoadingDescription = "Saving MCDF...";
             Entity.IsLoading = true;
-            await _mCDFService.SaveMCDF(path, dis, GameObject);
-
-            return BrioApiResult.Success;
+            return await _mCDFService.SaveMCDF(path, dis, GameObject)
+                ? BrioApiResult.Success : BrioApiResult.UnknownError;
         }
         catch(Exception ex)
         {
-            Brio.Log.Warning(ex, "Exception while Loading MCDF");
+            Brio.Log.Warning(ex, "Exception while saving MCDF");
             Brio.NotifyError("MCDF Export failed! Try again!");
 
             return BrioApiResult.UnknownError;

@@ -1113,11 +1113,8 @@ public class FileUIHelpers
             Brio.Log.Verbose("Importing scene...");
             if(r is BrioScene importedScene)
             {
-                var config = ConfigurationService.Instance.Configuration;
-                bool replaces = importOptions.HasFlag(SceneImportOptions.Actors) && (destroyAll || config.SceneDestoryActorsBeforeImport || config.Import.OnlyLoadSceneEntities);
-                if(sceneService.ImportScene(importedScene, destroyAll, useRelativeLightPositions, useRelativeWorldObjectPositions, importOptions) && replaces
-                    && Brio.TryGetService<ProjectSystem>(out var projects))
-                    projects.CloseProject(); // Save would put this scene over the project that was open
+                if(!sceneService.ImportScene(importedScene, destroyAll, useRelativeLightPositions, useRelativeWorldObjectPositions, importOptions))
+                    return;
                 Brio.Log.Verbose("Finished imported scene!");
             }
             else
