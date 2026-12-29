@@ -680,6 +680,8 @@ public class MareCaptureService
                     if(gp is string gps) paths.Add(gps);
             }
 
+            if(count < 3)
+                Brio.Log.Info("[MCDF] resolvedPath={path} exists={exists}", resolvedPath ?? "null", !string.IsNullOrEmpty(resolvedPath) && File.Exists(resolvedPath));
             var fr = new FileReplacement(paths.Count > 0 ? paths.ToArray() : [resolvedPath], resolvedPath);
             fr.Hash = (!string.IsNullOrEmpty(dataHash) && dataHash.Length > (hash?.Length ?? 0)) ? dataHash : (hash ?? string.Empty);
             result.FileReplacements.Add(fr);
