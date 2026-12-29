@@ -9,6 +9,7 @@ try
     await SceneStorage.Check(Path.Combine(dir.FullName, "storage"));
     CacheChecks.Run(dir.FullName);
     EditorChecks.Run(dir.FullName);
+    NearbyChecks.Run();
     var source = Path.Combine(dir.FullName, "test.tex");
     var output = Path.Combine(dir.FullName, "test.mcdf");
     var manifest = new MareCharaFileData { GlamourerData = "design" };

@@ -69,7 +69,7 @@ public class ActorContainerWidget(ActorContainerCapability capability) : Widget<
 
         if(ImGui.BeginMenu("Nearby Player...###containerwidgetpopup_nearby"))
         {
-            if(NearbyPlayerPicker.Draw(Capability.ActorSpawnService, Capability.ObjectMonitorService.ObjectTable))
+            if(NearbyPlayerPicker.Draw(Capability.ObjectMonitorService.ObjectTable))
                 ImGui.CloseCurrentPopup();
             ImGui.EndMenu();
         }

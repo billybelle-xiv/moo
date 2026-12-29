@@ -103,7 +103,7 @@ public class SpawnMenu
                     ImGui.OpenPopup("NearbyPlayerPopup");
                 }
                 if(ImGui.IsItemHovered())
-                    ImGui.SetTooltip("A fresh copy of someone around you, standing in front of your camera.\nTo grab them exactly as they are, use Yoink.");
+                    ImGui.SetTooltip("Spawn their live modded look in an idle stance using your new actor placement setting.\nTo grab them exactly as they are, use Yoink.");
 
                 if(ImBrio.IconButtonWithText(FontAwesomeIcon.HandSparkles, "Yoink...", buttonSize))
                 {
@@ -120,7 +120,7 @@ public class SpawnMenu
 
                 using(var nearbyPopup = ImRaii.Popup("NearbyPlayerPopup"))
                 {
-                    if(nearbyPopup.Success && NearbyPlayerPicker.Draw(_actorSpawnService, _objectMonitorService.ObjectTable))
+                    if(nearbyPopup.Success && NearbyPlayerPicker.Draw(_objectMonitorService.ObjectTable))
                         ImGui.CloseCurrentPopup();
                 }
 

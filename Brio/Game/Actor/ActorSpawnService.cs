@@ -172,7 +172,7 @@ public class ActorSpawnService : MediatorSubscriberBase
                     _actorRedrawService.DrawWhenReady(companion);
             }
 
-            Mediator.Publish(new ActorSpawnedMessage(outCharacter));
+            NotifySpawned(outCharacter);
 
             return true;
         }
@@ -475,6 +475,8 @@ public class ActorSpawnService : MediatorSubscriberBase
 
         return true;
     }
+
+    internal void NotifySpawned(ICharacter actor) => Mediator.Publish(new ActorSpawnedMessage(actor));
 
     /// <summary>BillyBrio: an actor the game is making for us (Yoink), so it counts as BillyBrio's.</summary>
     internal void RememberIndex(int objectIndex) => _createdIndexes[(ushort)(objectIndex - 200)] = SpawnFlags.CopyPosition;

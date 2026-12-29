@@ -21,6 +21,7 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using SnapshotData = Brio.MCDF.API.Data.CharacterData;
+using CopyFlags = FFXIVClientStructs.FFXIV.Client.Game.Character.CharacterSetupContainer.CopyFlags;
 using CharacterModes = FFXIVClientStructs.FFXIV.Client.Game.Character.CharacterModes;
 using HkaControl = FFXIVClientStructs.Havok.Animation.Playback.Control.Default.hkaDefaultAnimationControl;
 using NativeCharacter = FFXIVClientStructs.FFXIV.Client.Game.Character.Character;
@@ -85,7 +86,7 @@ public unsafe class YoinkService : IDisposable
         s_finalizeOriginal!(self, a2, a3);
     }
 
-    /// <summary>False when a game update moved things around: only yoinking is off then.</summary>
+    /// <summary>False when a game update moved things around: both native copy requests are off then.</summary>
     public bool Available => _ourTable != null;
 
     public YoinkService(ISigScanner scanner, IObjectTable objectTable, IFramework framework, GPoseService gPoseService, EntityManager entityManager,
@@ -115,7 +116,7 @@ public unsafe class YoinkService : IDisposable
         }
         catch(Exception ex)
         {
-            Brio.Log.Warning(ex, "[Yoink] The game changed, so yoinking is off until BillyBrio is updated. Everything else works.");
+            Brio.Log.Warning(ex, "[Yoink] The game changed, so Yoink and Nearby Player are unavailable until BillyBrio is updated.");
         }
 
         _framework.Update += OnUpdate;
@@ -135,6 +136,8 @@ public unsafe class YoinkService : IDisposable
         public required string Name;      // only ever shown on screen
         public required bool KeepMcdf;
         public readonly TaskCompletionSource<SnapshotData?> Dressed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public (Vector3 Position, float Facing)? Spawn;
+        public bool Nearby => Spawn.HasValue;
         public Moment? Moment;
         public Step Step = Step.Show;
         public readonly Stopwatch Clock = Stopwatch.StartNew();
@@ -167,7 +170,7 @@ public unsafe class YoinkService : IDisposable
         {
             int count = 0;
             foreach(var job in _jobs)
-                if(job.Step is not (Step.Draw or Step.Settle))
+                if(!job.Nearby && job.Step is not (Step.Draw or Step.Settle))
                     count++;
             return count;
         }
@@ -178,7 +181,7 @@ public unsafe class YoinkService : IDisposable
     {
         int left = _jobs.RemoveAll(job =>
         {
-            if(job.Step != Step.Show)
+            if(job.Nearby || job.Step != Step.Show)
                 return false;
             _hideService.EndExempt(job.SourceId);
             return true;
@@ -203,15 +206,15 @@ public unsafe class YoinkService : IDisposable
     public bool IsYoinked(IGameObject obj)
     {
         foreach(var copy in _copies)
-            if(copy.SourceId == obj.GameObjectId)
+            if(!copy.Nearby && copy.SourceId == obj.GameObjectId)
                 return true;
         foreach(var job in _jobs)
-            if(job.SourceId == obj.GameObjectId)
+            if(!job.Nearby && job.SourceId == obj.GameObjectId)
                 return true;
         return false;
     }
 
-    /// <summary>Is this the GPose self of someone who was yoinked?</summary>
+    /// <summary>Both native copy modes share appearance state with the source.</summary>
     public bool IsCopy(IGameObject obj)
     {
         foreach(var copy in _copies)
@@ -223,13 +226,40 @@ public unsafe class YoinkService : IDisposable
         return false;
     }
 
+    // Use the same GPose event and identity as Yoink so the game and appearance
+    // plugins resolve the player's live look. Only the destination is captured.
+    public bool SpawnNearby(IPlayerCharacter player)
+    {
+        if(!Available || !_gPoseService.IsGPosing || !CanYoink(player) || _objectTable.LocalPlayer is not { } local)
+            return false;
+
+        var position = local.Position;
+        var facing = local.Rotation;
+        if(_config.Configuration.Interface.SpawnInFrontOfCamera &&
+            !ActorSpawnService.TryInFrontOfCamera(local.Position, out position, out facing))
+        {
+            Brio.NotifyError("The GPose camera isn't ready. Try again in a moment.");
+            return false;
+        }
+
+        _jobs.Add(new Job
+        {
+            SourceIndex = player.ObjectIndex,
+            SourceId = player.GameObjectId,
+            Name = player.Name.TextValue,
+            KeepMcdf = true,
+            Spawn = (position, facing)
+        });
+        return true;
+    }
+
     public void Yoink(IGameObject person) => Yoink([person]);
 
     public void Yoink(IReadOnlyList<IGameObject> people)
     {
         if(!Available || !_gPoseService.IsGPosing)
             return;
-        if(_jobs.Count == 0)
+        if(!_jobs.Exists(job => !job.Nearby))
             _arrived = _missed = 0;
 
         foreach(var person in people)
@@ -292,7 +322,7 @@ public unsafe class YoinkService : IDisposable
             Brio.Log.Warning(ex, $"[Yoink] Couldn't yoink {ProblemReport.Who(job.Name)}.");
             if(job.CopyIndex < 0)
                 ForgetExpected(job);
-            Finish(job, false, $"Couldn't yoink {job.Name}. Try again.");
+            Finish(job, false, $"Couldn't spawn {job.Name}. Try again.");
         }
     }
 
@@ -304,7 +334,7 @@ public unsafe class YoinkService : IDisposable
             {
                 if(FindSource(job) is not { } source)
                 {
-                    Finish(job, false, $"{job.Name} left before they could be yoinked.");
+                    Finish(job, false, $"{job.Name} left before the copy could spawn.");
                     return;
                 }
                 if(!job.MyTurn)
@@ -319,7 +349,7 @@ public unsafe class YoinkService : IDisposable
                 bool shown = native->DrawObject != null && native->DrawObject->IsVisible;
                 if(!shown && job.Clock.Elapsed.TotalSeconds < 3)
                     return;
-                job.Moment ??= Moment.Read((NativeCharacter*)source.Address);
+                if(!job.Nearby) job.Moment ??= Moment.Read((NativeCharacter*)source.Address);
                 job.Go(Step.Ask);
                 Ask(job, source);
                 return;
@@ -337,13 +367,19 @@ public unsafe class YoinkService : IDisposable
                         _spawnService.RememberIndex(job.CopyIndex);
                     }
                     ((NativeGameObject*)copy.Address)->TargetableStatus |= ObjectTargetableFlags.IsTargetable;
+                    if(job.Spawn is { } spawn)
+                        Place(copy, spawn.Position, spawn.Facing);
                     if(job.KeepMcdf)
                     {
                         var id = job.SourceId;
-                        _reading[id] = 1;
+                        _reading.AddOrUpdate(id, 1, (_, count) => count + 1);
                         var saving = global::Brio.MCDF.Game.Services.CopySnapshots.Start(
                             FindSource(job) as IPlayerCharacter, copy, job.Name, job.Dressed.Task);
-                        _ = saving.ContinueWith(done => _reading.TryRemove(id, out _));
+                        _ = saving.ContinueWith(done =>
+                        {
+                            if(_reading.AddOrUpdate(id, 0, (_, count) => count - 1) == 0)
+                                _reading.TryRemove(new(id, 0));
+                        }, TaskScheduler.Default);
                     }
                     job.Go(Step.Draw);
                 }
@@ -366,7 +402,14 @@ public unsafe class YoinkService : IDisposable
                 }
                 var draw = ((NativeGameObject*)copy.Address)->DrawObject;
                 bool ready = draw != null && draw->IsVisible && Capability<ActionTimelineCapability>(copy) is not null;
-                if(ready)
+                if(ready && job.Spawn is { } spawn)
+                {
+                    // The event can reset rotation while the model loads.
+                    Place(copy, spawn.Position, spawn.Facing);
+                    LetGo.StandUp(copy);
+                    Arrived(job, copy);
+                }
+                else if(ready)
                 {
                     job.LoadSeconds = job.Clock.Elapsed.TotalSeconds;
                     job.Go(Step.Settle);
@@ -409,13 +452,32 @@ public unsafe class YoinkService : IDisposable
         }
     }
 
+    private static void Place(ICharacter copy, Vector3 position, float facing)
+    {
+        var actor = (NativeGameObject*)copy.Address;
+        actor->DefaultPosition = position;
+        actor->DefaultRotation = facing;
+        actor->SetPosition(position.X, position.Y, position.Z);
+        actor->SetRotation(facing);
+    }
+
+    // Keep Yoink's identity and appearance flags. A fresh actor starts idle,
+    // without the source's mount, attachments, target or position.
+    internal static uint EventFlags(bool nearby)
+    {
+        const CopyFlags skip = CopyFlags.ClassJob | CopyFlags.LastAnimation;
+        const CopyFlags activity = CopyFlags.Mode | CopyFlags.Position | CopyFlags.Mount
+            | CopyFlags.Companion | CopyFlags.Ornament | CopyFlags.Target;
+        return ~(uint)(nearby ? skip | activity : skip);
+    }
+
     private void Ask(Job job, ICharacter source)
     {
         var manager = ClientObjectManager.Instance();
         int free = manager == null ? -1 : (int)manager->CalculateNextAvailableIndex(false);
         if(free < 0)
         {
-            _missed += _jobs.RemoveAll(other => other != job && other.Step == Step.Show);
+            _missed += _jobs.RemoveAll(other => other != job && !other.Nearby && other.Step == Step.Show);
             Finish(job, false, "GPose is full. Remove someone first.");
             return;
         }
@@ -437,8 +499,8 @@ public unsafe class YoinkService : IDisposable
         if(ev == null)
             throw new InsufficientMemoryException();
         NativeMemory.Clear(ev, (nuint)sizeof(GPoseActorEvent));
-        // Copy everything about them except their job and last one-time animation.
-        _makeEvent(ev, native, &native->GameObject.Position, 0x40, 30, 0, uint.MaxValue & ~0x4u & ~0x8000u, 1);
+        FFXIVClientStructs.FFXIV.Common.Math.Vector3 destination = job.Spawn.GetValueOrDefault().Position;
+        _makeEvent(ev, native, job.Nearby ? &destination : &native->GameObject.Position, 0x40, 30, 0, EventFlags(job.Nearby), 1);
         ev->VirtualTable = _ourTable;
         framework->EventSceneModule.TaskManager.AddGroupPoseTask((EventSceneTaskInterface*)ev);
 
@@ -462,7 +524,8 @@ public unsafe class YoinkService : IDisposable
     private ICharacter? FindArrival(Job job)
     {
         // (An actor you spawned meanwhile can take that spot: those are called "Brio One" and so on.)
-        if(IsNew(job.ExpectedIndex) is { } expected && (expected.Name.TextValue == job.Name || !expected.Name.TextValue.StartsWith("Brio ", StringComparison.Ordinal)))
+        if(IsNew(job.ExpectedIndex) is { } expected && (expected.Name.TextValue == job.Name
+            || (!job.Nearby && !expected.Name.TextValue.StartsWith("Brio ", StringComparison.Ordinal))))
             return expected;
         // Not where we thought? Someone new in GPose with their name.
         for(int i = ActorTableHelpers.GPoseStart; i <= ActorTableHelpers.GPoseEnd; i++)
@@ -511,22 +574,24 @@ public unsafe class YoinkService : IDisposable
 
     private void Arrived(Job job, ICharacter copy)
     {
-        _copies.Add(new Copy(job.SourceId, job.CopyIndex, job.CopyAddress));
-        _hideService.EndExempt(job.SourceId);
+        _copies.Add(new Copy(job.SourceId, job.CopyIndex, job.CopyAddress, job.Nearby));
         Finish(job, true, null);
+        if(job.Nearby) _spawnService.NotifySpawned(copy);
     }
 
     private void Finish(Job job, bool arrived, string? problem)
     {
         job.Dressed.TrySetResult(null);
-        _jobs.Remove(job);
+        if(!_jobs.Remove(job)) return;
+        _hideService.EndExempt(job.SourceId);
+        if(problem is not null)
+            Brio.PopToast(problem, "BillyBrio", Dalamud.Interface.ImGuiNotification.NotificationType.Warning);
+        if(job.Nearby) return;
         if(arrived)
             _arrived++;
         else
             _missed++;
-        if(problem is not null)
-            Brio.PopToast(problem, "BillyBrio", Dalamud.Interface.ImGuiNotification.NotificationType.Warning);
-        if(_jobs.Count == 0 && _arrived + _missed > 1)
+        if(_arrived + _missed > 1 && !_jobs.Exists(other => !other.Nearby))
             Brio.NotifyInfo(_missed == 0 ? $"Yoinked {_arrived} people." : $"Yoinked {_arrived} people. {_missed} didn't make it.");
     }
 
@@ -611,7 +676,7 @@ public unsafe class YoinkService : IDisposable
 
     // ---------- Who's been yoinked (the original is hidden while their yoinked self is here) ----------
 
-    private readonly record struct Copy(ulong SourceId, int Index, nint Address);
+    private readonly record struct Copy(ulong SourceId, int Index, nint Address, bool Nearby);
     private readonly List<Copy> _copies = [];
 
     /// <summary>Should the real person be hidden, because their yoinked self is standing there?</summary>
@@ -620,7 +685,7 @@ public unsafe class YoinkService : IDisposable
         if(_copies.Count == 0 || !_config.Configuration.Interface.YoinkHidesOriginal)
             return false;
         foreach(var copy in _copies)
-            if(copy.SourceId == id)
+            if(!copy.Nearby && copy.SourceId == id)
                 return true;
         return false;
     }
@@ -630,10 +695,10 @@ public unsafe class YoinkService : IDisposable
         => HidesAnyone && (HidesOriginal(obj.GameObjectId) || ((byte)obj.ObjectKind is 8 or 9 or 15 or 17 && HidesOriginal((ulong)obj.OwnerId)));
 
     // Their look is being read for an MCDF: hidden, but their model has to stay loaded.
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<ulong, byte> _reading = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<ulong, int> _reading = new();
     public bool NeedsModel(ulong id) => _reading.ContainsKey(id);
 
-    public bool HidesAnyone => _copies.Count > 0 && _config.Configuration.Interface.YoinkHidesOriginal;
+    public bool HidesAnyone => _config.Configuration.Interface.YoinkHidesOriginal && _copies.Exists(copy => !copy.Nearby);
 
     private void ForgetGoneCopies()
     {

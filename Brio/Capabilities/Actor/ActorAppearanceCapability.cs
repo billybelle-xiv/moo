@@ -198,14 +198,14 @@ public class ActorAppearanceCapability : ActorCharacterCapability
     private static unsafe bool ReadyToDraw(ICharacter actor) => actor.IsValid() && actor.Native()->IsReadyToDraw();
 
     /// <summary>
-    /// BillyBrio: a yoinked actor and the real person are one and the same to Glamourer, Penumbra and
+    /// BillyBrio: a native GPose copy and the real person are one and the same to Glamourer, Penumbra and
     /// Customize+: changing one there would change the other too, also after GPose.
     /// </summary>
     private bool IsYoinked()
     {
         if(YoinkService.Instance?.IsCopy(GameObject) != true)
             return false;
-        Brio.PopToast("Yoinked people share their look with the real person, so this would change them too. Use Nearby Player for a copy you can dress up.", "BillyBrio", Dalamud.Interface.ImGuiNotification.NotificationType.Warning);
+        Brio.PopToast("This GPose copy shares its appearance with the original player. To edit it separately, load their saved MCDF on a new actor.", "BillyBrio", Dalamud.Interface.ImGuiNotification.NotificationType.Warning);
         return true;
     }
 
