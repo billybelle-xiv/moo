@@ -622,6 +622,7 @@ public class MareCaptureService
         }
 
         int count = 0;
+        int skipped = 0;
         foreach(var fileRep in fileList)
         {
             if(fileRep is null) continue;
@@ -637,9 +638,17 @@ public class MareCaptureService
                 var cacheEntity = InvokeMethodWithArg(fileCache, "GetFileCacheByHash", hash);
                 if(cacheEntity is not null)
                     resolvedPath = GetStringProp(cacheEntity, "ResolvedFilepath");
+                else if(skipped < 3)
+                    Brio.Log.Info("[MCDF] GetFileCacheByHash returned null for hash={hash}", hash?[..Math.Min(16, hash?.Length ?? 0)]);
             }
+            else if(skipped < 3)
+                Brio.Log.Info("[MCDF] no hash or swap: hash={hash} swap={swap} fileCache={fc}", hash ?? "null", fileSwapPath ?? "null", fileCache is not null);
 
-            if(string.IsNullOrEmpty(resolvedPath)) continue;
+            if(string.IsNullOrEmpty(resolvedPath))
+            {
+                skipped++;
+                continue;
+            }
 
             var paths = new List<string>();
             if(gamePaths is IEnumerable gpEnum)
@@ -653,7 +662,7 @@ public class MareCaptureService
             result.FileReplacements.Add(fr);
             count++;
         }
-        Brio.Log.Info("[MCDF] extracted {count} file replacements", count);
+        Brio.Log.Info("[MCDF] extracted {count} file replacements, skipped {skipped}", count, skipped);
     }
 
     private static bool IsPlayerObjectKind(object? key)
