@@ -137,14 +137,27 @@ public class MCDFService : IDisposable
     public async Task<bool> ApplyMCDF(IGameObject gameObject,
         Task<(MareCharaFileHeader LoadedFile, long ExpectedLength)>? requested = null)
     {
-        if(gameObject.Address == IntPtr.Zero || gameObject.ObjectKind != ObjectKind.Pc)
+        // Header I/O can resume on a worker. Read both names and the actor kind in
+        // one framework callback, before scheduling any extraction.
+        var header = requested ?? LoadedMcdfHeader;
+        var name = await _framework.RunOnFrameworkThread(() =>
+        {
+            if(gameObject.Address == IntPtr.Zero || !gameObject.IsValid() || gameObject.ObjectKind != ObjectKind.Pc)
+                return null;
+
+            var targetName = gameObject.PlainName();
+            var player = _dalamudService.GetPlayerCharacter();
+            if(player is not null && string.Equals(player.PlainName(), targetName, StringComparison.Ordinal))
+            {
+                logger.Information("Skipping MCDF apply because target is self.");
+                return null;
+            }
+            return targetName;
+        }).ConfigureAwait(false);
+        if(name is null)
             return false;
 
         bool applied = false;
-
-        var name = gameObject.PlainName();
-        var header = requested ?? LoadedMcdfHeader; // the file asked for now, also when another one is opened meanwhile
-
         Interlocked.Increment(ref _currentApplicationCount);
 
         await (McdfApplicationTask = Task.Run(async () =>
@@ -169,19 +182,6 @@ public class MCDFService : IDisposable
                     return;
                 }
 
-                bool isSelf = false;
-                await _framework.RunOnTick(async () =>
-                 {
-                     var playerChar = await _dalamudService.GetPlayerCharacterAsync().ConfigureAwait(false);
-                     isSelf = playerChar is not null && string.Equals(playerChar.PlainName(), name, StringComparison.Ordinal);
-                 });
-
-                if(isSelf)
-                {
-                    logger.Information("Skipping MCDF apply because target is self.");
-                    return;
-                }
-
                 long expectedExtractedSize = header.Result.ExpectedLength;
                 var charaFile = header.Result.LoadedFile;
 
@@ -198,7 +198,7 @@ public class MCDFService : IDisposable
                 DataApplicationProgress = "Applying MCDF data";
                 logger.Information("Applying MCDF data");
 
-                await ApplyDataAsync(applicationId, (name, gameObject), isSelf, charaFile.FilePath,
+                await ApplyDataAsync(applicationId, (name, gameObject),
                     extractedFiles, charaFile.CharaFileData.ManipulationData, charaFile.CharaFileData.GlamourerData,
                     charaFile.CharaFileData.CustomizePlusData, CancellationToken.None, logger,
                     charaFile.CharaFileData.BrioAppearanceData).ConfigureAwait(false);
@@ -294,7 +294,7 @@ public class MCDFService : IDisposable
         return gamePathToFilePath;
     }
 
-    private async Task ApplyDataAsync(Guid applicationId, (string Name, IGameObject GameObject) tempHandler, bool isSelf, string UID,
+    private async Task ApplyDataAsync(Guid applicationId, (string Name, IGameObject GameObject) tempHandler,
         Dictionary<string, string> modPaths, string? manipData, string? glamourerData, string? customizeData, CancellationToken token, ILogger logger,
         string? brioAppearanceData = null)
     {
@@ -305,13 +305,23 @@ public class MCDFService : IDisposable
         {
             DataApplicationProgress = "Reverting previous Application";
 
-            await _penumbraService.Redraw(tempHandler.GameObject);
+            // Extraction may outlive the actor. Check again before the first redraw.
+            await _framework.RunOnTick(() =>
+            {
+                if(!tempHandler.GameObject.IsValid() || tempHandler.GameObject.PlainName() != tempHandler.Name)
+                    throw new InvalidOperationException("The MCDF target changed during extraction.");
+                return _penumbraService.Redraw(tempHandler.GameObject);
+            }).ConfigureAwait(false);
             await _actorRedrawService.RedrawAndWait(tempHandler.GameObject);
 
-            _glamourerService.UnlockAndRevertCharacter(tempHandler.GameObject);
-            _glamourerService.UnlockAndRevertCharacterByName(tempHandler.Name);
-
-            _customizePlusService.RemoveTemporaryProfile(tempHandler.GameObject);
+            await _framework.RunOnFrameworkThread(() =>
+            {
+                if(!tempHandler.GameObject.IsValid())
+                    throw new InvalidOperationException("The MCDF target disappeared during redraw.");
+                _glamourerService.UnlockAndRevertCharacter(tempHandler.GameObject);
+                _glamourerService.UnlockAndRevertCharacterByName(tempHandler.Name);
+                _customizePlusService.RemoveTemporaryProfile(tempHandler.GameObject);
+            }).ConfigureAwait(false);
 
             await Task.Delay(TimeSpan.FromMilliseconds(500), token).ConfigureAwait(false);
 
@@ -323,11 +333,11 @@ public class MCDFService : IDisposable
                 logger.Information("{Progress}", DataApplicationProgress);
                 try
                 {
-                    ActorAppearance appearance = default;
-                    bool ok = await _framework.RunOnFrameworkThread(() =>
-                        TryBuildAppearance(brioAppearanceData, appearanceTarget, out appearance)).ConfigureAwait(false);
-                    if(ok)
-                        await _actorAppearanceService.SetCharacterAppearance(appearanceTarget, appearance, AppearanceImportOptions.Default, forceRedraw: false).ConfigureAwait(false);
+                    await _framework.RunOnTick(async () =>
+                    {
+                        if(appearanceTarget.IsValid() && TryBuildAppearance(brioAppearanceData, appearanceTarget, out var appearance))
+                            await _actorAppearanceService.SetCharacterAppearance(appearanceTarget, appearance, AppearanceImportOptions.Default, forceRedraw: false);
+                    }).ConfigureAwait(false);
                 }
                 catch(Exception ex)
                 {
@@ -337,7 +347,9 @@ public class MCDFService : IDisposable
 
             DataApplicationProgress = "Applying Penumbra information";
 
-            var idx = await _framework.RunOnFrameworkThread(() => tempHandler.GameObject?.ObjectIndex).ConfigureAwait(false) ?? 0;
+            var idx = await _framework.RunOnFrameworkThread(() => tempHandler.GameObject.IsValid()
+                ? tempHandler.GameObject.ObjectIndex
+                : throw new InvalidOperationException("The MCDF target disappeared before mod assignment.")).ConfigureAwait(false);
             logger.Information("{Progress} idx:{Idx} files:{FileCount}", DataApplicationProgress, idx, modPaths.Count);
 
             if(modPaths.Count == 0)
@@ -388,9 +400,12 @@ public class MCDFService : IDisposable
             }
 
             // BillyBrio: swapping one MCDF for another on the same actor replaces its entry instead of piling them up.
-            var address = tempHandler.GameObject?.Address ?? nint.Zero;
-            _characterHandlerService.CharacterHandler.RemoveWhere(h => h.GameObject is not null && h.GameObject.Address == address);
-            _characterHandlerService.CharacterHandler.Add(new CharacterHolder(tempHandler.GameObject!, cPlusId, tempHandler.Name));
+            await _framework.RunOnFrameworkThread(() =>
+            {
+                var address = tempHandler.GameObject.Address;
+                _characterHandlerService.CharacterHandler.RemoveWhere(h => h.GameObject is not null && h.GameObject.Address == address);
+                _characterHandlerService.CharacterHandler.Add(new CharacterHolder(tempHandler.GameObject, cPlusId, tempHandler.Name));
+            }).ConfigureAwait(false);
         }
         catch(Exception ex)
         {
@@ -493,7 +508,7 @@ public class MCDFService : IDisposable
             var name = await _framework.RunOnFrameworkThread(() => target.PlainName()).ConfigureAwait(false);
             Brio.Log.Info($"[Nearby] Copying their look onto {name}: {modPaths.Count} modded files.");
 
-            await ApplyDataAsync(Guid.NewGuid(), (name, target), false, string.Empty, modPaths,
+            await ApplyDataAsync(Guid.NewGuid(), (name, target), modPaths,
                 data.ManipulationData, glamourer, customize, CancellationToken.None, logger).ConfigureAwait(false);
         }
         catch(Exception ex)
@@ -631,34 +646,14 @@ public class MCDFService : IDisposable
 
         if(playerRelatedObject == null) return null;
 
-        bool pointerIsZero = true;
         try
         {
-            pointerIsZero = playerRelatedObject.Address == IntPtr.Zero;
-            try
-            {
-                pointerIsZero = await CheckForNullDrawObject(playerRelatedObject.Address).ConfigureAwait(false);
-            }
-            catch
-            {
-                pointerIsZero = true;
-                Brio.Log.Debug("NullRef for {object}", playerRelatedObject);
-            }
-        }
-        catch(Exception ex)
-        {
-            Brio.Log.Warning(ex, "Could not create data for {object}", playerRelatedObject);
-        }
-
-        if(pointerIsZero)
-        {
-            Brio.Log.Debug("Pointer was zero for {objectKind}", playerRelatedObject.ObjectKind);
-            return null;
-        }
-
-        try
-        {
-            return await CreateCharacterData(playerRelatedObject, token).ConfigureAwait(false);
+            var kind = await _framework.RunOnFrameworkThread(() =>
+                playerRelatedObject.IsValid() && playerRelatedObject.Address != 0 && !CheckForNullDrawObjectUnsafe(playerRelatedObject.Address)
+                    ? playerRelatedObject.ObjectKind : (ObjectKind?)null).ConfigureAwait(false);
+            if(kind is null)
+                return null;
+            return await CreateCharacterData(playerRelatedObject, kind.Value, token).ConfigureAwait(false);
         }
         catch(OperationCanceledException)
         {
@@ -673,18 +668,13 @@ public class MCDFService : IDisposable
         return null;
     }
 
-    private async Task<bool> CheckForNullDrawObject(IntPtr playerPointer)
-    {
-        return await _framework.RunOnFrameworkThread(() => CheckForNullDrawObjectUnsafe(playerPointer)).ConfigureAwait(false);
-    }
     private unsafe bool CheckForNullDrawObjectUnsafe(IntPtr playerPointer)
     {
         return ((Character*)playerPointer)->GameObject.DrawObject == null;
     }
 
-    private async Task<CharacterDataFragment> CreateCharacterData(IGameObject playerRelatedObject, CancellationToken ct)
+    private async Task<CharacterDataFragment> CreateCharacterData(IGameObject playerRelatedObject, ObjectKind objectKind, CancellationToken ct)
     {
-        var objectKind = playerRelatedObject.ObjectKind;
         CharacterDataFragment fragment = objectKind == ObjectKind.Pc ? new CharacterDataFragmentPlayer() : new();
 
         Brio.Log.Verbose("Building character data for {obj}", playerRelatedObject);
@@ -704,7 +694,7 @@ public class MCDFService : IDisposable
         // That must not block *reading* an MCDF of someone you're looking at — Penumbra still has their
         // paths, and GetStateBase64 often still returns the design. Only Apply should care about locks
         // on the target (see SaveOrSay / apply paths).
-        if(_glamourerService.CheckForLock(playerRelatedObject))
+        if(await _framework.RunOnFrameworkThread(() => _glamourerService.CheckForLock(playerRelatedObject)).ConfigureAwait(false))
             Brio.Log.Debug("Glamourer reports a lock on {obj}; still reading for MCDF (Penumbra + design if available).", playerRelatedObject);
 
         ct.ThrowIfCancellationRequested();

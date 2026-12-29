@@ -10,6 +10,7 @@ try
     CacheChecks.Run(dir.FullName);
     EditorChecks.Run(dir.FullName);
     NearbyChecks.Run();
+    await FrameworkChecks.Run();
     RoundTwoChecks.Run(dir.FullName);
     var source = Path.Combine(dir.FullName, "test.tex");
     var output = Path.Combine(dir.FullName, "test.mcdf");

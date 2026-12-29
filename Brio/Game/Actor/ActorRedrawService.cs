@@ -54,14 +54,19 @@ public class ActorRedrawService(IFramework framework, IObjectTable objectTable)
 
     public async Task RedrawAndWait(IGameObject go)
     {
-        int index = go.ObjectIndex;
-        Brio.Log.Info($"Beginning Brio RedrawAndWait on gameobject {index}...");
+        var stillThere = WatchObject(go);
+        int index = -1;
         try
         {
-            DisableDraw(go);
-
-            var stillThere = WatchObject(go);
-            _ = DrawWhenReady(go);
+            index = await _framework.RunOnFrameworkThread(() =>
+            {
+                if(!stillThere()) return -1;
+                int currentIndex = go.ObjectIndex;
+                DisableDraw(go);
+                _ = DrawWhenReady(go);
+                return currentIndex;
+            }).ConfigureAwait(false);
+            if(index < 0) return;
 
             var start = DateTime.Now;
             do
@@ -74,7 +79,7 @@ public class ActorRedrawService(IFramework framework, IObjectTable objectTable)
                 }
 
                 await Task.Delay(200);
-            } while(go.IsValid() && (DateTime.Now - start).TotalSeconds < 3);
+            } while((DateTime.Now - start).TotalSeconds < 3);
         }
         catch(Exception e)
         {

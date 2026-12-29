@@ -240,8 +240,12 @@ public class ActorAppearanceCapability : ActorCharacterCapability
             }
             else
             {
-                Brio.Log.Warning($"[MCDF] The file wasn't applied to {(global::Brio.Services.ProblemReport.Who(Entity.FriendlyName))}.");
-                Brio.NotifyError($"The MCDF couldn't be put on {Entity.FriendlyName}. Try it on a spawned actor.");
+                await _framework.RunOnFrameworkThread(() =>
+                {
+                    var name = GameObject.IsValid() ? Entity.FriendlyName : "the missing actor";
+                    Brio.Log.Warning($"[MCDF] The file wasn't applied to {(global::Brio.Services.ProblemReport.Who(name))}.");
+                    Brio.NotifyError($"The MCDF couldn't be put on {name}. Try it on a spawned actor.");
+                });
             }
         }
         catch(Exception ex)
