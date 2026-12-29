@@ -662,6 +662,9 @@ public class MareCaptureService
                     if(Directory.Exists(penumbraMods))
                         searchPaths.Add(penumbraMods);
 
+                    if(skipped < 3)
+                        Brio.Log.Info("[MCDF] searching {count} paths for hash={hash}", searchPaths.Count, hash?[..Math.Min(16, hash?.Length ?? 0)]);
+
                     foreach(var searchPath in searchPaths)
                     {
                         var files = Directory.GetFiles(searchPath, hash + ".*", SearchOption.AllDirectories);
