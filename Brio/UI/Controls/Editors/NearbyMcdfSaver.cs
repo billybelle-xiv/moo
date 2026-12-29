@@ -2,7 +2,9 @@ using Brio.Entities.Core;
 using Brio.Game.Actor;
 using Brio.UI.Controls.Stateless;
 using Brio.MCDF.Game.Services;
+using Brio.UI.Modals;
 using Dalamud.Interface;
+using Dalamud.Interface.Utility.Raii;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Game.ClientState.Objects.SubKinds;
 using Dalamud.Plugin.Services;
@@ -110,7 +112,7 @@ public static class NearbyMcdfSaver
                 else
                 {
                     // Simple spinning indicator
-                    float t = (ImGui.GetTime() * 3f) % (MathF.PI * 2);
+                    float t = (float)(ImGui.GetTime() * 3f) % (MathF.PI * 2);
                     ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.7f, 0.7f, 0.7f, 1f));
                     ImGui.TextUnformatted(MathF.Sin(t) > 0 ? "◐" : "◑");
                     ImGui.PopStyleColor();

@@ -450,6 +450,13 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.73"
+    date: "December 28th 2026"
+    tagline: "Builds again"
+    testing: true
+    items:
+      - "Fixed the errors that stopped the last two updates from being built."
+      - "Save MCDF now stops with a message when some of the files are missing, instead of saving a half-finished look."
   - version: "1.1.72"
     date: "December 28th 2026"
     tagline: "Log file search paths"

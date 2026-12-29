@@ -724,6 +724,7 @@ public class MareCaptureService
                 result.HashToPath[fr.Hash] = resolvedPath;
             count++;
         }
+        result.SkippedCount = skipped;
         Brio.Log.Info("[MCDF] extracted {count} file replacements, skipped {skipped}", count, skipped);
     }
 
@@ -813,5 +814,7 @@ public sealed class MareCaptureResult
     public string ManipulationString { get; set; } = string.Empty;
     public string CustomizePlusString { get; set; } = string.Empty;
     public List<FileReplacement> FileReplacements { get; } = [];
+    /// <summary>Files that are part of the look but weren't found on this PC.</summary>
+    public int SkippedCount { get; set; }
     public Dictionary<string, string> HashToPath { get; } = new(StringComparer.OrdinalIgnoreCase);
 }
