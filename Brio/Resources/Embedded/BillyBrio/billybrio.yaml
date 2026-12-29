@@ -468,6 +468,15 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.82"
+    date: "December 29th 2026"
+    tagline: "50 fixes for MCDFs, scenes, posing, the catalog and effects"
+    items:
+      - "MCDF saves now report failures more reliably and protect existing files when two saves use the same name."
+      - "Scene imports can no longer overlap or clear your scene when you select no categories. Restoring an autosave also releases the previous project's save destination."
+      - "Fixed pose imports for props and ornaments, camera naming in long sessions and companion poses during mount changes."
+      - "Catalog searches now refresh after metadata edits. Replacing a preview or closing the catalog cleans up the previous preview."
+      - "Slow-loading effects now have more time to restore speed and intensity. Fixed looping for ten-second effects and reduced stalls when using New Sparks after long playback."
   - version: "1.1.81"
     date: "December 29th 2026"
     tagline: "MCDF loading fix"
