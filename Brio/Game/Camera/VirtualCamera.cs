@@ -141,8 +141,8 @@ public unsafe partial class VirtualCamera
             BrioCamera->Camera.MinDistance = _originalZoomLimits.Value.X;
             BrioCamera->Camera.MaxDistance = _originalZoomLimits.Value.Y;
 
-            if(BrioCamera->Camera.Distance < BrioCamera->Camera.MinDistance)
-                BrioCamera->Camera.Distance = BrioCamera->Camera.MinDistance;
+            BrioCamera->Camera.Distance = Math.Clamp(BrioCamera->Camera.Distance,
+                BrioCamera->Camera.MinDistance, BrioCamera->Camera.MaxDistance);
 
             _originalZoomLimits = null;
         }

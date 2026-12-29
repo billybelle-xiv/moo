@@ -221,6 +221,7 @@ public abstract class ItemEntryBase : EntryBase
                 }
 
                 ConfigurationService.Instance.Save();
+                LibraryManager.RefreshFavorites();
             }
         }
 

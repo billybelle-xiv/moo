@@ -36,12 +36,15 @@ public static unsafe class LightTools
         s_soloWasHidden = !light.GameLight.IsVisible;
         light.GameLight.SetVisibility(true);
         foreach(var other in lighting.SpawnedLightEntities)
-        {
-            if(ReferenceEquals(other, light) || other.GameLight is not { IsValid: true, IsWorldLight: false, IsVisible: true } game)
-                continue;
-            game.SetVisibility(false);
-            s_hidden.Add(other);
-        }
+            OnCreated(other);
+    }
+
+    internal static void OnCreated(LightEntity other)
+    {
+        if(s_solo is null || IsSolo(other) || other.GameLight is not { IsValid: true, IsWorldLight: false, IsVisible: true } game)
+            return;
+        game.SetVisibility(false);
+        s_hidden.Add(other);
     }
 
     private static void EndSolo()

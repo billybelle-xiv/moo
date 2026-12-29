@@ -32,6 +32,7 @@ public class GameInputService : IDisposable
     int _freeS = 0;
     int _freeD = 0;
 
+    int _freeUpAlt, _freeDownAlt;
     int _freeUp = 0;
     int _freeDown = 0;
     int _undo = 0;
@@ -73,6 +74,8 @@ public class GameInputService : IDisposable
         _freeS = (int)keyBindings[InputAction.FreeCamera_Left].Key;
         _freeD = (int)keyBindings[InputAction.FreeCamera_Right].Key;
 
+        _freeUpAlt = keyBindings.TryGetValue(InputAction.FreeCamera_UpAlt, out var up) ? (int)up.Key : 0;
+        _freeDownAlt = keyBindings.TryGetValue(InputAction.FreeCamera_DownAlt, out var down) ? (int)down.Key : 0;
         _freeUp = (int)keyBindings[InputAction.FreeCamera_Up].Key;
         _freeDown = (int)keyBindings[InputAction.FreeCamera_Down].Key;
         _undo = (int)keyBindings[InputAction.Posing_Undo].Key;
@@ -89,6 +92,9 @@ public class GameInputService : IDisposable
         // This is a hot path, all of the games input flows through here 
 
         _handleInputHook.Original(arg1, arg2, arg3, mouseFrame, keyboardFrame);
+
+        if(keyboardFrame == null || mouseFrame == null || RaptureAtkModule.Instance() == null)
+            return;
 
         if(_gPoseService.IsGPosing is true && !RaptureAtkModule.Instance()->AtkModule.IsTextInputActive())
         {
@@ -133,7 +139,7 @@ public class GameInputService : IDisposable
                         if((binding.RequireCtrl || binding.RequireShift || binding.RequireAlt)
                             && (!binding.RequireCtrl || ctrlPressed) && (!binding.RequireShift || shiftPressed) && (!binding.RequireAlt || altPressed))
                         {
-                            keyboardFrame->KeyState[(int)binding.Key] = 0;
+                            keyboardFrame->HandleKey((int)binding.Key);
                         }
                     }
                 }
@@ -148,10 +154,10 @@ public class GameInputService : IDisposable
                     keyboardFrame->KeyState[81] = 0;        // VirtualKey.Q
                     keyboardFrame->KeyState[69] = 0;        // VirtualKey.E
 
-                    keyboardFrame->KeyState[_freeW] = 0;
-                    keyboardFrame->KeyState[_freeA] = 0;
-                    keyboardFrame->KeyState[_freeS] = 0;
-                    keyboardFrame->KeyState[_freeD] = 0;
+                    keyboardFrame->HandleKey(_freeW);
+                    keyboardFrame->HandleKey(_freeA);
+                    keyboardFrame->HandleKey(_freeS);
+                    keyboardFrame->HandleKey(_freeD);
                 }
             }
 
@@ -159,18 +165,20 @@ public class GameInputService : IDisposable
             {
                 _virtualCameraService.Update(mouseFrame);
 
-                keyboardFrame->KeyState[_freeW] = 0;
-                keyboardFrame->KeyState[_freeA] = 0;
-                keyboardFrame->KeyState[_freeS] = 0;
-                keyboardFrame->KeyState[_freeD] = 0;
+                keyboardFrame->HandleKey(_freeW);
+                keyboardFrame->HandleKey(_freeA);
+                keyboardFrame->HandleKey(_freeS);
+                keyboardFrame->HandleKey(_freeD);
 
                 keyboardFrame->KeyState[32] = 0; // SPACE
 
                 if(_virtualCameraService.CurrentCamera.FreeCamValues.IsMovementEnabled &&
                     _configurationService.Configuration.InputManager.EnableKeyHandlingOnKeyMod)
                 {
-                    keyboardFrame->KeyState[_freeUp] = 0; // your own keys for up and down
-                    keyboardFrame->KeyState[_freeDown] = 0;
+                    keyboardFrame->HandleKey(_freeUp); // your own keys for up and down
+                    keyboardFrame->HandleKey(_freeDown);
+                    keyboardFrame->HandleKey(_freeUpAlt);
+                    keyboardFrame->HandleKey(_freeDownAlt);
                     keyboardFrame->KeyState[81] = 0; // VirtualKey.Q
                     keyboardFrame->KeyState[69] = 0; // VirtualKey.E
 

@@ -13,6 +13,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using System.Linq;
 using System.Threading.Tasks;
 
 namespace Brio.Library;
@@ -84,6 +85,8 @@ public class LibraryManager : IDisposable
         _sources.Add(source);
     }
 
+    internal static void RefreshFavorites() => _instance?._window?.FavoritesChanged();
+
     public void RegisterWindow(LibraryWindow window)
     {
         _window = window;
@@ -123,22 +126,10 @@ public class LibraryManager : IDisposable
             }
 
             filterBuilder.Append("Any File(");
-            for(int i = 0; i < allInfos.Count; i++)
-            {
-                if(i > 0)
-                    filterBuilder.Append(" | ");
-
-                filterBuilder.Append("*");
-                filterBuilder.Append(allInfos[i].Extension);
-            }
-
+            filterBuilder.AppendJoin(" | ", allInfos.Select(info => "*" + info.Extension));
             filterBuilder.Append("){");
-            foreach(FileTypeInfoBase typeInfo in allInfos)
-            {
-                filterBuilder.Append(typeInfo.Extension);
-                filterBuilder.Append(",");
-            }
-            filterBuilder.Append("},");
+            filterBuilder.AppendJoin(",", allInfos.Select(info => info.Extension));
+            filterBuilder.Append("}");
 
             foreach(FileTypeInfoBase typeInfo in allInfos)
             {
@@ -182,6 +173,8 @@ public class LibraryManager : IDisposable
                     string path = paths[0];
                     try
                     {
+                    if(filter is TypeFilter requested && !requested.Types.Any(t => _fileService.GetFileTypeInfo(t)?.IsFile(path) == true))
+                        throw new InvalidDataException("File does not match the requested import type.");
                     object? result;
                     if(loadMessagePack)
                     {
@@ -193,7 +186,7 @@ public class LibraryManager : IDisposable
                         result = _fileService.Load(path);
 
                     if(result is null)
-                        return;
+                        throw new InvalidDataException("Could not load the selected file.");
 
                     string? dir = Path.GetDirectoryName(path);
 

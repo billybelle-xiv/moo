@@ -7,6 +7,7 @@ using Brio.Game.Types;
 using Brio.Input;
 using Brio.Library;
 using Brio.Library.Filters;
+using Brio.Library.Sources;
 using Brio.Library.Tags;
 using Brio.UI.Controls.Editors;
 using Brio.UI.Controls.Stateless;
@@ -87,6 +88,16 @@ public class LibraryWindow : Window, IDisposable
 
     private bool _isRescanning;
     private bool _isRefreshing;
+    private int _openGeneration;
+    private readonly HashSet<EntryBase> _visible = [];
+    private readonly HashSet<EntryBase> _drawn = [];
+
+    private void ReleasePreviews()
+    {
+        foreach(var entry in _visible) entry.IsVisible = false;
+        _visible.Clear();
+        _drawn.Clear();
+    }
     private long _lastRefreshTimeMs = 0;
 
     private bool _isModal = false;
@@ -140,8 +151,13 @@ public class LibraryWindow : Window, IDisposable
 
     private void OnGPoseStateChange(bool newState)
     {
-        if(newState == false)
+        if(!newState)
+        {
+            ++_openGeneration;
+            _wasOpenBeforeModal = false;
             IsOpen = false;
+            ReleasePreviews();
+        }
     }
 
     public bool IsSearching => (_searchFilter.Query != null && _searchFilter.Query.Length > 0) || (TagFilter.Tags != null && TagFilter.Tags.Count > 0);
@@ -161,6 +177,9 @@ public class LibraryWindow : Window, IDisposable
             _lastFilter = _selectedFilter;
         }
 
+        ++_openGeneration;
+        _selected = null;
+        _currentEntries = null;
         _isModal = true;
         _modalCallback = callback;
         _modalFilter = filter;
@@ -192,7 +211,10 @@ public class LibraryWindow : Window, IDisposable
 
     public void Open()
     {
+        ++_openGeneration;
         bool wasModal = _isModal;
+        _selected = null;
+        _currentEntries = null;
 
         _isModal = false;
         _modalCallback = null;
@@ -242,15 +264,24 @@ public class LibraryWindow : Window, IDisposable
         }
 
         IsOpen = false;
+        ReleasePreviews();
 
         if(_isModal && _wasOpenBeforeModal)
         {
+            int generation = ++_openGeneration;
+            _wasOpenBeforeModal = false;
             _frameworkService.RunOnTick(() =>
             {
-                _wasOpenBeforeModal = false;
+                if(generation != _openGeneration || !_gPoseService.IsGPosing) return;
                 Open();
             }, delay: TimeSpan.FromSeconds(0.1));
         }
+    }
+
+    public override void OnClose()
+    {
+        ReleasePreviews();
+        base.OnClose();
     }
 
     public new void Toggle()
@@ -376,7 +407,7 @@ public class LibraryWindow : Window, IDisposable
                 }
 
                 Vector2 mousePos = ImGui.GetMousePos() - ImGui.GetWindowPos();
-                bool isMouseOverArea = (mousePos.X > 0 && mousePos.Y > 0 && mousePos.X < entriesPaneWidth && mousePos.Y < entriesPaneHeight);
+                bool isMouseOverArea = ImGui.IsWindowHovered(ImGuiHoveredFlags.ChildWindows) && (mousePos.X > 0 && mousePos.Y > 0 && mousePos.X < entriesPaneWidth && mousePos.Y < entriesPaneHeight);
                 if(isMouseOverArea)
                 {
                     // Check if the user has clicked on the background to clear selection.
@@ -452,6 +483,7 @@ public class LibraryWindow : Window, IDisposable
                                         config.Library.Favorites.Add(ieb.Identifier);
 
                                     ConfigurationService.Instance.Save();
+                                    if(_selectedFilter == _favoritesFilter) TryRefresh(true);
                                 }
                             }
 
@@ -935,8 +967,8 @@ public class LibraryWindow : Window, IDisposable
                     }
                 }
 
-                _isSearchSuggestFocused = ImGui.IsWindowHovered();
-                _isSearchSuggestFocused = ImGui.IsWindowFocused();
+                _isSearchSuggestFocused = ImGui.IsWindowHovered() || ImGui.IsWindowFocused();
+                if(_isSearchSuggestFocused) _searchLostFocus = 0;
             }
         }
 
@@ -993,14 +1025,23 @@ public class LibraryWindow : Window, IDisposable
                 int first = Math.Clamp((int)((ImGui.GetScrollY() - top) / rowHeight), 0, rows);
                 int last = Math.Clamp(first + (int)(ImGui.GetWindowHeight() / rowHeight) + 3, first, rows);
                 ImGui.SetCursorPosY(top + (first * rowHeight));
+                _drawn.Clear();
                 for(index = first * perRow; index < Math.Min(last * perRow, _currentEntries.Count); index++)
                 {
-                    DrawEntry(_currentEntries[index], fileWidth, index);
+                    var entry = _currentEntries[index];
+                    _drawn.Add(entry);
+                    entry.IsVisible = true;
+                    DrawEntry(entry, fileWidth, index);
                     if(++column >= perRow)
                         column = 0;
                     else if(index + 1 < _currentEntries.Count)
                         ImGui.SameLine();
                 }
+                if(_selected != null) _drawn.Add(_selected);
+                foreach(var old in _visible)
+                    if(!_drawn.Contains(old)) old.IsVisible = false;
+                _visible.Clear();
+                _visible.UnionWith(_drawn);
                 ImGui.SetCursorPosY(top + (rows * rowHeight));
                 ImGui.Dummy(new Vector2(1f, 1f)); // so it still scrolls all the way
             }
@@ -1131,20 +1172,17 @@ public class LibraryWindow : Window, IDisposable
         {
             try
             {
+                if(!_isModal)
+                {
+                    itemEntry.InvokeDefaultAction(_entityManager.SelectedEntity);
+                    return;
+                }
                 object? result = itemEntry.Load();
 
                 if(result is not null)
                 {
-                    if(_isModal)
-                    {
-                        _modalCallback?.Invoke(result);
-
-                        Close();
-                    }
-                    else
-                    {
-                        itemEntry.InvokeDefaultAction(_entityManager.SelectedEntity);
-                    }
+                    _modalCallback?.Invoke(result);
+                    Close();
                 }
             }
             catch(Exception ex)
@@ -1204,7 +1242,9 @@ public class LibraryWindow : Window, IDisposable
             {
                 foreach(EntryBase entry in current.AllEntries)
                 {
-                    if(entry is GroupEntryBase group && group.Identifier == identifier)
+                    if(entry is GroupEntryBase group && group.Identifier == identifier
+                        && (path[i] is not FileSource prior || group is FileSource source &&
+                            string.Equals(prior.DirectoryPath, source.DirectoryPath, StringComparison.OrdinalIgnoreCase)))
                     {
                         match = group;
                         break;
@@ -1223,6 +1263,11 @@ public class LibraryWindow : Window, IDisposable
         path.AddRange(resolved);
     }
 
+    internal void FavoritesChanged()
+    {
+        if(_selectedFilter == _favoritesFilter) TryRefresh(true);
+    }
+
     public void TryRefresh(bool filter)
     {
         try
@@ -1238,14 +1283,6 @@ public class LibraryWindow : Window, IDisposable
 
     public void Refresh(bool filter)
     {
-        // TODO: it is possible that the refresh function could take so long that new refresh requests
-        // end up discarded, resulting in mixed results, with half the results being from the previous refresh
-        // and half being with updated values.
-        // to correct this, we _should_ include an abort flag so we can stop a refresh and trigger a new one
-        // on each request here.
-        if(_libraryManager.IsScanning || _isRefreshing)
-            return;
-
         if(_libraryManager.IsScanning || _isRefreshing)
             return;
 
@@ -1256,13 +1293,7 @@ public class LibraryWindow : Window, IDisposable
 
         _selected = null;
 
-        if(_currentEntries != null)
-        {
-            foreach(EntryBase entry in _currentEntries)
-            {
-                entry.IsVisible = false;
-            }
-        }
+        ReleasePreviews();
 
         GroupEntryBase currentEntry = _path[^1];
 
@@ -1299,14 +1330,6 @@ public class LibraryWindow : Window, IDisposable
         if(_configurationService.Configuration.Library.NewestFirst)
             found = found?.OrderByDescending(entry => entry is GroupEntryBase).ThenByDescending(entry => entry.Changed); // folders stay on top
         _currentEntries = found?.ToList(); // worked out once, not again every frame
-        if(_currentEntries != null)
-        {
-            foreach(EntryBase entry in _currentEntries)
-            {
-                entry.IsVisible = true;
-            }
-        }
-
         sw.Stop();
         _lastRefreshTimeMs = sw.ElapsedMilliseconds;
         _isRefreshing = false;
@@ -1314,6 +1337,7 @@ public class LibraryWindow : Window, IDisposable
 
     public void Dispose()
     {
+        ReleasePreviews();
         _libraryManager.OnScanFinished -= OnLibraryScanFinished;
         _configurationService.OnConfigurationChanged -= OnConfigurationChanged;
         _gPoseService.OnGPoseStateChange -= OnGPoseStateChange;

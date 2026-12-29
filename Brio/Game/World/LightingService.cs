@@ -273,13 +273,14 @@ public unsafe class LightingService : MediatorSubscriberBase
         _framework.RunOnFrameworkThread(() =>
         {
             var gamelight = SpawnGameLight(lightType);
+            if(gamelight == null) return;
 
             Light light = new(gamelight, gamelight->Transform.Position, gamelight->Transform.Rotation, gamelight->Transform.Scale);
             light.SetIndex(_spawnedLights.Add(light));
 
             gamelight->Update();
 
-            CreateEntity(light);
+            LightTools.OnCreated(CreateEntity(light));
 
             foreach(var gameLight in _spawnedLights.AsEnumerable())
             {
@@ -299,6 +300,11 @@ public unsafe class LightingService : MediatorSubscriberBase
     private BrioLight* SpawnGameLight(LightType lightType)
     {
         BrioLight* light = _createGameLight(lightType, null, null);
+        if(light == null)
+        {
+            Brio.Log.Error("The game could not allocate a light.");
+            return null;
+        }
 
         if(_worldGameLights.Contains((nint)light))
         {
@@ -462,6 +468,7 @@ public unsafe class LightingService : MediatorSubscriberBase
         _framework.RunOnFrameworkThread(() =>
        {
            var gameLight = SpawnGameLight(dto.LightType);
+           if(gameLight == null) return;
 
            gameLight->Transform.Position = anchor.HasValue ? anchor.Value + dto.RelativePosition : dto.Transform.Position;
            gameLight->Transform.Rotation = dto.Transform.Rotation;
@@ -509,6 +516,7 @@ public unsafe class LightingService : MediatorSubscriberBase
            if(dto.IsHidden)
                ((IGameLight)light).SetVisibility(false);
 
+           LightTools.OnCreated(entity);
            if(folder is not null)
                _entityManager.MoveEntity(entity, folder);
        });

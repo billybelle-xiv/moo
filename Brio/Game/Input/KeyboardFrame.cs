@@ -12,10 +12,18 @@ public unsafe struct KeyboardFrame
     public fixed uint KeyState[KeyStateLength];
 
     public readonly bool KeyDown(VirtualKey virtualKey)
-        => KeyState[(int)virtualKey] is not 0;
+        => IsValidKey((int)virtualKey) && KeyState[(int)virtualKey] is not 0;
 
     public void HandleKey(VirtualKey virtualKey)
-        => KeyState[(int)virtualKey] = 0;
+        => HandleKey((int)virtualKey);
+
+    internal static bool IsValidKey(int index) => index > 0 && index < KeyStateLength;
+
+    internal void HandleKey(int index)
+    {
+        if(IsValidKey(index))
+            KeyState[index] = 0;
+    }
 
     public bool IsKeyDown(VirtualKey virtualKey, bool handle)
     {

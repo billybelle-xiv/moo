@@ -45,7 +45,7 @@ public abstract class AppliableActorFileInfoBase<T> : JsonDocumentBaseFileInfo<T
         {
             if(_configService.Configuration.Library.UseFilenameAsActorName)
             {
-                actor.FriendlyName = fileEntry.Name;
+                actor.FriendlyName = fileEntry.FullName;
             }
             Apply(file, actor, false);
         }

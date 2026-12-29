@@ -54,7 +54,7 @@ public class PoseFileInfo : AppliableActorFileInfoBase<PoseFile>
             {
                 if(_configService.Configuration.Library.UseFilenameAsActorName)
                 {
-                    actor.FriendlyName = fileEntry.Name;
+                    actor.FriendlyName = fileEntry.FullName;
                 }
 
                 _pendingCapability = capability;

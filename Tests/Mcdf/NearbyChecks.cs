@@ -36,6 +36,9 @@ internal static class NearbyChecks
         jobs.Add(nearby);
         jobs.Add(Activator.CreateInstance(jobType)!);
         if(service.Waiting != 1) throw new Exception("Nearby counted as a queued Yoink");
+        var step = jobType.GetField("Step")!;
+        step.SetValue(jobs[1], Enum.Parse(step.FieldType, "Arrive"));
+        if(service.Waiting != 0 || !service.Busy) throw new Exception("Submitted copy offered for cancellation");
 
         var config = RuntimeHelpers.GetUninitializedObject(typeof(Brio.Config.ConfigurationService));
         var settings = RuntimeHelpers.GetUninitializedObject(typeof(Brio.Config.Configuration));

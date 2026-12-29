@@ -130,6 +130,8 @@ public unsafe class CameraService : IDisposable
             _cutsceneManager.StopAllActors();
 
         var matrix = _cutsceneManager.UpdateCamera();
+        if(matrix.HasValue)
+            _virtualCameraService.DiscardInput();
         if(matrix is null && _virtualCameraService.CurrentCamera is { IsFreeCamera: true })
             matrix = _virtualCameraService.UpdateMatrix();
 

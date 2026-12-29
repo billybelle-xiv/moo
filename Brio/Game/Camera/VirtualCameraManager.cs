@@ -157,6 +157,11 @@ public partial class VirtualCameraManager : IDisposable
 
     public (bool, int) CreateCamera(CameraType cameraType, bool selectCamera = true, bool targetNewInHierarch = true, VirtualCamera? virtualCamera = null)
     {
+        if(cameraType == CameraType.Default)
+            cameraType = virtualCamera?.IsFreeCamera == true ? CameraType.Free : CameraType.Game;
+        if(cameraType is not (CameraType.Game or CameraType.Free or CameraType.Cutscene))
+            return (false, -1);
+
         var oldCam = CurrentCamera;
         CurrentCamera?.DeactivateCamera();
 
@@ -233,7 +238,10 @@ public partial class VirtualCameraManager : IDisposable
         if(wasActive)
             CurrentCamera?.DeactivateCamera();
 
+        bool wasPreview = IsPreviewCamera(entity.VirtualCamera);
         entity.SetVirtualCamera(dto.Camera);
+        if(wasPreview)
+            PreviewCamera = entity.VirtualCamera;
 
         // The default camera can be either kind; keep the editor in step with what was saved.
         if(entity.IsDefaultCamera && !dto.Camera.IsCutsceneCamera)
@@ -282,7 +290,7 @@ public partial class VirtualCameraManager : IDisposable
         int newCameraId = _nextCameraId + 1;
 
         var oldCamera = oldCameraEntity.VirtualCamera;
-        var newCamera = _entityManager.CreateEntityOnEntityContainer<CameraEntity>(newCameraId, oldCameraEntity.CameraType);
+        var newCamera = _entityManager.CreateEntityOnEntityContainer<CameraEntity>(newCameraId, oldCameraEntity.CameraType == CameraType.Default ? CameraType.Game : oldCameraEntity.CameraType);
 
         oldCamera.CopyPropertiesTo(newCamera.VirtualCamera);
         newCamera.VirtualCamera.Rotation = oldCamera.Rotation;
@@ -292,7 +300,7 @@ public partial class VirtualCameraManager : IDisposable
         if(oldCameraEntity.CameraType == CameraType.Free)
         {
             newCamera.VirtualCamera.Position = oldCamera.Position;
-            newCamera.VirtualCamera.ToFreeCam();
+            newCamera.VirtualCamera.IsFreeCamera = true;
         }
         else
         {
@@ -358,7 +366,7 @@ public partial class VirtualCameraManager : IDisposable
 
     public CameraEntity? GetDefaultCamera()
     {
-        if(DefaultCamera is not null)
+        if(DefaultCamera is { IsAttached: true })
             return DefaultCamera;
 
         if(!_entityManager.TryGetEntity<CameraEntity>(new CameraId(0), out var camEntity))
@@ -369,8 +377,25 @@ public partial class VirtualCameraManager : IDisposable
         return DefaultCamera = camEntity;
     }
 
+    private int _viewRevision;
+
+    internal void DiscardInput()
+    {
+        _forward = Vector3.Zero;
+        _lastMousePosition = Vector2.Zero;
+        _lastMoveTime = 0;
+    }
+
+    private void CancelCameraMotion()
+    {
+        ++_viewRevision;
+        StopFlying();
+        DiscardInput();
+    }
+
     public void SelectCamera(VirtualCamera virtualCamera)
     {
+        CancelCameraMotion();
         CurrentCamera?.DeactivateCamera();
 
         CurrentCamera = virtualCamera;
@@ -380,6 +405,7 @@ public partial class VirtualCameraManager : IDisposable
 
     public void DestroyAll()
     {
+        CancelCameraMotion();
         PreviewCamera = null;
         if(CurrentCamera?.CameraID != 0)
         {
@@ -427,15 +453,20 @@ public partial class VirtualCameraManager : IDisposable
     }
     private static long s_holdTicks;
 
+    internal static bool FlipAxes(float pivot)
+        => MathF.Abs(MathF.IEEERemainder(pivot, MathF.Tau)) > MathF.PI / 2;
+
     public unsafe void Update(MouseFrame* mouseFrame)
     {
         if(mouseFrame is null || CurrentCamera is null || IsCurrentCameraLocked)
         {
+            DiscardInput();
             return;
         }
 
         if(HoldFreeCamMovement)
         {
+            DiscardInput();
             mouseFrame->ScrollValue = 0; // the wheel turns what you're dragging instead
             return;
         }
@@ -469,12 +500,9 @@ public partial class VirtualCameraManager : IDisposable
         // Handle keyboard input
         //
 
-        if(CurrentCamera.IsPortraitMode)
+        if(!FreeCamValues.IsMovementEnabled)
         {
-
-        }
-        else if(FreeCamValues.IsMovementEnabled == false)
-        {
+            _forward = Vector3.Zero;
             return;
         }
 
@@ -495,11 +523,11 @@ public partial class VirtualCameraManager : IDisposable
             forwardBackward += 1;
 
         // Check for lateral movement
-        // Invert logic around the 90 degree pivot points
+        bool flipAxes = _configurationService.Configuration.InputManager.FlipKeyBindsPastNinety && FlipAxes(CurrentCamera.PivotRotation);
         // (Similar to XIV's Default Camera)
         if(CamKey(InputAction.FreeCamera_Left))
             if(CurrentCamera.IsFreeCamera)
-                if(ConfigurationService.Instance.Configuration.InputManager.FlipKeyBindsPastNinety && (CurrentCamera.PivotRotation < BrioUtilities.DegreesToRadians(-90) || CurrentCamera.PivotRotation > BrioUtilities.DegreesToRadians(90)))
+                if(flipAxes)
                     leftRight += 1;
                 else
                     leftRight -= 1;
@@ -508,7 +536,7 @@ public partial class VirtualCameraManager : IDisposable
 
         if(CamKey(InputAction.FreeCamera_Right))
             if(CurrentCamera.IsFreeCamera)
-                if(ConfigurationService.Instance.Configuration.InputManager.FlipKeyBindsPastNinety && (CurrentCamera.PivotRotation < BrioUtilities.DegreesToRadians(-90) || CurrentCamera.PivotRotation > BrioUtilities.DegreesToRadians(90)))
+                if(flipAxes)
                     leftRight -= 1;
                 else
                     leftRight += 1;
@@ -519,7 +547,7 @@ public partial class VirtualCameraManager : IDisposable
         // Invert logic around the 90 degree pivot points (like lateral movement)
         if(CamKey(InputAction.FreeCamera_Up) || CamKey(InputAction.FreeCamera_UpAlt))
             if(CurrentCamera.IsFreeCamera)
-                if(ConfigurationService.Instance.Configuration.InputManager.FlipKeyBindsPastNinety && (CurrentCamera.PivotRotation < BrioUtilities.DegreesToRadians(-90) || CurrentCamera.PivotRotation > BrioUtilities.DegreesToRadians(90)))
+                if(flipAxes)
                     upDown -= 1;
                 else
                     upDown += 1;
@@ -527,14 +555,14 @@ public partial class VirtualCameraManager : IDisposable
                 upDown -= 1;
         else if(CamKey(InputAction.FreeCamera_Down) || CamKey(InputAction.FreeCamera_DownAlt))
             if(CurrentCamera.IsFreeCamera)
-                if(ConfigurationService.Instance.Configuration.InputManager.FlipKeyBindsPastNinety && (CurrentCamera.PivotRotation < BrioUtilities.DegreesToRadians(-90) || CurrentCamera.PivotRotation > BrioUtilities.DegreesToRadians(90)))
+                if(flipAxes)
                     upDown += 1;
                 else
                     upDown -= 1;
             else
                 upDown += 1;
 
-        // Handle movement speed
+        _moveSpeed = FreeCamValues.MovementSpeed;
         if(CamKey(InputAction.FreeCamera_IncreaseCamMovement))
             _moveSpeed = CurrentCamera.FreeCamValues.MovementSpeed * 3;
         else if(CamKey(InputAction.FreeCamera_DecreaseCamMovement))
@@ -641,6 +669,7 @@ public partial class VirtualCameraManager : IDisposable
                 defaultCam.VirtualCamera.SaveCameraState();
                 SelectCamera(defaultCam.VirtualCamera);
                 defaultCam.IsLocked = false;
+                defaultCam.HardLocked = false;
             }
 
             ApplyDefaultCameraStartMode();
@@ -656,10 +685,11 @@ public partial class VirtualCameraManager : IDisposable
         if(!_configurationService.Configuration.Interface.DefaultCameraStartsAsFreeCamera)
             return;
 
+        int revision = _viewRevision;
         // Give the game camera a couple of frames to settle at its GPose start spot.
         _framework.RunOnTick(() =>
         {
-            if(!_gPoseService.IsGPosing)
+            if(!_gPoseService.IsGPosing || revision != _viewRevision)
                 return;
 
             var defaultCam = GetDefaultCamera();
@@ -681,6 +711,8 @@ public partial class VirtualCameraManager : IDisposable
 
         if(CurrentCamera != camera)
             SelectCamera(camera);
+        else
+            CancelCameraMotion();
 
         if(free)
         {
@@ -719,6 +751,8 @@ public partial class VirtualCameraManager : IDisposable
 
         if(CurrentCamera != camera)
             SelectCamera(camera);
+        else
+            CancelCameraMotion();
 
         bool wasFree = camera.IsFreeCamera;
         if(wasFree)
@@ -742,7 +776,14 @@ public partial class VirtualCameraManager : IDisposable
 
         // Give the view a moment to move, then turn the free camera back on from there.
         if(wasFree)
-            _framework.RunOnTick(() => SetFreeCamera(entity, true), delayTicks: 3);
+        {
+            int revision = _viewRevision;
+            _framework.RunOnTick(() =>
+            {
+                if(revision == _viewRevision && entity.IsAttached && CurrentCamera == camera && entity.VirtualCamera == camera)
+                    SetFreeCamera(entity, true);
+            }, delayTicks: 3);
+        }
     }
 
     public void Dispose()

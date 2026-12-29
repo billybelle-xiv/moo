@@ -259,7 +259,7 @@ public class ActorSpawnService : MediatorSubscriberBase
     }
 
     /// <summary>
-    /// BillyBrio: an actor BillyBrio spawned: this session, named like one ("Brio One"...),
+    /// BillyBrio: an actor BillyBrio spawned: this session,
     /// or one BillyBrio is managing as a spawned actor (scenes, clones, nearby copies).
     /// Other GPose actors are the game's or another plugin's (sync plugins make copies of your
     /// synced people); deleting those while they're being worked on can freeze GPose.
@@ -269,8 +269,6 @@ public class ActorSpawnService : MediatorSubscriberBase
         if(obj is null)
             return false;
         if(WasCreatedHere(obj))
-            return true;
-        if(obj.Name.TextValue.StartsWith("Brio ", StringComparison.Ordinal))
             return true;
         try
         {
@@ -310,6 +308,7 @@ public class ActorSpawnService : MediatorSubscriberBase
 
     public bool DestroyObject(int objectIndex)
     {
+        if((uint)objectIndex >= (uint)_objectTable.Length) return false;
         var go = _objectTable[objectIndex];
 
         if(go != null)
@@ -323,18 +322,16 @@ public class ActorSpawnService : MediatorSubscriberBase
         if(go is null)
             return false;
 
-        CleanObject(go, false);
-
         var com = ClientObjectManager.Instance();
+        if(com == null || go.Address == 0) return false;
         var native = go.Native();
         var idx = com->GetIndexByObject(native);
-        if(idx != 0xFFFFFFFF)
-        {
+        if(idx >= ushort.MaxValue || com->GetObjectByIndex((ushort)idx) != native) return false;
+        CleanObject(go, false);
+        // A despawn subscriber may already have removed it.
+        if(com->GetObjectByIndex((ushort)idx) == native)
             com->DeleteObjectByIndex((ushort)idx, 0);
-            return true;
-        }
-
-        return false;
+        return true;
     }
 
     public unsafe void DestroyAllCreated(bool disposing)
@@ -345,8 +342,10 @@ public class ActorSpawnService : MediatorSubscriberBase
         // removes it from _createdIndexes while we'd still be looping over it.
         ushort[] indexes = [.. _createdIndexes.Keys];
         var com = ClientObjectManager.Instance();
+        if(com == null) return;
         foreach(var idx in indexes)
         {
+            if(!_createdIndexes.ContainsKey(idx)) continue;
             var obj = com->GetObjectByIndex(idx);
             if(obj is null)
                 continue; // nobody there (a yoinked person who hasn't arrived yet)
@@ -355,7 +354,7 @@ public class ActorSpawnService : MediatorSubscriberBase
                 {
                     var go = _objectTable.CreateObjectReference((nint)obj);
 
-                    if(obj is not null)
+                    if(go is not null)
                         CleanObject(go, disposing);
                     else
                         Brio.Log.Fatal($"CleanObject could not be called because the object was null idx:{idx}");
@@ -365,7 +364,8 @@ public class ActorSpawnService : MediatorSubscriberBase
                     Brio.Log.Warning(ex, $"Exception while destroying all the created objects idx:{idx}");
                 }
             }
-            com->DeleteObjectByIndex(idx, 0);
+            if(com->GetObjectByIndex(idx) == obj)
+                com->DeleteObjectByIndex(idx, 0);
         }
         _createdIndexes.Clear();
     }
@@ -401,14 +401,17 @@ public class ActorSpawnService : MediatorSubscriberBase
         var owner = new EntityId(character);
 
         // We need to wait for the companion to be ready before we can draw it.
-        var companionNative = &((FFXIVClientStructs.FFXIV.Client.Game.Character.Companion*)character.Native()->ChildObject)->Character.GameObject;
+        var address = (nint)character.Native()->ChildObject;
+        bool StillCurrent() => address != 0 && character.IsValid() && _entityManager.EntityExists(owner)
+            && (nint)character.Native()->ChildObject == address;
+        bool Matches() => character.CalculateCompanionInfo(out var info)
+            && info.Kind == container.Kind && info.Id == container.Id;
         _framework.RunUntilSatisfied(
-            () => character.IsValid() && _entityManager.EntityExists(owner) && character.CalculateCompanionInfo(out var info) && info.Kind == container.Kind && info.Id == container.Id && companionNative->IsReadyToDraw(),
-            (ready) =>
+            () => !StillCurrent() || (Matches() && ((StructsObject*)address)->IsReadyToDraw()),
+            ready =>
             {
-                // Deleted in the meantime, or it never showed up: there's nothing there to draw.
-                if(ready && character.IsValid() && _entityManager.EntityExists(owner))
-                    companionNative->EnableDraw();
+                if(ready && StillCurrent() && Matches())
+                    ((StructsObject*)address)->EnableDraw();
             },
             1000,
             dontStartFor: 1
@@ -443,6 +446,7 @@ public class ActorSpawnService : MediatorSubscriberBase
         unsafe
         {
             var com = ClientObjectManager.Instance();
+            if(com == null) return false;
             uint idCheck = com->CreateBattleCharacter(param: (byte)(flags.HasFlag(SpawnFlags.ReserveCompanionSlot) ? 1 : 0));
             if(idCheck == 0xffffffff)
             {
@@ -452,21 +456,24 @@ public class ActorSpawnService : MediatorSubscriberBase
             }
             ushort newId = (ushort)idCheck;
 
-            _createdIndexes[newId] = flags; // (the game can hand out a number again)
-
             var newObject = com->GetObjectByIndex(newId);
             if(newObject == null) return false;
 
+            _createdIndexes[newId] = flags;
             var newPlayer = newObject;
 
             ((StructsObject*)newObject)->CalculateAndSetName(newId); // Brio One etc
 
-            _gPoseService.AddCharacterToGPose(newPlayer);
-
             var character = _objectTable.CreateObjectReference((nint)newObject);
-            if(character is null or not ICharacter)
+            if(character is not ICharacter)
+            {
+                _createdIndexes.Remove(newId);
+                if(com->GetObjectByIndex(newId) == newObject)
+                    com->DeleteObjectByIndex(newId, 0);
                 return false;
+            }
 
+            _gPoseService.AddCharacterToGPose(newPlayer);
             outCharacter = (ICharacter)character;
         }
 
@@ -480,9 +487,6 @@ public class ActorSpawnService : MediatorSubscriberBase
 
     /// <summary>BillyBrio: an actor the game is making for us (Yoink), so it counts as BillyBrio's.</summary>
     internal void RememberIndex(int objectIndex) => _createdIndexes[(ushort)(objectIndex - 200)] = SpawnFlags.CopyPosition;
-
-    /// <summary>...and it didn't show up there after all.</summary>
-    internal void ForgetIndex(int objectIndex) => _createdIndexes.Remove((ushort)(objectIndex - 200));
 
     public unsafe SpawnFlags GetSpawnFlagsByIndex(ushort objectIndex)
     {
@@ -519,6 +523,7 @@ public class ActorSpawnService : MediatorSubscriberBase
         if(go != null && go.IsGPose())
         {
             var com = ClientObjectManager.Instance();
+            if(com == null) return;
             var idx = com->GetIndexByObject(go.Native());
             if(idx < ushort.MaxValue)
                 _createdIndexes.Remove((ushort)idx);

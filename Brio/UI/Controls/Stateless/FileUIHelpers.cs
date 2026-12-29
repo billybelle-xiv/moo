@@ -180,7 +180,7 @@ public class FileUIHelpers
     public class PresetPopupState
     {
         public string Name = string.Empty;
-        public readonly Dictionary<EntityId, bool> Selection = [];
+        public readonly Dictionary<EntityId, WeakReference<Entity>> Selection = new();
         public Preset? Selected = null;
         public bool GroupInFolder = true;
         public bool LoadRelativePositions = true;
@@ -207,9 +207,13 @@ public class FileUIHelpers
         // Lights and cameras share this menu: a light preset can't go on a camera.
         if(state.Selected is not null && state.Selected.Type != kind)
             state.Selected = null;
-        foreach(var id in state.Selection.Keys.ToArray())
-            if(!entityManager!.TryGetEntity(id, out var stillHere) || (kind == PresetType.Light ? stillHere is not LightEntity : stillHere is not CameraEntity))
+        foreach(var (id, reference) in state.Selection.ToArray())
+        {
+            if(!reference.TryGetTarget(out var selected) || !entityManager!.TryGetEntity(id, out var stillHere)
+                || !ReferenceEquals(stillHere, selected)
+                || (kind == PresetType.Light ? stillHere is not LightEntity : stillHere is not CameraEntity))
                 state.Selection.Remove(id);
+        }
 
         var buttonSize = new Vector2(MenuWidth * ImGuiHelpers.GlobalScale, 0);
 
@@ -229,11 +233,13 @@ public class FileUIHelpers
 
                     foreach(var loadedEntity in entities)
                     {
-                        state.Selection.TryAdd(loadedEntity.Id, false);
-                        bool isChecked = state.Selection[loadedEntity.Id];
+                        bool isChecked = state.Selection.ContainsKey(loadedEntity.Id);
 
                         if(ImBrio.Checkbox($"{loadedEntity.FriendlyName}###preset_{loadedEntity.Id}", ref isChecked))
-                            state.Selection[loadedEntity.Id] = isChecked;
+                        {
+                            if(isChecked) state.Selection[loadedEntity.Id] = new(loadedEntity);
+                            else state.Selection.Remove(loadedEntity.Id);
+                        }
                     }
                 }
             }
@@ -242,19 +248,19 @@ public class FileUIHelpers
             ImGui.SetNextItemWidth(buttonSize.X);
             ImGui.InputText($"###preset_name", ref state.Name, 64);
 
-            using(ImRaii.Disabled(string.IsNullOrEmpty(state.Name) || !state.Selection.Values.Any(v => v)))
+            using(ImRaii.Disabled(string.IsNullOrWhiteSpace(state.Name) || state.Selection.Count == 0))
             {
                 if(ImBrio.Button("Save as Preset", FontAwesomeIcon.Save, buttonSize, centerTest: true))
                 {
                     if(kind == PresetType.Light)
                     {
-                        var entities = entityManager.TryGetAllLights().Where(l => state.Selection.GetValueOrDefault(l.Id)).ToList();
-                        presetSystem.SaveLightPreset(state.Name, string.Empty, entities);
+                        var entities = entityManager.TryGetAllLights().Where(l => state.Selection.ContainsKey(l.Id)).ToList();
+                        if(!presetSystem.SaveLightPreset(state.Name, string.Empty, entities)) return;
                     }
                     else if(kind == PresetType.Camera)
                     {
-                        var entities = entityManager.TryGetAllCameras().Where(c => state.Selection.GetValueOrDefault(c.Id)).ToList();
-                        presetSystem.SaveCameraPreset(state.Name, string.Empty, entities);
+                        var entities = entityManager.TryGetAllCameras().Where(c => state.Selection.ContainsKey(c.Id)).ToList();
+                        if(!presetSystem.SaveCameraPreset(state.Name, string.Empty, entities)) return;
                     }
 
                     state.Name = string.Empty;
@@ -304,6 +310,10 @@ public class FileUIHelpers
                             lightingService?.LoadLightFromDTO(dtos[0], selectedLight);
                             selectedLight.Transform = dtos[0].Transform;
                             selectedLight.FriendlyName = dtos[0].FriendlyName;
+                            selectedLight.ColorTag = dtos[0].ColorTag;
+                            selectedLight.SetVisibility(!dtos[0].IsHidden);
+                            if(selectedLight.TryGetCapability<global::Brio.Capabilities.World.LightTransformCapability>(out var transform))
+                                transform.IsTransformFrozen = dtos[0].IsTransformFrozen;
                             dtos.RemoveAt(0);
 
                             if(folder is not null) // (a preset with one light has no folder)
@@ -328,6 +338,7 @@ public class FileUIHelpers
                             if(dtos[0].CameraType == selectedCamera.CameraType)
                             {
                                 virtualCameraManager?.LoadCameraFromDTO(dtos[0], selectedCamera);
+                                selectedCamera.ColorTag = dtos[0].ColorTag;
                                 if(!string.IsNullOrEmpty(dtos[0].Name))
                                     selectedCamera.RawName = dtos[0].Name!;
                                 dtos.RemoveAt(0);
@@ -346,6 +357,7 @@ public class FileUIHelpers
                             var cameraEntity = entityManager.GetEntity<CameraEntity>(new CameraId(cameraId));
                             if(cameraEntity is null)
                                 continue;
+                            cameraEntity.ColorTag = dto.ColorTag;
                             if(!string.IsNullOrEmpty(dto.Name))
                                 cameraEntity.RawName = dto.Name;
                             if(folder is not null)
@@ -357,8 +369,7 @@ public class FileUIHelpers
 
                 if(ImBrio.HoldButton("preset_delete", "Delete", FontAwesomeIcon.Trash, 1.1f, size, centerTest: true, tooltip: "[HOLD]\nDelete Preset"))
                 {
-                    presetSystem.DeletePreset(state.Selected!);
-                    state.Selected = null;
+                    if(presetSystem.DeletePreset(state.Selected!)) state.Selected = null;
                 }
             }
         }

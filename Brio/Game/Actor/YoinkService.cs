@@ -133,7 +133,8 @@ public unsafe class YoinkService : IDisposable
     {
         public required int SourceIndex;
         public required ulong SourceId;
-        public required string Name;      // only ever shown on screen
+        public required string SourceName;
+        public string Name => SourceName.Length > 0 ? SourceName : "Someone";
         public required bool KeepMcdf;
         public readonly TaskCompletionSource<SnapshotData?> Dressed = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public (Vector3 Position, float Facing)? Spawn;
@@ -161,16 +162,16 @@ public unsafe class YoinkService : IDisposable
     private int _arrived, _missed;
 
     /// <summary>Still asking for people? (Whoever is here but loading doesn't count.)</summary>
-    public bool Busy => Waiting > 0;
+    public bool Busy => _jobs.Exists(job => !job.Nearby && job.Step is Step.Show or Step.Ask or Step.Arrive);
 
-    /// <summary>How many still have to come over.</summary>
+    /// <summary>How many requests Stop can still cancel.</summary>
     public int Waiting
     {
         get
         {
             int count = 0;
             foreach(var job in _jobs)
-                if(!job.Nearby && job.Step is not (Step.Draw or Step.Settle))
+                if(!job.Nearby && job.Step == Step.Show)
                     count++;
             return count;
         }
@@ -179,13 +180,14 @@ public unsafe class YoinkService : IDisposable
     /// <summary>Changed your mind: whoever hasn't been asked for yet stays where they are.</summary>
     public void Stop()
     {
-        int left = _jobs.RemoveAll(job =>
+        var cancelled = _jobs.FindAll(job => !job.Nearby && job.Step == Step.Show);
+        int left = cancelled.Count;
+        foreach(var job in cancelled)
         {
-            if(job.Nearby || job.Step != Step.Show)
-                return false;
-            _hideService.EndExempt(job.SourceId);
-            return true;
-        });
+            _jobs.Remove(job);
+            job.Dressed.TrySetResult(null);
+            ReleaseSource(job);
+        }
         if(left > 0)
             Brio.NotifyInfo($"Stopped. {left} {(left == 1 ? "person" : "people")} stayed where they are.");
     }
@@ -246,7 +248,7 @@ public unsafe class YoinkService : IDisposable
         {
             SourceIndex = player.ObjectIndex,
             SourceId = player.GameObjectId,
-            Name = player.Name.TextValue,
+            SourceName = player.Name.TextValue,
             KeepMcdf = true,
             Spawn = (position, facing)
         });
@@ -270,7 +272,7 @@ public unsafe class YoinkService : IDisposable
             {
                 SourceIndex = person.ObjectIndex,
                 SourceId = person.GameObjectId,
-                Name = person.Name.TextValue.Length > 0 ? person.Name.TextValue : "Someone",
+                SourceName = person.Name.TextValue,
                 KeepMcdf = person is IPlayerCharacter, // every player: scene snapshot for reload after they leave
                 // Right now, for everyone, even the ones who have to wait their turn.
                 Moment = Moment.Read((NativeCharacter*)person.Address),
@@ -320,8 +322,6 @@ public unsafe class YoinkService : IDisposable
         catch(Exception ex)
         {
             Brio.Log.Warning(ex, $"[Yoink] Couldn't yoink {ProblemReport.Who(job.Name)}.");
-            if(job.CopyIndex < 0)
-                ForgetExpected(job);
             Finish(job, false, $"Couldn't spawn {job.Name}. Try again.");
         }
     }
@@ -361,11 +361,10 @@ public unsafe class YoinkService : IDisposable
                 {
                     job.CopyIndex = copy.ObjectIndex;
                     job.CopyAddress = copy.Address;
-                    if(job.CopyIndex != job.ExpectedIndex)
-                    {
-                        ForgetExpected(job);
-                        _spawnService.RememberIndex(job.CopyIndex);
-                    }
+                    // The predicted slot can go to another plugin before the event runs.
+                    _spawnService.RememberIndex(job.CopyIndex);
+                    if(_entityManager.TryGetEntity(new EntityId(copy), out var entity) && entity is ActorEntity actor)
+                        actor.SetSpawnFlags(SpawnFlags.CopyPosition);
                     ((NativeGameObject*)copy.Address)->TargetableStatus |= ObjectTargetableFlags.IsTargetable;
                     if(job.Spawn is { } spawn)
                         Place(copy, spawn.Position, spawn.Facing);
@@ -385,7 +384,6 @@ public unsafe class YoinkService : IDisposable
                 }
                 else if(job.Clock.Elapsed.TotalSeconds > 10)
                 {
-                    ForgetExpected(job);
                     Finish(job, false, global::Brio.Game.World.WorldStop.IsOn
                         ? $"{job.Name} can't come over while time is stopped. Let it go on for a second, then try again."
                         : $"{job.Name} didn't come over. Try again.");
@@ -477,7 +475,8 @@ public unsafe class YoinkService : IDisposable
         int free = manager == null ? -1 : (int)manager->CalculateNextAvailableIndex(false);
         if(free < 0)
         {
-            _missed += _jobs.RemoveAll(other => other != job && !other.Nearby && other.Step == Step.Show);
+            foreach(var pending in _jobs.FindAll(other => other != job && !other.Nearby && other.Step == Step.Show))
+                Finish(pending, false, null);
             Finish(job, false, "GPose is full. Remove someone first.");
             return;
         }
@@ -490,8 +489,6 @@ public unsafe class YoinkService : IDisposable
         var framework = EventFramework.Instance();
         if(framework == null)
             throw new InvalidOperationException("The game's event framework isn't there.");
-
-        _spawnService.RememberIndex(job.ExpectedIndex);
 
         var native = (NativeCharacter*)source.Address;
         // The game frees this when it's done with it.
@@ -508,13 +505,6 @@ public unsafe class YoinkService : IDisposable
         job.Go(Step.Arrive);
     }
 
-    // They didn't show up there. If somebody else did, that one's still BillyBrio's.
-    private void ForgetExpected(Job job)
-    {
-        if(job.ExpectedIndex >= 0 && _objectTable.GetObjectAddress(job.ExpectedIndex) == 0)
-            _spawnService.ForgetIndex(job.ExpectedIndex);
-    }
-
     private ICharacter? FindSource(Job job)
         => _objectTable[job.SourceIndex] is ICharacter c && c.GameObjectId == job.SourceId && c.Address != 0 ? c : null;
 
@@ -523,13 +513,11 @@ public unsafe class YoinkService : IDisposable
 
     private ICharacter? FindArrival(Job job)
     {
-        // (An actor you spawned meanwhile can take that spot: those are called "Brio One" and so on.)
-        if(IsNew(job.ExpectedIndex) is { } expected && (expected.Name.TextValue == job.Name
-            || (!job.Nearby && !expected.Name.TextValue.StartsWith("Brio ", StringComparison.Ordinal))))
+        if(IsNew(job.ExpectedIndex) is { } expected && expected.Name.TextValue == job.SourceName)
             return expected;
         // Not where we thought? Someone new in GPose with their name.
         for(int i = ActorTableHelpers.GPoseStart; i <= ActorTableHelpers.GPoseEnd; i++)
-            if(IsNew(i) is { } other && other.ObjectKind is ObjectKind.Pc or ObjectKind.BattleNpc or ObjectKind.EventNpc && other.Name.TextValue == job.Name)
+            if(IsNew(i) is { } other && other.ObjectKind is ObjectKind.Pc or ObjectKind.BattleNpc or ObjectKind.EventNpc && other.Name.TextValue == job.SourceName)
                 return other;
         return null;
 
@@ -579,11 +567,17 @@ public unsafe class YoinkService : IDisposable
         if(job.Nearby) _spawnService.NotifySpawned(copy);
     }
 
+    private void ReleaseSource(Job job)
+    {
+        if(!_jobs.Exists(other => other != job && other.SourceId == job.SourceId))
+            _hideService.EndExempt(job.SourceId);
+    }
+
     private void Finish(Job job, bool arrived, string? problem)
     {
         job.Dressed.TrySetResult(null);
         if(!_jobs.Remove(job)) return;
-        _hideService.EndExempt(job.SourceId);
+        ReleaseSource(job);
         if(problem is not null)
             Brio.PopToast(problem, "BillyBrio", Dalamud.Interface.ImGuiNotification.NotificationType.Warning);
         if(job.Nearby) return;
@@ -629,22 +623,29 @@ public unsafe class YoinkService : IDisposable
             if(draw == null || draw->Object.GetObjectType() != ObjectType.CharacterBase)
                 return 0;
             int matched = 0;
+            var remaining = Parts.FindAll(part => float.IsFinite(part.Time));
+            var targets = new List<(int Skeleton, int Index, nint Control, float Duration)>();
             Walk((CharacterBase*)draw, (skeleton, index, control, duration) =>
+                targets.Add((skeleton, index, control, duration)));
+            // Reserve exact slots before matching any displaced tracks by duration.
+            for(int pass = 0; pass < 2; pass++)
             {
-                Part? best = null;
-                foreach(var part in Parts)
+                for(int i = targets.Count - 1; i >= 0; i--)
                 {
-                    if(part.Skeleton != skeleton || MathF.Abs(part.Duration - duration) > 0.001f)
-                        continue;
-                    if(best is null || part.Control == index)
-                        best = part;
+                    var target = targets[i];
+                    int slot = remaining.FindIndex(part => part.Skeleton == target.Skeleton
+                        && (pass != 0 || part.Control == target.Index)
+                        && MathF.Abs(part.Duration - target.Duration) <= 0.001f);
+                    if(slot < 0) continue;
+                    float time = remaining[slot].Time;
+                    remaining.RemoveAt(slot);
+                    targets.RemoveAt(i);
+                    // The game treats the very last instant as finished.
+                    ((HkaControl*)target.Control)->hkaAnimationControl.LocalTime =
+                        Math.Clamp(time, 0f, MathF.BitDecrement(target.Duration));
+                    matched++;
                 }
-                if(best is not { } found || !float.IsFinite(found.Time))
-                    return;
-                // Never the very last instant: the game treats that as finished.
-                ((HkaControl*)control)->hkaAnimationControl.LocalTime = Math.Clamp(found.Time, 0f, MathF.Max(0f, duration - 1f / 30f));
-                matched++;
-            });
+            }
             return matched;
         }
 
@@ -666,7 +667,7 @@ public unsafe class YoinkService : IDisposable
                     if(control == null)
                         continue;
                     var binding = control->hkaAnimationControl.Binding.ptr;
-                    if(binding == null || binding->Animation.ptr == null || binding->Animation.ptr->Duration <= 0f)
+                    if(binding == null || binding->Animation.ptr == null || !float.IsFinite(binding->Animation.ptr->Duration) || binding->Animation.ptr->Duration <= 0f)
                         continue;
                     visit(p, c, (nint)control, binding->Animation.ptr->Duration);
                 }
@@ -721,7 +722,10 @@ public unsafe class YoinkService : IDisposable
     private void ClearJobs()
     {
         foreach(var job in _jobs)
+        {
+            _hideService.EndExempt(job.SourceId);
             job.Dressed.TrySetResult(null);
+        }
         _jobs.Clear();
     }
 

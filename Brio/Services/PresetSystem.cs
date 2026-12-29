@@ -47,7 +47,7 @@ public class PresetSystem
     private const int FormatVersion = 1;
     private static readonly byte[] Magic = "BRIOPST"u8.ToArray();
 
-    private readonly IDalamudPluginInterface _pluginInterface;
+    private readonly string _presetRoot;
     private readonly LightingService _lightingService;
     private readonly IObjectTable _objectTable;
 
@@ -55,7 +55,7 @@ public class PresetSystem
 
     public PresetSystem(IDalamudPluginInterface pluginInterface, LightingService lightingService, IObjectTable objectTable)
     {
-        _pluginInterface = pluginInterface;
+        _presetRoot = Path.Combine(pluginInterface.GetPluginConfigDirectory(), "Data", "Presets");
         _lightingService = lightingService;
         _objectTable = objectTable;
 
@@ -68,7 +68,7 @@ public class PresetSystem
     }
 
     private string PresetSaveFolder(PresetType type)
-        => Path.Combine(_pluginInterface.GetPluginConfigDirectory(), "Data", "Presets", type.ToString());
+        => Path.Combine(_presetRoot, type.ToString());
     private string BrioDataPath(PresetType type)
         => Path.Combine(PresetSaveFolder(type), "brio.data");
 
@@ -77,7 +77,7 @@ public class PresetSystem
 
     //
 
-    public void SaveLightPreset(string name, string? description, IReadOnlyList<LightEntity> entities)
+    public bool SaveLightPreset(string name, string? description, IReadOnlyList<LightEntity> entities)
     {
         global::Brio.Core.BeforeView.EndAll(); // a "before" that's only being looked at isn't what you want to keep
         var anchor = _objectTable.LocalPlayer?.Position;
@@ -87,9 +87,14 @@ public class PresetSystem
             .Cast<LightDTO>()
             .ToList();
 
-        SavePreset(PresetType.Light, name, description, dtos, anchor.HasValue);
+        if(dtos.Count != entities.Count)
+        {
+            Brio.NotifyError("A selected light is unavailable. The preset was not saved.");
+            return false;
+        }
+        return SavePreset(PresetType.Light, name, description, dtos, anchor.HasValue);
     }
-    public void SaveCameraPreset(string name, string? description, IReadOnlyList<CameraEntity> entities)
+    public bool SaveCameraPreset(string name, string? description, IReadOnlyList<CameraEntity> entities)
     {
         global::Brio.Core.BeforeView.EndAll();
         var anchor = _objectTable.LocalPlayer?.Position;
@@ -99,11 +104,12 @@ public class PresetSystem
                 CameraType = entity.CameraType,
                 Camera = entity.VirtualCamera,
                 Name = entity.RawName,
+                ColorTag = entity.ColorTag,
                 RelativePosition = entity.VirtualCamera.Position - (anchor ?? Vector3.Zero)
             })
             .ToList();
 
-        SavePreset(PresetType.Camera, name, description, dtos, anchor.HasValue);
+        return SavePreset(PresetType.Camera, name, description, dtos, anchor.HasValue);
     }
 
     public List<LightDTO> LoadLightPreset(Preset preset, bool useRelativePositions = true)
@@ -158,42 +164,46 @@ public class PresetSystem
 
     //
 
-    private void SavePreset<T>(PresetType type, string name, string? description, List<T> dtos, bool supportsRelativePositions)
+    private bool SavePreset<T>(PresetType type, string name, string? description, List<T> dtos, bool supportsRelativePositions)
     {
-        var path = Path.Combine(PresetSaveFolder(type), $"{(global::Brio.Core.SafeFile.Name(name, "Preset"))}-{DateTime.Now:yyyy-MM-dd-HH-mm-ss}.brioprst");
-
+        if(dtos.Count == 0) return false;
+        var stem = global::Brio.Core.SafeFile.Name(name, "Preset");
+        var path = Path.Combine(PresetSaveFolder(type), $"{stem}-{Guid.NewGuid():N}.brioprst");
+        var preset = new Preset
+        {
+            Version = FormatVersion, Name = name, Path = path, Description = description,
+            Type = type, EntryCount = dtos.Count, Created = DateTime.UtcNow,
+            SupportsRelativePositions = supportsRelativePositions
+        };
         try
         {
-            Brio.Log.Verbose($"saving new preset: {path}");
-
-            byte[] bytes = Serialize(dtos);
-            global::Brio.Core.SafeFile.Write(path, bytes);
-
-            _presets[type].Presets.Add(new Preset
+            global::Brio.Core.SafeFile.Write(path, Serialize(dtos));
+            _presets[type].Presets.Add(preset);
+            try { SavePresetData(type); }
+            catch
             {
-                Version = FormatVersion,
-                Name = name,
-                Path = path,
-                Description = description,
-                Type = type,
-                EntryCount = dtos.Count,
-                Created = DateTime.UtcNow,
-                SupportsRelativePositions = supportsRelativePositions
-            });
-
-            SavePresetData(type);
+                _presets[type].Presets.Remove(preset);
+                File.Delete(path);
+                throw;
+            }
+            return true;
         }
         catch(Exception ex)
         {
             Brio.Log.Error(ex, $"Exception while saving new preset: {name}");
             Brio.NotifyError($"The preset \"{name}\" was NOT saved: {ex.Message}");
+            return false;
         }
     }
+
     private List<T> LoadPreset<T>(Preset preset)
     {
         try
         {
-            return Deserialize<T>(File.ReadAllBytes(preset.Path));
+            var entries = Deserialize<T>(File.ReadAllBytes(preset.Path));
+            if(preset.EntryCount > 0 && entries.Count != preset.EntryCount)
+                throw new InvalidDataException("Unexpected preset entry count.");
+            return entries;
         }
         catch(Exception ex)
         {
@@ -203,26 +213,45 @@ public class PresetSystem
         }
     }
 
-    public void DeletePreset(Preset preset)
+    public bool DeletePreset(Preset preset)
     {
+        var list = _presets[preset.Type].Presets;
+        int index = list.IndexOf(preset);
+        if(index < 0) return false;
+        list.RemoveAt(index);
+        // Older builds could give two presets the same path.
+        bool shared = list.Any(p => string.Equals(p.Path, preset.Path, StringComparison.OrdinalIgnoreCase));
+        var pending = preset.Path + ".deleting";
+        bool moved = false;
         try
         {
-            if(File.Exists(preset.Path))
-                File.Delete(preset.Path);
+            if(!shared && File.Exists(preset.Path))
+            {
+                File.Move(preset.Path, pending);
+                moved = true;
+            }
+            SavePresetData(preset.Type);
         }
         catch(Exception ex)
         {
+            list.Insert(index, preset);
+            if(moved)
+            {
+                try { File.Move(pending, preset.Path); }
+                catch(Exception restore) { Brio.Log.Error(restore, "Couldn't restore {path}", pending); }
+            }
             Brio.Log.Error(ex, "Couldn't delete a preset.");
             Brio.NotifyError($"\"{preset.Name}\" couldn't be deleted: {ex.Message}");
-            return;
+            return false;
         }
 
-        _presets[preset.Type].Presets.Remove(preset);
-
-        SavePresetData(preset.Type);
+        if(moved)
+        {
+            try { File.Delete(pending); }
+            catch(Exception ex) { Brio.Log.Warning(ex, "Couldn't clean up {path}", pending); }
+        }
+        return true;
     }
-
-    //
 
     private void LoadPresetData(PresetType type)
     {
@@ -235,6 +264,18 @@ public class PresetSystem
             {
                 if(File.Exists(file) && MessagePackSerializer.Deserialize<BrioPresets>(File.ReadAllBytes(file)) is { Presets: not null } read)
                 {
+                    // The plugin configuration can be moved to another machine.
+                    foreach(var item in read.Presets)
+                    {
+                        if(item == null || string.IsNullOrWhiteSpace(item.Path) || item.Type != type)
+                            throw new InvalidDataException("Invalid preset entry.");
+                        var filename = Path.GetFileName(item.Path);
+                        if(!filename.EndsWith(".brioprst", StringComparison.OrdinalIgnoreCase))
+                            throw new InvalidDataException("Invalid preset filename.");
+                        item.Path = Path.Combine(PresetSaveFolder(type), filename);
+                        if(!File.Exists(item.Path) && File.Exists(item.Path + ".deleting"))
+                            File.Move(item.Path + ".deleting", item.Path);
+                    }
                     _presets[type] = read;
                     return;
                 }
@@ -275,10 +316,15 @@ public class PresetSystem
 
         if(!reader.ReadBytes(Magic.Length).AsSpan().SequenceEqual(Magic))
             throw new InvalidDataException("Not a preset file.");
-        _ = reader.ReadInt32();
+        if(reader.ReadInt32() != FormatVersion) throw new InvalidDataException("Unsupported preset version.");
         var length = reader.ReadInt32();
+        if(length <= 0 || length != stream.Length - stream.Position)
+            throw new InvalidDataException("Invalid preset length.");
         var payload = reader.ReadBytes(length);
 
-        return MessagePackSerializer.Deserialize<List<T>>(payload);
+        var entries = MessagePackSerializer.Deserialize<List<T>>(payload);
+        if(entries == null || entries.Count == 0 || entries.Any(item => item == null || item is CameraDTO { Camera: null }))
+            throw new InvalidDataException("Missing preset data.");
+        return entries;
     }
 }

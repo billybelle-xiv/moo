@@ -14,6 +14,11 @@ internal static class SceneStorage
             return File.Exists(path) ? context.LoadFromAssemblyPath(Path.GetFullPath(path)) : null;
         };
         var service = (SceneService)RuntimeHelpers.GetUninitializedObject(typeof(SceneService));
+        var cameraScene = new BrioScene();
+        cameraScene.Manifest.MetaData = new() { DefaultCameraLocked = true, DefaultCameraHardLocked = true, DefaultCameraColorTag = 4 };
+        if(service.Deserialize(service.Serialize(cameraScene)).Manifest.MetaData is not
+            { DefaultCameraLocked: true, DefaultCameraHardLocked: true, DefaultCameraColorTag: 4 })
+            throw new Exception("Default camera lost hard lock or tag");
         var store = typeof(SceneService).Assembly.GetType("Brio.MCDF.Game.Services.SceneFiles", true)!;
         object? Call(string method, params object[] args) =>
             store.GetMethod(method, BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, args);

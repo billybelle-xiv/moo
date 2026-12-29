@@ -26,6 +26,8 @@ public class SceneMetaDataDTO
 
     // Default (game) camera state when saved; null in older scene files.
     public bool? DefaultCameraLocked { get; set; }
+    public bool? DefaultCameraHardLocked { get; set; }
+    public int? DefaultCameraColorTag { get; set; }
     public bool? DefaultCameraWasActive { get; set; }
     public bool? DefaultCameraIsFaceCamera { get; set; } // no longer used, kept so older saves still read
     public bool? DefaultCameraIsPreviewCamera { get; set; }

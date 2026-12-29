@@ -10,6 +10,7 @@ using Dalamud.Interface.Textures.TextureWraps;
 using EmbedIO.Utilities;
 using System;
 using System.Diagnostics;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -75,15 +76,18 @@ public class FileSource : SourceBase
     }
 
     public void Scan(string directory, GroupEntryBase parent, int depth = 0)
+        => ScanBranch(directory, parent, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+
+    private void ScanBranch(string directory, GroupEntryBase parent, HashSet<string> ancestors)
     {
-        if(depth > 40) // a folder link that leads back to itself would never end
-            return;
-        if(!Directory.Exists(directory))
-            return;
+        if(!Directory.Exists(directory)) return;
 
         string[] dirPaths, filePaths;
         try
         {
+            var info = new DirectoryInfo(directory);
+            var real = info.ResolveLinkTarget(true)?.FullName ?? info.FullName;
+            if(!ancestors.Add(Path.TrimEndingDirectorySeparator(real))) return;
             dirPaths = Directory.GetDirectories(directory);
             filePaths = Directory.GetFiles(directory, "*.*");
         }
@@ -98,7 +102,7 @@ public class FileSource : SourceBase
             DirectoryEntry dir = new(this, dirPath);
             parent.Add(dir);
 
-            Scan(dirPath, dir, depth + 1);
+            ScanBranch(dirPath, dir, new HashSet<string>(ancestors, ancestors.Comparer));
         }
 
         foreach(string filePath in filePaths)
@@ -124,7 +128,6 @@ public interface IFileMetadata
 
 public class DirectoryEntry : GroupEntryBase
 {
-    private readonly IDalamudTextureWrap _icon;
     private readonly string _name;
     private readonly string _path;
 
@@ -138,11 +141,10 @@ public class DirectoryEntry : GroupEntryBase
             _name = string.Concat(_name.AsSpan(0, 55), "...");
         }
 
-        _icon = ResourceProvider.Instance.GetResourceImage("Images.FileIcon_Directory.png");
     }
 
     public override string Name => _name;
-    public override IDalamudTextureWrap? Icon => _icon;
+    public override IDalamudTextureWrap? Icon => ResourceProvider.Instance.GetResourceImage("Images.FileIcon_Directory.png");
 
     private DateTime? _changed;
     public override DateTime Changed => _changed ??= Directory.GetLastWriteTimeUtc(_path);
@@ -181,7 +183,7 @@ public class FileEntry : ItemEntryBase
     private string? _description;
     private string? _author;
     private string? _version;
-    private readonly string _fullName;
+    public string FullName { get; }
 
     public FileEntry(FileSource source, string path, FileTypeInfoBase fileInfo) : base(source)
     {
@@ -190,7 +192,7 @@ public class FileEntry : ItemEntryBase
         FilePath = path;
         SourceInfo = Path.GetRelativePath(source.DirectoryPath, path);
 
-        _name = _fullName = Path.GetFileNameWithoutExtension(path);
+        _name = FullName = Path.GetFileNameWithoutExtension(path);
         if(_name.Length >= 60)
         {
             _name = string.Concat(_name.AsSpan(0, 55), "...");
@@ -226,7 +228,7 @@ public class FileEntry : ItemEntryBase
     public override DateTime Changed => _changed ??= File.GetLastWriteTimeUtc(FilePath);
 
     public override bool Search(string[] query) =>
-        base.Search(query) || (_name != _fullName && SearchUtility.Matches(_fullName, query));
+        base.Search(query) || (_name != FullName && SearchUtility.Matches(FullName, query));
 
     public override string? Description => _description;
     public override string? Author => _author;

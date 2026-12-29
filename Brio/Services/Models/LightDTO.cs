@@ -21,6 +21,8 @@ public class LightDTO
         dto.FriendlyName = entity.RawName;
         dto.ColorTag = entity.ColorTag;
         dto.IsHidden = LightTools.IsHidden(entity);
+        if(entity.TryGetCapability<global::Brio.Capabilities.World.LightTransformCapability>(out var transform))
+            dto.IsTransformFrozen = transform.IsTransformFrozen;
         return dto;
     }
 

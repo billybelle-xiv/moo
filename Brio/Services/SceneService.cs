@@ -278,6 +278,8 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
             Territory = (ushort)_clientState.TerritoryType,
             Map = _clientState.MapId,
             DefaultCameraLocked = defaultCamera?.IsLocked ?? false,
+            DefaultCameraHardLocked = defaultCamera?.HardLocked ?? false,
+            DefaultCameraColorTag = defaultCamera?.ColorTag ?? 0,
             DefaultCameraWasActive = _virtualCameraManager.CurrentCamera is null || _virtualCameraManager.CurrentCamera.CameraID == 0,
             DefaultCameraIsPreviewCamera = defaultCamera is not null && _virtualCameraManager.IsPreviewCamera(defaultCamera.VirtualCamera),
             DefaultCameraState = defaultCamera?.VirtualCamera,
@@ -382,8 +384,6 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
                     if(lightDto is not null)
                     {
                         lightDto.ParentFolderId = FolderOf(lightEntity);
-                        if(lightEntity.TryGetCapability<LightTransformCapability>(out var lightTransform))
-                            lightDto.IsTransformFrozen = lightTransform.IsTransformFrozen;
                         scene.Lights.Add(lightDto);
                     }
 
@@ -685,10 +685,20 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
             }
 
             if(defaultCamera is not null && savedMeta?.DefaultCameraLocked is bool defaultLocked)
+            {
                 defaultCamera.IsLocked = defaultLocked;
+                defaultCamera.HardLocked = savedMeta.DefaultCameraHardLocked ?? false;
+                if(savedMeta.DefaultCameraColorTag is int tag)
+                    defaultCamera.ColorTag = tag;
+            }
 
-            if(defaultCamera is not null && savedMeta?.DefaultCameraIsPreviewCamera == true)
-                _virtualCameraManager.PreviewCamera = defaultCamera.VirtualCamera;
+            if(defaultCamera is not null && savedMeta?.DefaultCameraIsPreviewCamera is bool preview)
+            {
+                if(preview)
+                    _virtualCameraManager.PreviewCamera = defaultCamera.VirtualCamera;
+                else if(_virtualCameraManager.IsPreviewCamera(defaultCamera.VirtualCamera))
+                    _virtualCameraManager.PreviewCamera = null;
+            }
 
             // Flat color background (only scenes saved with this build have it).
             if(savedMeta?.FlatBackground is not null && global::Brio.Game.World.FlatBackgroundService.Instance is { } flatBackground)
