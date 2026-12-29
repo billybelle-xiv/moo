@@ -26,6 +26,7 @@ public class CharacterData
     public Lazy<string> DataHash { get; }
 
     public Dictionary<ObjectKind, List<FileReplacementData>> FileReplacements { get; set; } = [];
+    public Dictionary<string, string> HashToPath { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<ObjectKind, string> GlamourerData { get; set; } = [];
 
     public string HeelsData { get; set; } = string.Empty;

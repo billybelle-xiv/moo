@@ -685,6 +685,8 @@ public class MareCaptureService
             var fr = new FileReplacement(paths.Count > 0 ? paths.ToArray() : [resolvedPath], resolvedPath);
             fr.Hash = (!string.IsNullOrEmpty(dataHash) && dataHash.Length > (hash?.Length ?? 0)) ? dataHash : (hash ?? string.Empty);
             result.FileReplacements.Add(fr);
+            if(!string.IsNullOrEmpty(fr.Hash) && !string.IsNullOrEmpty(resolvedPath))
+                result.HashToPath[fr.Hash] = resolvedPath;
             count++;
         }
         Brio.Log.Info("[MCDF] extracted {count} file replacements, skipped {skipped}", count, skipped);
@@ -776,4 +778,5 @@ public sealed class MareCaptureResult
     public string ManipulationString { get; set; } = string.Empty;
     public string CustomizePlusString { get; set; } = string.Empty;
     public List<FileReplacement> FileReplacements { get; } = [];
+    public Dictionary<string, string> HashToPath { get; } = new(StringComparer.OrdinalIgnoreCase);
 }

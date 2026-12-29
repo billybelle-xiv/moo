@@ -210,6 +210,8 @@ public class SaveMcdfNameModal : Modal
         {
             data.FileReplacements[global::Brio.MCDF.API.Data.Enum.ObjectKind.Player] =
                 mare.FileReplacements.Select(f => f.ToFileReplacementDto()).ToList();
+            // Store path mapping for export
+            data.HashToPath = mare.HashToPath;
         }
         if(!string.IsNullOrEmpty(mare.GlamourerString))
             data.GlamourerData[global::Brio.MCDF.API.Data.Enum.ObjectKind.Player] = mare.GlamourerString;

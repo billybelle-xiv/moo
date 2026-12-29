@@ -598,15 +598,7 @@ public class MCDFService : IDisposable
         try
         {
             Brio.Log.Info($"Starting MCDF export to {filePath}...");
-            var hashToPath = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            if(data.FileReplacements.TryGetValue(API.Data.Enum.ObjectKind.Player, out var frs))
-            {
-                foreach(var fr in frs)
-                {
-                    if(!string.IsNullOrEmpty(fr.Hash) && !string.IsNullOrEmpty(fr.ResolvedPath) && File.Exists(fr.ResolvedPath))
-                        hashToPath[fr.Hash] = fr.ResolvedPath;
-                }
-            }
+            var hashToPath = data.HashToPath ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             Brio.Log.Info("[MCDF] hashToPath has {count} entries", hashToPath.Count);
             MareCharaFileData mareCharaFileData = new MareCharaFileData(_fileCacheService, description, data, hashToPath);
             MareCharaFileHeader output = new(MareCharaFileHeader.CurrentVersion, mareCharaFileData);
