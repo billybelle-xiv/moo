@@ -13,6 +13,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Timers;
+using System.Threading.Tasks;
 
 namespace Brio.Game.Core;
 
@@ -185,12 +186,13 @@ public class AutoSaveService : MediatorSubscriberBase, IDisposable
             {
                 var scene = _sceneService.CaptureScene();
 
-                byte[] bytes = _sceneService.Serialize(scene);
+                var path = Path.Combine(AutoSaveFolder, $"autosave-{DateTime.Now:yyyy-MM-dd-HH-mm-ss-fffffff}");
+                var saved = SceneFiles.SaveAsync(_sceneService, scene, Path.Combine(path, "SceneAutoSave.brioautosave"), auto: true);
 
                 // Only the reading has to happen here. Writing waits for the disk, and that was a hitch in the game.
                 bool poses = ConfigurationService.Instance.Configuration.AutoSave.AutoSaveIndividualPoses;
                 _writing = (_writing ?? System.Threading.Tasks.Task.CompletedTask).ContinueWith(
-                    _ => WriteSave(scene, bytes, poses), System.Threading.Tasks.TaskScheduler.Default);
+                    _ => WriteSave(scene, saved, path, poses), System.Threading.Tasks.TaskScheduler.Default).Unwrap();
             }
             catch(Exception ex)
             {
@@ -202,17 +204,13 @@ public class AutoSaveService : MediatorSubscriberBase, IDisposable
     private readonly System.Threading.Lock _disk = new();
     private System.Threading.Tasks.Task? _writing;
 
-    private void WriteSave(BrioScene scene, byte[] bytes, bool poses)
+    private async Task WriteSave(BrioScene scene, Task saved, string path, bool poses)
     {
         try
         {
+            await saved.ConfigureAwait(false);
             lock(_disk)
             {
-                var now = DateTime.Now;
-                var path = Path.Combine(AutoSaveFolder, $"autosave-{now:yyyy-MM-dd}-{now:HH-mm-ss-ff}");
-                Directory.CreateDirectory(path);
-                global::Brio.Core.SafeFile.Write(Path.Combine(path, "SceneAutoSave.brioautosave"), bytes);
-
                 if(poses)
                 {
                     var posespath = Path.Combine(path, "Poses");
@@ -246,7 +244,7 @@ public class AutoSaveService : MediatorSubscriberBase, IDisposable
     // One that can't be deleted (open somewhere, say) doesn't keep the rest from going.
     private static void Delete(DirectoryInfo folder)
     {
-        try { folder.Delete(true); }
+        try { SceneFiles.RemoveFolder(folder.FullName, auto: true); }
         catch(Exception ex) { Brio.Log.Warning(ex, "Couldn't delete an old auto-save."); }
     }
 
@@ -264,7 +262,7 @@ public class AutoSaveService : MediatorSubscriberBase, IDisposable
         if(Directory.Exists(AutoSaveFolder) == false)
             return [];
 
-        return [.. Directory.EnumerateDirectories(AutoSaveFolder)
+        return [.. Directory.EnumerateDirectories(AutoSaveFolder, "autosave-*").Where(d => File.Exists(Path.Combine(d, "SceneAutoSave.brioautosave")))
             .Select(d => new DirectoryInfo(d))
             .OrderByDescending(d => d.LastWriteTime)
             .Select(d =>
@@ -304,6 +302,7 @@ public class AutoSaveService : MediatorSubscriberBase, IDisposable
         try
         {
             var result = _sceneService.Deserialize(File.ReadAllBytes(entry.BrioSavePath));
+            SceneFiles.Resolve(result, entry.BrioSavePath);
             _sceneService.ImportScene(result, destroyAll, useRelativeLightPositions, useRelativeWorldObjectPositions, importOptions);
         }
         catch(Exception ex)
@@ -340,7 +339,7 @@ public class AutoSaveService : MediatorSubscriberBase, IDisposable
 
         try
         {
-            var saveFolders = Directory.EnumerateDirectories(AutoSaveFolder)
+            var saveFolders = Directory.EnumerateDirectories(AutoSaveFolder, "autosave-*").Where(d => File.Exists(Path.Combine(d, "SceneAutoSave.brioautosave")))
                                  .Select(d => new DirectoryInfo(d))
                                  .OrderByDescending(d => d.LastWriteTime)
                                  .ToList();
@@ -366,7 +365,7 @@ public class AutoSaveService : MediatorSubscriberBase, IDisposable
 
         try
         {
-            var saveFolders = Directory.EnumerateDirectories(AutoSaveFolder)
+            var saveFolders = Directory.EnumerateDirectories(AutoSaveFolder, "autosave-*").Where(d => File.Exists(Path.Combine(d, "SceneAutoSave.brioautosave")))
                                  .Select(d => new DirectoryInfo(d))
                                  .ToList();
 

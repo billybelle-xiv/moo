@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 var dir = Directory.CreateTempSubdirectory();
 try
 {
+    await SceneStorage.Check(Path.Combine(dir.FullName, "storage"));
     var source = Path.Combine(dir.FullName, "test.tex");
     var output = Path.Combine(dir.FullName, "test.mcdf");
     var manifest = new MareCharaFileData { GlamourerData = "design" };

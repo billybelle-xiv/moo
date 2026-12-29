@@ -115,7 +115,8 @@ guide:
     items:
       - "Automatically save GPose MCDFs in Settings is on by default. BillyBrio saves and verifies modded player actors, Nearby Player copies and Yoink copies in the background. You can keep posing."
       - "Projects and autosaves reuse the same MCDF until the look changes. Moving or posing the actor alone does not need another file. Loading a scene restores the MCDF before applying the pose."
-      - "Keep the MCDFs with your project backups. The project remembers file locations, so the original player can leave once the look is saved. Each look can take hundreds of MB."
+      - "Autosaves share one MCDF for each unchanged look. Saving a project moves those files into its MCDFs folder. Older autosaves can still find them."
+      - "Back up the whole project folder, including its .brioproj file and MCDFs folder. BillyBrio copies verified imports into the save and leaves your originals in place."
       - "If a download is incomplete, stay in GPose near the player while BillyBrio retries. If a snapshot fails, check the warning before leaving."
       - "What's missing?: if a scene can't find an MCDF, a Penumbra collection, a Customize+ profile or an object, a list opens when it's done loading. Find the file or pick another one right there, then save the scene again."
       - "Every scene load option is on by default. Only Load Scene Entities loads just what the scene has."

@@ -69,9 +69,10 @@ public class MCDFService : IDisposable
 
     //private int _globalFileCounter = 0;
 
-    public MCDFService(IFramework framework, CharacterHandlerService characterHandlerService, GPoseService gPoseService, ActorAppearanceService actorAppearanceService, ConfigurationService configurationService, FileCacheService fileCacheService, TargetService targetService, ActorRedrawService actorRedrawService, DalamudService dalamudService,
+    public MCDFService(Dalamud.Plugin.IDalamudPluginInterface pluginInterface, IFramework framework, CharacterHandlerService characterHandlerService, GPoseService gPoseService, ActorAppearanceService actorAppearanceService, ConfigurationService configurationService, FileCacheService fileCacheService, TargetService targetService, ActorRedrawService actorRedrawService, DalamudService dalamudService,
         PenumbraService penumbraService, TransientResourceService transientResourceService, GlamourerService glamourerService, CustomizePlusService customizePlusService)
     {
+        SceneFiles.Initialize(pluginInterface.GetPluginConfigDirectory());
         _framework = framework;
         _configurationService = configurationService;
         _fileCacheService = fileCacheService;
@@ -106,6 +107,7 @@ public class MCDFService : IDisposable
     {
         if(!newState)
         {
+            SceneFiles.EndSession();
             CopySnapshots.Clear();
             Snapshots.Clear();
         }
@@ -201,6 +203,7 @@ public class MCDFService : IDisposable
                     charaFile.CharaFileData.CustomizePlusData, CancellationToken.None, logger,
                     charaFile.CharaFileData.BrioAppearanceData).ConfigureAwait(false);
                 applied = true;
+                SceneFiles.RegisterImport(charaFile.FilePath, charaFile.CharaFileData.ToByteArray());
                 Snapshots.Remember(charaFile.FilePath, charaFile.CharaFileData,
                     entry => extractedFiles[entry.GamePaths.First()]);
             }
@@ -518,7 +521,11 @@ public class MCDFService : IDisposable
                 string? Resolve(string hash) => data.HashToPath.GetValueOrDefault(hash)
                     ?? _fileCacheService.GetFileCacheByHash(hash)?.ResolvedFilepath;
                 VerifiedMcdf.Write(filePath, manifest, Resolve, verifying);
-                if(scene) Snapshots.Remember(filePath, manifest, entry => Resolve(entry.Hash));
+                if(scene)
+                {
+                    Snapshots.Remember(filePath, manifest, entry => Resolve(entry.Hash));
+                    SceneFiles.Identify(filePath, manifest.ToByteArray());
+                }
                 Brio.Log.Info("[MCDF] Verified {count} files and {swaps} swaps", manifest.Files.Count, manifest.FileSwaps.Count);
                 return true;
             }).ConfigureAwait(false);

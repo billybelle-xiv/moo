@@ -184,7 +184,11 @@ public class LibraryManager : IDisposable
                     {
                     object? result;
                     if(loadMessagePack)
-                        result = _sceneService.Deserialize(File.ReadAllBytes(path));
+                    {
+                        var scene = _sceneService.Deserialize(File.ReadAllBytes(path));
+                        global::Brio.MCDF.Game.Services.SceneFiles.Resolve(scene, path);
+                        result = scene;
+                    }
                     else
                         result = _fileService.Load(path);
 

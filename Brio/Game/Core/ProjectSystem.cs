@@ -6,6 +6,7 @@ using Brio.Entities.Actor;
 using Brio.Game.Camera;
 using Brio.Game.GPose;
 using Brio.Services;
+using Brio.MCDF.Game.Services;
 using Brio.Services.Models;
 using Brio.UI;
 using Dalamud.Bindings.ImGui;
@@ -115,15 +116,22 @@ public class ProjectSystem : IDisposable
 
 
     // Saving while a scene is still coming in would keep only the half that's there already.
+    private volatile bool _saving;
+
     private bool StillLoading()
     {
+        if(_saving)
+        {
+            Brio.NotifyError("A project save is still finishing.");
+            return true;
+        }
         if(!_sceneService.IsLoading)
             return false;
         Brio.PopToast("The scene is still loading. Give it a moment, then save again.", "BillyBrio", Dalamud.Interface.ImGuiNotification.NotificationType.Warning);
         return true;
     }
 
-    public void NewProject(string projectName, string? Description)
+    public async void NewProject(string projectName, string? Description)
     {
         if(StillLoading())
             return;
@@ -133,7 +141,10 @@ public class ProjectSystem : IDisposable
             return;
         }
 
-        var path = Path.Combine(ProjectSaveFolder, $"{SafeFile.Name(projectName, "Project")}-{DateTime.Now:yyyy-MM-dd-HH-mm-ss}.brioproj");
+        var name = SafeFile.Name(projectName, "Project");
+        var folder = Path.Combine(ProjectSaveFolder, $"{name}-{DateTime.Now:yyyy-MM-dd-HH-mm-ss-fffffff}");
+        var path = Path.Combine(folder, name + ".brioproj");
+        _saving = true;
 
         try
         {
@@ -141,27 +152,30 @@ public class ProjectSystem : IDisposable
 
             Brio.Log.Verbose($"saving new project: {path}");
 
-            byte[] bytes = _sceneService.Serialize(scene);
-            SafeFile.Write(path, bytes);
             _sceneService.WarnIfSkipped();
-
             var project = new Project { Name = projectName, Path = path, Description = Description, Created = DateTime.UtcNow, Location = GetLocationName(scene.Manifest.MetaData?.Territory ?? 0) };
-            BrioProjects.Projects.Add(project);
-
-            SaveProjectData();
-
-            CurrentProject = project;
-
-            TakePreviewPicture(project);
+            var open = CurrentProject;
+            await SceneFiles.SaveAsync(_sceneService, scene, path).ConfigureAwait(false);
+            await _framework.RunOnFrameworkThread(() =>
+            {
+                BrioProjects.Projects.Add(project);
+                SaveProjectData();
+                if(_gPoseService.IsGPosing && ReferenceEquals(open, CurrentProject))
+                {
+                    CurrentProject = project;
+                    TakePreviewPicture(project);
+                }
+            });
         }
         catch(Exception ex)
         {
             Brio.Log.Error(ex, "Exception while saving a new project.");
             Brio.NotifyError($"\"{projectName}\" was NOT saved: {ex.Message}");
         }
+        finally { _saving = false; }
     }
 
-    public void SaveProject(Project project)
+    public async void SaveProject(Project project)
     {
         if(StillLoading())
             return;
@@ -171,26 +185,32 @@ public class ProjectSystem : IDisposable
             return;
         }
 
+        _saving = true;
         try
         {
             var scene = _sceneService.CaptureScene();
-
-            byte[] bytes = _sceneService.Serialize(scene);
-            SafeFile.Write(project.Path, bytes, keepOld: true); // the save before this one stays as ".bak"
+            var location = GetLocationName(scene.Manifest.MetaData?.Territory ?? 0);
+            var old = project.Path;
+            var migrate = Path.GetDirectoryName(old) == ProjectSaveFolder;
+            var path = migrate ? Path.Combine(ProjectSaveFolder, Path.GetFileNameWithoutExtension(old), Path.GetFileName(old)) : old;
             _sceneService.WarnIfSkipped();
-
-            project.LastModified = DateTime.UtcNow;
-            project.Location = GetLocationName(scene.Manifest.MetaData?.Territory ?? 0);
-
-            SaveProjectData();
-
-            TakePreviewPicture(project);
+            await SceneFiles.SaveAsync(_sceneService, scene, path, keepOld: true).ConfigureAwait(false);
+            await _framework.RunOnFrameworkThread(() =>
+            {
+                project.Path = path;
+                project.LastModified = DateTime.UtcNow;
+                project.Location = location;
+                SaveProjectData();
+                if(migrate && File.Exists(old)) File.Move(old, path + ".bak", true);
+                if(ReferenceEquals(project, CurrentProject)) TakePreviewPicture(project);
+            });
         }
         catch(Exception ex)
         {
             Brio.Log.Error(ex, "Exception while saving a project.");
             Brio.NotifyError($"\"{project.Name}\" was NOT saved: {ex.Message}");
         }
+        finally { _saving = false; }
     }
 
     public void ClearScene() => _sceneService.ClearScene();
@@ -203,6 +223,7 @@ public class ProjectSystem : IDisposable
         try
         {
             var result = _sceneService.Deserialize(File.ReadAllBytes(project.Path));
+            SceneFiles.Resolve(result, project.Path);
             // Not loaded: Save still belongs to the project that's open.
             // Only its lights or cameras added to what you have: that isn't this project either.
             if(_sceneService.ImportScene(result, destroyAll, useRelativeLightPositions, useRelativeWorldObjectPositions, importOptions)
@@ -222,6 +243,7 @@ public class ProjectSystem : IDisposable
     {
         try
         {
+            if(_saving) { Brio.NotifyError("Wait for the project save to finish before deleting."); return; }
             // Already gone (deleted by hand): it still has to leave the list.
             if(File.Exists(project.Path))
                 File.Delete(project.Path);
@@ -231,6 +253,9 @@ public class ProjectSystem : IDisposable
             if(CurrentProject is not null && CurrentProject.Equals(project))
                 CurrentProject = null;
 
+            var folder = Path.GetDirectoryName(project.Path);
+            if(folder != null && Path.GetDirectoryName(folder) == ProjectSaveFolder && Directory.Exists(folder))
+                SceneFiles.RemoveFolder(folder, auto: false);
             BrioProjects.Projects.Remove(project);
             DeletePreviewFile(project.ImagePath);
             SaveProjectData();
@@ -694,7 +719,8 @@ public class ProjectSystem : IDisposable
         try
         {
             int found = 0;
-            foreach(var file in Directory.EnumerateFiles(ProjectSaveFolder, "*.brioproj").Order())
+            foreach(var file in Directory.EnumerateFiles(ProjectSaveFolder, "*.brioproj")
+                .Concat(Directory.EnumerateDirectories(ProjectSaveFolder).SelectMany(d => Directory.EnumerateFiles(d, "*.brioproj"))).Order())
             {
                 if(BrioProjects.Projects.Exists(p => string.Equals(p.Path, file, StringComparison.OrdinalIgnoreCase)))
                     continue;
@@ -742,21 +768,8 @@ public class ProjectSystem : IDisposable
 
     public void DeleteAllProjects()
     {
-        try
-        {
-            var saveFiles = Directory.EnumerateFiles(ProjectSaveFolder)
-                                 .Select(f => new FileInfo(f))
-                                 .ToList();
-
-            foreach(var file in saveFiles)
-            {
-                file.Delete();
-            }
-        }
-        catch(Exception ex)
-        {
-            Brio.Log.Error(ex, "Exception While Cleaning all AutoSaves!");
-        }
+        foreach(var project in BrioProjects.Projects.ToArray())
+            DeleteProject(project);
     }
 
     private void OnGPoseStateChange(bool newState)

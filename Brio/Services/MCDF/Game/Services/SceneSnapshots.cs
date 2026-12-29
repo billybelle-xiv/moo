@@ -121,7 +121,7 @@ internal sealed class SceneSnapshots(MCDFService service, GPoseService pose, Gla
 
         if(state.Path is { } path && CopySnapshots.WaitForWrite(path).IsCompleted && now >= state.NextCheck)
         {
-            state.Exists ??= Task.Run(() => File.Exists(path));
+            state.Exists ??= Task.Run(() => File.Exists(SceneFiles.Locate(path)));
             if(state.Exists.IsCompletedSuccessfully)
             {
                 var missing = !state.Exists.Result;
@@ -134,7 +134,7 @@ internal sealed class SceneSnapshots(MCDFService service, GPoseService pose, Gla
                         // Leave user-selected imports alone. For our own sidecars
                         // restore the reserved path so older saves still work.
                         var target = path == source && CopySnapshots.PathFor(ch.Address) != path
-                            ? CopySnapshots.NewPath(actor.RawName) : path;
+                            ? CopySnapshots.NewPath() : path;
                         state.Path = target;
                         _recover[target] = restore;
                         CopySnapshots.Track(target, RestoreAsync(target, restore.Write, state));
@@ -198,7 +198,7 @@ internal sealed class SceneSnapshots(MCDFService service, GPoseService pose, Gla
         Backup? previous = null;
         if(state.Path != null && state.Saved?.Paths == look.Paths)
             _recover.TryGetValue(state.Path, out previous);
-        var destination = state.Saved == null && state.Path != null ? state.Path : CopySnapshots.NewPath(actor.RawName);
+        var destination = state.Saved == null && state.Path != null ? state.Path : CopySnapshots.NewPath();
         state.Path = destination;
         state.Exists = null;
         state.NextCheck = now + 5000;
@@ -217,7 +217,7 @@ internal sealed class SceneSnapshots(MCDFService service, GPoseService pose, Gla
             await VerifiedMcdf.OnWorker(() =>
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                restore(path);
+                restore(SceneFiles.Locate(path));
                 return true;
             }).ConfigureAwait(false);
         }

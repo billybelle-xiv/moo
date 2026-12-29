@@ -1625,7 +1625,7 @@ public class SettingsWindow : Window
 
         FindHere("###mcdf_save_folder");
         ImGui.TextUnformatted("MCDF save folder");
-        ImBrio.AttachToolTip("Automatic GPose snapshots, /bb and right-click Save MCDF all write here.\nLeave empty for Documents\\BillyBrio\\Saved MCDFs.");
+        ImBrio.AttachToolTip("Manual saves from /bb and right-click Save MCDF go here. Automatic snapshots stay with autosaves and projects.\nLeave empty for Documents\\BillyBrio\\Saved MCDFs.");
         var mcdfFolder = _configurationService.Configuration.Interface.McdfSaveFolder ?? string.Empty;
         ImGui.SetNextItemWidth(-120 * ImGuiHelpers.GlobalScale);
         if(ImGui.InputTextWithHint("###mcdf_save_folder", global::Brio.Config.InterfaceConfiguration.ResolveMcdfSaveFolder(), ref mcdfFolder, 500))

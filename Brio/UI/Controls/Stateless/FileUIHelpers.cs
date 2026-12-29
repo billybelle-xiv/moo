@@ -1069,7 +1069,7 @@ public class FileUIHelpers
                     else
                         Export();
 
-                    void Export()
+                    async void Export()
                     {
                     try
                     {
@@ -1077,9 +1077,8 @@ public class FileUIHelpers
                         snapshot.Manifest.Author = author;
                         snapshot.Manifest.Description = description;
 
-                        byte[] bytes = sceneService.Serialize(snapshot);
-                        global::Brio.Core.SafeFile.Write(path, bytes);
                         sceneService.WarnIfSkipped();
+                        await global::Brio.MCDF.Game.Services.SceneFiles.SaveAsync(sceneService, snapshot, path, export: true);
 
                         Brio.Log.Info("Finished exporting scene");
                     }

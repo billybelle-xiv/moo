@@ -6,7 +6,6 @@ using Dalamud.Plugin.Services;
 using System;
 using System.Collections.Concurrent;
 using System.IO;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -33,7 +32,7 @@ internal static class CopySnapshots
 
         try
         {
-            var path = NewPath(name);
+            var path = NewPath();
             var address = copy.Address;
             Copies[address] = path;
             var saving = SaveAsync(source, copy, address, name, path, dressed);
@@ -48,12 +47,7 @@ internal static class CopySnapshots
         }
     }
 
-    internal static string NewPath(string name)
-    {
-        var safe = string.Concat(name.Take(64).Select(c => char.IsLetterOrDigit(c) || c is ' ' or '-' or '_' or '\'' ? c : '_')).Trim();
-        return Path.Combine(InterfaceConfiguration.ResolveMcdfSaveFolder(),
-            $"{safe} {DateTime.Now:yyyy-MM-dd HH-mm-ss} {Guid.NewGuid():N}.mcdf");
-    }
+    internal static string NewPath() => SceneFiles.Reserve();
 
     internal static void Track(string path, Task saving)
     {
