@@ -450,6 +450,11 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.62"
+    date: "December 28th 2026"
+    tagline: "Fix missing using System.IO"
+    items:
+      - "Added missing using System.IO for Directory and Path."
   - version: "1.1.61"
     date: "December 28th 2026"
     tagline: "Preserve hashes from sync services"
