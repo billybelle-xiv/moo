@@ -339,6 +339,7 @@ public class UIManager : IDisposable
             _referenceImageService.DrawWindows();
             FileDialogManager.Draw();
             _modalManager.Draw();
+            NearbyMcdfSaver.Draw();
             UpdateKeyBinds();
 
             if(SpawnMenu.NeedsActivation)
