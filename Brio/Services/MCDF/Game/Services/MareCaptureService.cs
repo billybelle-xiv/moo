@@ -654,14 +654,16 @@ public class MareCaptureService
                 {
                     // Try direct file lookup in cache folder
                     var cacheFolder = GetStringProp(fileCache, "CacheFolder");
-                    if(!string.IsNullOrEmpty(cacheFolder) && skipped < 3)
+                    if(!string.IsNullOrEmpty(cacheFolder) && Directory.Exists(cacheFolder))
                     {
-                        var possiblePath = Path.Combine(cacheFolder, hash);
-                        var exists = Directory.Exists(cacheFolder) && Directory.GetFiles(cacheFolder, hash + ".*").Length > 0;
-                        Brio.Log.Info("[MCDF] cache miss for hash={hash} folder={folder} exists={exists}", hash?[..Math.Min(16, hash?.Length ?? 0)], cacheFolder, exists);
+                        var files = Directory.GetFiles(cacheFolder, hash + ".*");
+                        if(files.Length > 0)
+                        {
+                            resolvedPath = files[0];
+                            if(count < 3)
+                                Brio.Log.Info("[MCDF] found file on disk: {path}", resolvedPath);
+                        }
                     }
-                    else if(skipped < 3)
-                        Brio.Log.Info("[MCDF] cache lookup returned null for hash={hash}", hash?[..Math.Min(16, hash?.Length ?? 0)]);
                 }
             }
             else if(skipped < 3)
