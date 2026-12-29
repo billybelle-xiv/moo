@@ -468,6 +468,12 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.81"
+    date: "December 29th 2026"
+    tagline: "MCDF loading fix"
+    items:
+      - "Fixed an error that could stop a verified MCDF from loading onto a GPose actor."
+      - "Actor checks, appearance changes and redraws now run on the game thread while MCDF extraction stays in the background."
   - version: "1.1.80"
     date: "December 29th 2026"
     tagline: "Modded Nearby spawns and smaller autosaves"
