@@ -450,6 +450,11 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.56"
+    date: "December 28th 2026"
+    tagline: "Log dictionary keys and values"
+    items:
+      - "Added detailed logging for FileReplacements dictionary keys and value types."
   - version: "1.1.55"
     date: "December 28th 2026"
     tagline: "Use Snappy's Player ObjectKind lookup"

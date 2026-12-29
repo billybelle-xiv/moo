@@ -596,6 +596,15 @@ public class MareCaptureService
         }
         Brio.Log.Info("[MCDF] FileReplacements dict count: {count}", dict.Count);
 
+        // Log all keys and value types.
+        foreach(var key in dict.Keys)
+        {
+            var val = dict[key];
+            var valType = val?.GetType().Name ?? "null";
+            var valCount = val is IEnumerable e ? e.Cast<object>().Count() : -1;
+            Brio.Log.Info("[MCDF] key={key} (type={kt}) value type={vt} count={vc}", key, key?.GetType().Name, valType, valCount);
+        }
+
         // Find the Player ObjectKind (0) entry.
         object? playerFiles = null;
         foreach(var key in dict.Keys)
@@ -608,7 +617,7 @@ public class MareCaptureService
         }
         if(playerFiles is not IEnumerable fileList)
         {
-            Brio.Log.Info("[MCDF] no Player ObjectKind in FileReplacements");
+            Brio.Log.Info("[MCDF] no Player ObjectKind in FileReplacements (playerFiles type={type})", playerFiles?.GetType().Name ?? "null");
             return;
         }
 
