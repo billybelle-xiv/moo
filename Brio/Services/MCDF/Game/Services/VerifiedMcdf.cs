@@ -1,4 +1,5 @@
 using Brio.MCDF.API.Data;
+using K4os.Compression.LZ4;
 using K4os.Compression.LZ4.Legacy;
 using System;
 using System.Buffers;
@@ -29,17 +30,43 @@ internal static class VerifiedMcdf
         try
         {
             using(var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            using(var zip = new LZ4Stream(file, LZ4StreamMode.Compress, LZ4StreamFlags.HighCompression))
-            using(var writer = new BinaryWriter(zip))
+            using(var writer = new BinaryWriter(file))
             {
-                new MareCharaFileHeader(MareCharaFileHeader.CurrentVersion, data).WriteToStream(writer);
+                // The legacy encoder allocates a fresh output array per block. Keep
+                // both buffers below the large-object threshold and reuse them for
+                // all files. The stock legacy decoder checks the entire result below.
+                var raw = new byte[65536];
+                var encoded = new byte[raw.Length];
+                void Append(Stream input)
+                {
+                    var total = input.Length;
+                    while(input.Position < total)
+                    {
+                        int size = (int)Math.Min(raw.Length, total - input.Position);
+                        input.ReadExactly(raw, 0, size);
+                        int length = LZ4Codec.Encode(raw, 0, size, encoded, 0, size, LZ4Level.L00_FAST);
+                        bool compressed = length > 0 && length < size;
+                        // Legacy LZ4 framing uses 7-bit integers. Bit 0 adds
+                        // the compressed byte count. Use fast mode for background saves.
+                        writer.Write7BitEncodedInt(compressed ? 1 : 0);
+                        writer.Write7BitEncodedInt(size);
+                        if(compressed) writer.Write7BitEncodedInt(length);
+                        writer.Write(compressed ? encoded : raw, 0, compressed ? length : size);
+                    }
+                }
+
+                using var header = new MemoryStream();
+                using(var body = new BinaryWriter(header, System.Text.Encoding.UTF8, leaveOpen: true))
+                    new MareCharaFileHeader(MareCharaFileHeader.CurrentVersion, data).WriteToStream(body);
+                header.Position = 0;
+                Append(header);
                 foreach(var entry in data.Files)
                 {
                     var source = resolve(entry.Hash) ?? throw new FileNotFoundException($"Missing MCDF file {entry.Hash}");
                     using var input = File.OpenRead(source);
                     if(input.Length != entry.Length || entry.Length <= 0)
                         throw new InvalidDataException($"Size changed for {entry.GamePaths.FirstOrDefault()}");
-                    input.CopyTo(zip, 65536);
+                    Append(input);
                 }
             }
 
