@@ -450,6 +450,11 @@ guide:
       - "Where to find it: the (i) button at the top of the main window, at the bottom."
 
 changelog:
+  - version: "1.1.71"
+    date: "December 28th 2026"
+    tagline: "Search Penumbra mods for files"
+    items:
+      - "Right-click Save MCDF now searches Penumbra mod folders when cache lookup fails."
   - version: "1.1.70"
     date: "December 28th 2026"
     tagline: "Use files found on disk"

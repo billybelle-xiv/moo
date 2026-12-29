@@ -652,16 +652,25 @@ public class MareCaptureService
                     resolvedPath = GetStringProp(cacheEntity, "ResolvedFilepath");
                 else
                 {
-                    // Try direct file lookup in cache folder
+                    // Try direct file lookup in cache folder and Penumbra mods
+                    var searchPaths = new List<string>();
                     var cacheFolder = GetStringProp(fileCache, "CacheFolder");
                     if(!string.IsNullOrEmpty(cacheFolder) && Directory.Exists(cacheFolder))
+                        searchPaths.Add(cacheFolder);
+                    // Also search Penumbra mod folder
+                    var penumbraMods = @"C:\Frostify\Games\ff mods";
+                    if(Directory.Exists(penumbraMods))
+                        searchPaths.Add(penumbraMods);
+
+                    foreach(var searchPath in searchPaths)
                     {
-                        var files = Directory.GetFiles(cacheFolder, hash + ".*");
+                        var files = Directory.GetFiles(searchPath, hash + ".*", SearchOption.AllDirectories);
                         if(files.Length > 0)
                         {
                             resolvedPath = files[0];
                             if(count < 3)
                                 Brio.Log.Info("[MCDF] found file on disk: {path}", resolvedPath);
+                            break;
                         }
                     }
                 }
