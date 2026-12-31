@@ -62,7 +62,7 @@ public abstract class Modal
         ImGui.SetNextWindowSizeConstraints(MinimumSize, MaximumSize);
 
         if(KeepCentered)
-            ImGui.SetNextWindowPos(new Vector2((ImGui.GetIO().DisplaySize.X / 2) - (MinimumSize.X / 2), (ImGui.GetIO().DisplaySize.Y / 2) - (MinimumSize.Y / 2)));
+            ImGui.SetNextWindowPos(ImGui.GetMainViewport().Pos + new Vector2((ImGui.GetIO().DisplaySize.X / 2) - (MinimumSize.X / 2), (ImGui.GetIO().DisplaySize.Y / 2) - (MinimumSize.Y / 2)));
 
         using var popup = ImRaii.PopupModal(_id, ref _isOpen, Flags);
         if(_isOpen == false) // closed with its X: tidy up like the buttons do

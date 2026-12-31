@@ -322,10 +322,22 @@ float4 PSMain(VSOut i) : SV_Target
         try
         {
             var inj = BackgroundInjector.Instance;
+            // Normally the end of our drawing does this. When that got skipped, bloom and particles waited for it from then on.
+            if(inj is not null)
+                inj.InImGui = false;
             if(_failed || !ShouldShow || inj is null)
             {
                 if(inj is not null)
+                {
                     inj.WantBeforeWindows = false;
+                    inj.BeforeWindowsDone = false;
+                }
+                _haveClean = false;
+                if(!FlatBackgroundRenderer.IsCapturing && (_clean != null || _copy != null))
+                {
+                    ReleaseSnaps(); // give the video memory back
+                    ReleaseCopy();
+                }
                 SetFallback(false);
                 return;
             }

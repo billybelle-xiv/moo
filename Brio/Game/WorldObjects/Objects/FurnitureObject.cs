@@ -166,8 +166,7 @@ public unsafe class FurnitureObject : WorldObject
             // Its pieces are only there now: once more where they stand, and that they show.
             _placed = true;
             SetTransform(Transform);
-            if(IsVisible)
-                SGL->SetActive(true);
+            SGL->SetActive(IsVisible); // (another piece of furniture picked for a hidden one: it stays hidden)
         }
         if(VsualStateDirty)
         {

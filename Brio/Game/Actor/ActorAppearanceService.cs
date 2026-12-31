@@ -103,6 +103,10 @@ public class ActorAppearanceService : IDisposable
         bool listed = IsListed(address);
         var existingAppearance = GetActorAppearance(character);
 
+        // Only their clothes from a file: that doesn't turn them into whatever the file was made on.
+        if(!options.HasFlag(AppearanceImportOptions.Customize))
+            appearance.ModelCharaId = existingAppearance.ModelCharaId;
+
         AppearanceSanitizer.SanitizeAppearance(ref appearance, existingAppearance);
 
         bool needsRedraw = forceRedraw;
@@ -216,9 +220,12 @@ public class ActorAppearanceService : IDisposable
                     }
                 }
 
-                // Facewear
-                _setFacewear(&native->DrawData, 0, 0);
-                _setFacewear(&native->DrawData, 0, appearance.Facewear);
+                // Facewear (part of the clothes: only a face from a file leaves their glasses alone)
+                if(options.HasFlag(AppearanceImportOptions.Equipment))
+                {
+                    _setFacewear(&native->DrawData, 0, 0);
+                    _setFacewear(&native->DrawData, 0, appearance.Facewear);
+                }
             }
 
             if(options.HasFlag(AppearanceImportOptions.Weapon))

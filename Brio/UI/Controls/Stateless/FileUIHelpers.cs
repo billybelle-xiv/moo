@@ -223,7 +223,7 @@ public class FileUIHelpers
 
         if(state.Mode == 0)
         {
-            using(var child = ImRaii.Child("###preset_save_list"u8, new Vector2(buttonSize.X, 150), true))
+            using(var child = ImRaii.Child("###preset_save_list"u8, new Vector2(buttonSize.X, 150 * ImGuiHelpers.GlobalScale), true))
             {
                 if(child.Success)
                 {
@@ -270,7 +270,7 @@ public class FileUIHelpers
         }
         else
         {
-            using(var child = ImRaii.Child($"###preset_load_list", new Vector2(buttonSize.X, 150), true))
+            using(var child = ImRaii.Child($"###preset_load_list", new Vector2(buttonSize.X, 150 * ImGuiHelpers.GlobalScale), true))
             {
                 if(child.Success)
                 {

@@ -74,11 +74,11 @@ public class LightContainerWidget(LightContainerCapability capability) : Widget<
         {
             ImGui.Indent();
             ImGui.SetNextItemWidth(-1);
-            ImBrio.FillSlider("###film_haze_amount", ref global::Brio.Game.World.FilmLook.HazeAmount, 0f, 1f, "Amount %.2f");
+            ImBrio.FillSlider("###film_haze_amount", ref global::Brio.Game.World.FilmLook.HazeAmount, 0f, 1f, "Amount %.2f", ImGuiSliderFlags.AlwaysClamp);
             ImGui.SetNextItemWidth(-1);
-            ImBrio.FillSlider("###film_haze_start", ref global::Brio.Game.World.FilmLook.HazeStart, 0f, 30f, "Starts at %.1f m");
+            ImBrio.FillSlider("###film_haze_start", ref global::Brio.Game.World.FilmLook.HazeStart, 0f, 30f, "Starts at %.1f m", ImGuiSliderFlags.AlwaysClamp);
             ImGui.SetNextItemWidth(-1);
-            ImBrio.FillSlider("###film_haze_depth", ref global::Brio.Game.World.FilmLook.HazeDepth, 1f, 200f, "Builds over %.0f m", ImGuiSliderFlags.Logarithmic);
+            ImBrio.FillSlider("###film_haze_depth", ref global::Brio.Game.World.FilmLook.HazeDepth, 1f, 200f, "Builds over %.0f m", ImGuiSliderFlags.Logarithmic | ImGuiSliderFlags.AlwaysClamp);
             ImBrio.ColorEdit3("Haze color###film_haze_color", ref global::Brio.Game.World.FilmLook.HazeColor, ImGuiColorEditFlags.NoInputs);
             ImGui.Unindent();
         }
@@ -92,7 +92,7 @@ public class LightContainerWidget(LightContainerCapability capability) : Widget<
         {
             ImGui.Indent();
             ImGui.SetNextItemWidth(-1);
-            ImBrio.FillSlider("###film_night_amount", ref global::Brio.Game.World.FilmLook.NightAmount, 0f, 1f, "Amount %.2f");
+            ImBrio.FillSlider("###film_night_amount", ref global::Brio.Game.World.FilmLook.NightAmount, 0f, 1f, "Amount %.2f", ImGuiSliderFlags.AlwaysClamp);
             ImGui.Unindent();
         }
     }
@@ -232,7 +232,7 @@ public class LightContainerWidget(LightContainerCapability capability) : Widget<
             bool Slider(string id, float value, float min, float max, string format, string tip, Action<float> set)
             {
                 ImGui.SetNextItemWidth(-1);
-                if(ImBrio.FillSlider($"###bb_{id}", ref value, min, max, format))
+                if(ImBrio.FillSlider($"###bb_{id}", ref value, min, max, format, ImGuiSliderFlags.AlwaysClamp)) // (Ctrl+click lets you type anything)
                     set(value);
                 bool done = ImGui.IsItemDeactivatedAfterEdit();
                 if(ImGui.IsItemHovered())

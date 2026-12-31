@@ -34,10 +34,10 @@ public class LibraryWindow : Window, IDisposable
     private static Vector2 MinimumSize = new(785, 435);
 
     private static float InfoPaneWidth => 285 * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale;
-    private const float SearchWidth = 400;
+    private static float SearchWidth => 400 * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale;
     private const int MaxTagsInSuggest = 25;
     private const float PathBarButtonWidth = 25;
-    private const float FooterScaleSliderWidth = 100;
+    private static float FooterScaleSliderWidth => 100 * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale;
     private const int MinEntrySize = 80;
     private const int MaxEntrySize = 450;
 
@@ -498,7 +498,8 @@ public class LibraryWindow : Window, IDisposable
 
                     int offset = 200;
                     if(isPoseModal)
-                        offset += 30 + (int)(25 * (Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale - 1f));
+                        offset += 30;
+                offset = (int)(offset * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale); // (the buttons grow with it)
 
                     ImGui.SetCursorPosX(ImGui.GetCursorPosX() + (ImBrio.GetRemainingWidth() - (offset + ImGui.GetStyle().ItemSpacing.X)));
 
@@ -667,7 +668,7 @@ public class LibraryWindow : Window, IDisposable
                     // Go Up Button
                     using(ImRaii.Disabled(_path.Count <= 1))
                     {
-                        if(ImBrio.FontIconButton(FontAwesomeIcon.CaretUp, new(PathBarButtonWidth, lineHeight)))
+                        if(ImBrio.FontIconButton(FontAwesomeIcon.CaretUp, new(PathBarButtonWidth, lineHeight / Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale)))
                         {
                             _path.RemoveAt(_path.Count - 1);
                             ClearFilters();
@@ -686,7 +687,7 @@ public class LibraryWindow : Window, IDisposable
                             ImGui.SameLine();
                         }
 
-                        if(ImGui.Button(_path[i].Name))
+                        if(ImGui.Button($"{_path[i].Name}###library_path_{i}")) // (a folder can have one with the same name in it)
                         {
                             if((i + 1) < _path.Count)
                             {
@@ -702,7 +703,7 @@ public class LibraryWindow : Window, IDisposable
                     ImGui.SameLine();
 
                     // Blank area
-                    float blankWidth = ImBrio.GetRemainingWidth() - PathBarButtonWidth - ImGui.GetStyle().ItemSpacing.X;
+                    float blankWidth = ImBrio.GetRemainingWidth() - (PathBarButtonWidth * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale) - ImGui.GetStyle().ItemSpacing.X;
                     if(blankWidth != 0 && lineHeight != 0)
                     {
                         if(ImGui.InvisibleButton("###library_path_input_blank", new(blankWidth, lineHeight)))
@@ -720,7 +721,7 @@ public class LibraryWindow : Window, IDisposable
                     // Refresh Button
                     using(ImRaii.Disabled(_isRescanning))
                     {
-                        if(ImBrio.FontIconButton(FontAwesomeIcon.Repeat, new(PathBarButtonWidth, lineHeight)))
+                        if(ImBrio.FontIconButton(FontAwesomeIcon.Repeat, new(PathBarButtonWidth, lineHeight / Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale)))
                         {
                             ReScan();
                         }
@@ -1020,7 +1021,7 @@ public class LibraryWindow : Window, IDisposable
                 // Only the rows you can see. With thousands of files the rest cost most of the time.
                 int perRow = Math.Max(1, columnCount);
                 int rows = (_currentEntries.Count + perRow - 1) / perRow;
-                float rowHeight = fileWidth + 60 + ImGui.GetStyle().ItemSpacing.Y;
+                float rowHeight = fileWidth + (60 * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale) + ImGui.GetStyle().ItemSpacing.Y;
                 float top = ImGui.GetCursorPosY();
                 int first = Math.Clamp((int)((ImGui.GetScrollY() - top) / rowHeight), 0, rows);
                 int last = Math.Clamp(first + (int)(ImGui.GetWindowHeight() / rowHeight) + 3, first, rows);
@@ -1056,7 +1057,7 @@ public class LibraryWindow : Window, IDisposable
 
     private void DrawEntry(EntryBase entry, float width, int id)
     {
-        float height = width + 60;
+        float height = width + (60 * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale); // room for the name
         Vector2 size = new(width, height);
         Vector2 pos = ImGui.GetCursorPos();
 

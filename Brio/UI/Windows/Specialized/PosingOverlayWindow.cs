@@ -680,7 +680,9 @@ public unsafe class PosingOverlayWindow : MediatorWindow
 
         ImGuizmo.BeginFrame();
         var io = ImGui.GetIO();
-        ImGuizmo.SetRect(0, 0, io.DisplaySize.X, io.DisplaySize.Y);
+        // (from the game window's own corner: it isn't the corner of the screen when the game runs in a window)
+        var viewport = ImGui.GetMainViewport().Pos;
+        ImGuizmo.SetRect(viewport.X, viewport.Y, io.DisplaySize.X, io.DisplaySize.Y);
         ImGuizmo.SetOrthographic(false);
         ImGuizmo.AllowAxisFlip(_configurationService.Configuration.Posing.AllowGizmoAxisFlip);
         ImGuizmo.SetDrawlist();
@@ -1182,7 +1184,7 @@ public unsafe class PosingOverlayWindow : MediatorWindow
             Position = (Vector3)charaBase->CharacterBase.DrawObject.Object.Position,
             Rotation = (Quaternion)charaBase->CharacterBase.DrawObject.Object.Rotation,
             Scale = Vector3.Clamp((Vector3)charaBase->CharacterBase.DrawObject.Object.Scale * charaBase->ScaleFactor,
-                new Vector3(0.5f), new Vector3(1.5f))
+                new Vector3(0.01f), new Vector3(100f)) // as big as they really are, or the gizmo isn't at the bone (tiny minions, huge bosses)
         }.ToMatrix();
 
         worldViewMatrix = Matrix4x4.Multiply(modelMatrix, worldViewMatrix);
@@ -1205,6 +1207,21 @@ public unsafe class PosingOverlayWindow : MediatorWindow
 
     // Other
     //
+
+    // Closed while you were dragging something: let go of it, or free cameras stay stuck.
+    public override void OnClose()
+    {
+        if(_grabbing)
+        {
+            if(_gPoseService.IsGPosing)
+                EndGrab(cancel: false);
+            _grabTargets.Clear();
+            _grabPrimary = null;
+            _grabbing = false;
+            global::Brio.Game.Camera.VirtualCameraManager.HoldFreeCamMovement = false;
+        }
+        base.OnClose();
+    }
 
     private void OnGPoseStateChanged(bool newState)
     {

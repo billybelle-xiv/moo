@@ -119,6 +119,7 @@ public unsafe class StaticVfxObject : WorldObject
 
     public override void Recreate(string path)
     {
+        bool hidden = IsValid && !IsVisible;
         Destroy();
         Path = path;
         PathMeta = null;
@@ -128,6 +129,8 @@ public unsafe class StaticVfxObject : WorldObject
         VFX = null;
         Create();
         LoopLikeItsFile();
+        if(hidden)
+            IsVisible = false;
     }
 
     /// <summary>One that ends starts again when it's over. Something like a fire goes on by itself.</summary>

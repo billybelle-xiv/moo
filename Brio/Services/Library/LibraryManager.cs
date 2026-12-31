@@ -275,19 +275,30 @@ public class LibraryManager : IDisposable
 
     public void Scan()
     {
-        Task.Run(ScanAsync);
+        // (Marked right away: until the background got to it, another change could swap the list it's about to go through.)
+        if(BeginScan())
+            Task.Run(ScanNowAsync);
     }
 
-    public async Task ScanAsync()
+    private bool BeginScan()
     {
         lock(this)
         {
             if(IsScanning)
-                return;
+                return false;
 
-            IsScanning = true;
+            return IsScanning = true;
         }
+    }
 
+    public async Task ScanAsync()
+    {
+        if(BeginScan())
+            await ScanNowAsync();
+    }
+
+    private async Task ScanNowAsync()
+    {
         try
         {
             List<Task> scanTasks = new();

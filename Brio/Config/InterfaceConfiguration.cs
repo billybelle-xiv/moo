@@ -72,7 +72,9 @@ public class InterfaceConfiguration
         {
             try
             {
-                return Path.GetFullPath(configured.Trim());
+                // Half a path ("My MCDFs") would end up somewhere in the game's own folder.
+                if(Path.IsPathFullyQualified(configured.Trim()))
+                    return Path.GetFullPath(configured.Trim());
             }
             catch
             {

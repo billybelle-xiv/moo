@@ -171,11 +171,13 @@ public class PosingTransformEditor
             (var sdidChange, var sanyActive) = ImBrio.DragFloat3($"###_transformScale_0", ref realTransform.Scale, offset, FontAwesomeIcon.ExpandAlt, "Scale", enableExpanded: compactMode);
             ImBrio.VerticalPadding(2);
 
+            bool turned = rdidChange;
             didChange |= pdidChange |= rdidChange |= sdidChange;
             anyActive |= panyActive |= ranyActive |= sanyActive;
 
             realEuler = swapRotationXandY ? displayEuler.SwapXY() : displayEuler;
-            realTransform.Rotation = realEuler.ToQuaternion();
+            if(turned) // (there and back through degrees isn't exact: moving a bone turned it a tiny bit too, every frame)
+                realTransform.Rotation = realEuler.ToQuaternion();
             var toApply = before + realTransform.CalculateDiff(beforeMods);
 
             if(didChange && bone is not null && bonePose is not null)
@@ -278,7 +280,8 @@ public class PosingTransformEditor
             anyActive |= panyActive || ranyActive || sanyActive;
 
             realEuler = swapRotationXandY ? displayEuler.SwapXY() : displayEuler;
-            primaryTransform.Rotation = realEuler.ToQuaternion();
+            if(rdidChange)
+                primaryTransform.Rotation = realEuler.ToQuaternion();
 
             if(didChange)
             {

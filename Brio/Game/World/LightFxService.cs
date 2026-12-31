@@ -392,8 +392,10 @@ public unsafe class LightFxService : IDisposable
 
     private static float Smooth(double x, float seed)
     {
-        float i = MathF.Floor((float)x);
-        float f = (float)x - i;
+        // (Worked out in full precision, and starting over now and then: after hours in GPose the flicker went in steps.)
+        double whole = Math.Floor(x);
+        float i = (float)(whole % 4096.0);
+        float f = (float)(x - whole);
         float u = f * f * (3f - (2f * f));
         return (Hash(i + seed) * (1f - u)) + (Hash(i + 1f + seed) * u);
     }
@@ -524,7 +526,7 @@ public unsafe class LightFxService : IDisposable
             }
             case 4: // neon buzz
             {
-                level = 1f + (MathF.Sin((float)(s * 120.0)) * 0.03f * a);
+                level = 1f + ((float)Math.Sin(s * 120.0) * 0.03f * a);
                 if(live && t >= fx.NextEvent)
                 {
                     fx.NextEvent = t + ((2.0 + (s_random.NextDouble() * 6.0)) / Math.Clamp(fx.Speed, 0.05f, 10f));

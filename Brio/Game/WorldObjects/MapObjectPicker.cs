@@ -322,6 +322,8 @@ public unsafe class MapObjectPicker : MediatorSubscriberBase, IDisposable
                 Picking = false;
                 return;
             }
+            if(global::Brio.UI.UIManager.HiddenWithGame)
+                return;
 
             DrawPanel();
 

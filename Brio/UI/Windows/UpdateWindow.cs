@@ -91,7 +91,7 @@ public class UpdateWindow : Window
     }
     public override void PreDraw()
     {
-        ImGui.SetNextWindowPos(new Vector2((ImGui.GetIO().DisplaySize.X - Size!.Value.X) / 2, (ImGui.GetIO().DisplaySize.Y - Size!.Value.Y) / 2), ImGuiCond.Appearing);
+        ImGui.SetNextWindowPos(ImGui.GetMainViewport().Pos + ((ImGui.GetIO().DisplaySize - (Size!.Value * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale)) / 2), ImGuiCond.Appearing);
 
         base.PreDraw();
     }
@@ -155,7 +155,7 @@ public class UpdateWindow : Window
 
         using(ImRaii.PushColor(ImGuiCol.Button, new Vector4(65, 90, 240, 200) / 255))
             if(ImGui.Button("Brio Community Discord", buttonSize))
-                Process.Start(new ProcessStartInfo { FileName = "https://discord.gg/GCb4srgEaH ", UseShellExecute = true });
+                Process.Start(new ProcessStartInfo { FileName = "https://discord.gg/GCb4srgEaH", UseShellExecute = true });
         ImGui.SameLine();
 
         using(ImRaii.PushColor(ImGuiCol.Button, new Vector4(96, 108, 246, 200) / 255))

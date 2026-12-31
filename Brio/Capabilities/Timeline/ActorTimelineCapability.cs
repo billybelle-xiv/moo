@@ -215,6 +215,7 @@ public class ActorTimelineCapability : ActorCharacterCapability, ITimelineHost
     public void RemoveTrack(TimelineTrack track)
     {
         Tracks.Remove(track);
+        _defaultPose.Remove(track.BoneId); // added again later, it starts from the pose of then
         RebuildHierarchy();
     }
 

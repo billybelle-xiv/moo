@@ -123,6 +123,13 @@ public class FaceCameraService : IDisposable
             _excluded.Add(actor.GameObject.GameObjectId);
     }
 
+    /// <summary>They're gone. The next one in their spot gets the same id, and starts fresh.</summary>
+    public void Forget(ulong id)
+    {
+        _excluded.Remove(id);
+        _neutralized.Remove(id);
+    }
+
     public void SetAllIncluded(bool included)
     {
         foreach(var (actor, _) in GetActors())

@@ -146,7 +146,7 @@ public class WorldObjectWidget(WorldObjectTransformCapability worldcap) : Widget
             ImBrio.SeparatorText("Prop Properties");
             ImBrio.VerticalPadding(5);
 
-            ImBrio.ButtonSelectorStrip("importTypeStrip", new(ImBrio.GetRemainingWidth(), 25), ref _selector, ["Prop", "Weapon"]);
+            ImBrio.ButtonSelectorStrip("importTypeStrip", new(ImBrio.GetRemainingWidth(), 25 * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale), ref _selector, ["Prop", "Weapon"]);
 
             var equip = new WeaponModelId { Id = propObject.ModelSetId, Type = propObject.SecondaryId, Variant = propObject.Variant, Stain0 = propObject.PrimaryDye, Stain1 = propObject.SecondaryDye };
 

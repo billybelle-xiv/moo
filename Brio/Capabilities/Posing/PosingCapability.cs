@@ -49,7 +49,8 @@ public class PosingCapability : ActorCharacterCapability, IHistoryCompatible
         return false;
     }
 
-    public bool CanResetBone(Bone? bone) => ModelPosing.HasOverride == false || !(bone is not null && !SkeletonPosing.PoseInfo.GetPoseInfo(bone).HasStacks);
+    public bool CanResetBone(Bone? bone) => IsMultiSelecting ? SelectedBones.Exists(b => SkeletonPosing.GetBonePose(b).HasStacks)
+        : bone is not null ? SkeletonPosing.GetBonePose(bone).HasStacks : ModelPosing.HasOverride;
 
     public bool CanUndo => _entityManager.CanUndoSelected;
     public bool CanRedo => _entityManager.CanRedoSelected;
@@ -303,7 +304,11 @@ public class PosingCapability : ActorCharacterCapability, IHistoryCompatible
     {
         var poseStack = (PoseStack)state;
         SkeletonPosing.PoseInfo = poseStack.Info.Clone();
-        ModelPosing.Transform = poseStack.ModelTransform;
+        // Back where they were at the very start: then they haven't been moved, and there's nothing left to reset.
+        if(poseStack.ModelTransform.IsApproximatelySame(ModelPosing.OriginalTransform))
+            ModelPosing.ResetTransform();
+        else
+            ModelPosing.Transform = poseStack.ModelTransform;
     }
 
     void IHistoryCompatible.Snapshot() => Snapshot();
@@ -463,11 +468,14 @@ public class PosingCapability : ActorCharacterCapability, IHistoryCompatible
         {
             var all = new PoseImporterOptions(new BoneFilter(_posingService), TransformComponents.All, true);
             var poseFile = GeneratePoseData();
+            // Not a step to undo: the pose looks the same after this. (The empty one in between used to be remembered, and Redo went there.)
             if(reset)
             {
-                Reset(generateSnapshot, false);
+                Reset(generateSnapshot: false, reset: false, clearHistStack: false);
             }
             ImportPose_Internal(poseFile, options: all, generateSnapshot: false);
+            if(reset && generateSnapshot)
+                Reconcile(reset: false); // once more, now that everything it hangs on is in its place
         }, delayTicks: 2);
     }
 
@@ -746,48 +754,52 @@ public class PosingCapability : ActorCharacterCapability, IHistoryCompatible
         }
     }
 
+    // Every bone you have selected, not only the last one you clicked.
     public void ResetSelectedBone()
     {
-        BonePoseInfoId? selectedIsBone = IsSelectedBone();
-        if(selectedIsBone.HasValue)
-        {
-            ResetBoneStacks(selectedIsBone);
-        }
+        if(IsMultiSelecting)
+            ResetBones([.. SelectedBones]);
+        else if(IsSelectedBone() is { } selected)
+            ResetBones([selected]);
         else if(ModelPosing.HasOverride)
-        {
             ResetTransform();
-        }
     }
 
-    public void ResetBoneStacks(BonePoseInfoId? boneid)
+    public void ResetBones(IReadOnlyList<BonePoseInfoId> ids)
     {
-        if(boneid == null)
+        bool any = false;
+        var onBody = new List<Bone>();
+        foreach(var id in ids)
+        {
+            // (by its id, so a weapon's or prop's bone is found too: those have a list of their own)
+            if(SkeletonPosing.GetBone(id) is not { } bone || SkeletonPosing.GetBonePose(id) is not { HasStacks: true } poseInfo)
+                continue;
+            poseInfo.ClearStacks();
+            any = true;
+            if(id.Slot == PoseInfoSlot.Character)
+                onBody.Add(bone);
+        }
+        if(!any)
             return;
 
-        var bone = SkeletonPosing.GetBone(boneid.Value);
-        if(bone != null)
+        if(onBody.Count == 0)
         {
-            var poseInfo = SkeletonPosing.PoseInfo.GetPoseInfo(bone);
-            if(poseInfo.HasStacks)
-            {
-                poseInfo.ClearStacks();
-
-                var facebone = SkeletonPosing.GetBone("j_kao", PoseInfoSlot.Character);
-                if(facebone != null)
-                {
-                    _framework.RunOnTick(() =>
-                    {
-                        ReconcileChildren(bone, true);
-                        // So Ctrl+Z can bring the bone back.
-                        _framework.RunOnTick(() => Snapshot(reset: false, reconcile: false), delayTicks: 2);
-                    }, delayTicks: 2);
-                }
-                else
-                {
-                    Snapshot(reset: false);
-                }
-            }
+            Snapshot(reset: false, reconcile: false);
+            return;
         }
+        if(SkeletonPosing.GetBone("j_kao", PoseInfoSlot.Character) is null)
+        {
+            Snapshot(reset: false);
+            return;
+        }
+        _framework.RunOnTick(() =>
+        {
+            foreach(var bone in onBody)
+                if(bone.Skeleton.IsValid)
+                    ReconcileChildren(bone, true);
+            // So Ctrl+Z can bring them back.
+            _framework.RunOnTick(() => Snapshot(reset: false, reconcile: false), delayTicks: 2);
+        }, delayTicks: 2);
     }
 
     public void ResetTransform()

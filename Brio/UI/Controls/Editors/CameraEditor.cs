@@ -363,7 +363,8 @@ public static class CameraEditor
 
                 //
 
-                using(ImRaii.Disabled(!camera.IsOverridden))
+                var usual = capability._configurationService.Configuration.Interface;
+                using(ImRaii.Disabled(!camera.IsOverridden && camera.FreeCamValues.MovementSpeed == usual.DefaultFreeCameraMovementSpeed && camera.FreeCamValues.MouseSensitivity == usual.DefaultFreeCameraMouseSensitivity))
                     if(ImBrio.SeparatorTextButton("Properties", FontAwesomeIcon.Undo, "Reset to Default"))
                     {
                         camera.FoV = 0f;
@@ -730,7 +731,7 @@ public static class CameraEditor
         {
             foreach(var value in capability._entityManager.TryGetAllTransformableActors())
             {
-                if(ImGui.Selectable($"[ {value.FriendlyName} ]"))
+                if(ImGui.Selectable($"[ {value.FriendlyName} ]###camera_target_{value.Id}"))
                     FocusCameraOn(capability, value);
             }
             ImGui.EndCombo();
@@ -770,7 +771,7 @@ public static class CameraEditor
             {
                 foreach(var a in actors)
                 {
-                    if(ImGui.Selectable($"{a.FriendlyName}###blur_focus_{a.GameObject.GameObjectId}", shown == a.FriendlyName))
+                    if(ImGui.Selectable($"{a.FriendlyName}###blur_focus_{a.Id}", current is not null && a.GameObject.Address == current.Address))
                     {
                         targets.GPoseTarget = a.GameObject;
                         Brio.Log.Info($"[Camera] Blur focus (GPose target) is now {(global::Brio.Services.ProblemReport.Who(a.FriendlyName))}.");

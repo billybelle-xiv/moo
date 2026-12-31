@@ -76,7 +76,7 @@ public class ActionTimelineSelector(string id) : Selector<ActionTimelineSelector
         if(!_isPinned)
             return;
 
-        ImGui.SetNextWindowSize(new Vector2(400, 500), ImGuiCond.FirstUseEver);
+        ImGui.SetNextWindowSize(new Vector2(400, 500) * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale, ImGuiCond.FirstUseEver);
 
         if(ImGui.Begin($"Animation Search Selector ###{_id}_window2", ref _isWindowOpen, ImGuiWindowFlags.NoCollapse))
         {

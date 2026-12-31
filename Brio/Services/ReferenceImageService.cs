@@ -246,7 +246,7 @@ public class ReferenceImageService : MediatorSubscriberBase
 
     private static string TruncateToWidth(string text, float maxWidth)
     {
-        if(maxWidth <= 0 || ImGui.CalcTextSize(text).X <= maxWidth)
+        if(ImGui.CalcTextSize(text).X <= maxWidth)
             return text;
 
         const string ellipsis = "...";

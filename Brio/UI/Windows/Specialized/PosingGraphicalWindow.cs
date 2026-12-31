@@ -31,7 +31,7 @@ public class PosingGraphicalWindow : Window, IDisposable
     static bool _hasPushedScale = false;
     static float _lastGlobalScale;
 
-    private Vector2 _rightPaneSize { get; set; } = new(250 * ImGuiHelpers.GlobalScale, 0);
+    private static Vector2 _rightPaneSize => new(250 * ImGuiHelpers.GlobalScale, 0); // (asked each time: the interface size can change)
 
     private readonly GraphicalPosePositionFile _posePositions;
     private readonly EntityManager _entityManager;

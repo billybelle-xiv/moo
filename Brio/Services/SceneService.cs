@@ -294,6 +294,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
         };
 
         Vector3 anchor = _objectTable.LocalPlayer?.Position ?? Vector3.Zero;
+        scene.Manifest.MetaData.SavedAround = _objectTable.LocalPlayer?.Position;
 
         static string? FolderOf(Entity e)
             => e.Parent is FolderEntity f && f.IsEditable ? f.Id.Unique : null;
@@ -670,8 +671,23 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
         {
             CameraEntity? cameraToActivate = null;
 
+            // Somewhere else than where it was saved, everyone and everything comes to where you are. Free cameras stayed behind at the old spot.
+            Vector3? cameraShift = useRelativeLightPositions && scene.Manifest.MetaData?.SavedAround is { } around && _objectTable.LocalPlayer?.Position is { } here
+                ? here - around : null;
+            void Along(VirtualCamera? camera)
+            {
+                if(camera is null || cameraShift is not { } shift)
+                    return;
+                if(camera.IsFreeCamera)
+                    camera.Position += shift;
+                camera.SpawnPosition += shift;
+                foreach(var point in camera.Dolly?.Points ?? [])
+                    point.Position += shift;
+            }
+
             foreach(CameraDTO item in scene.Cameras)
             {
+                Along(item.Camera);
                 var (_, cameraId) = _virtualCameraManager.CreateCamera(item.CameraType, false, false, item.Camera);
                 var cameraEntity = _entityManager.GetEntity<CameraEntity>(new CameraId(cameraId));
                 Reparent(cameraEntity, item.ParentFolderId);
@@ -700,6 +716,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
             {
                 try
                 {
+                    Along(savedMeta.DefaultCameraState);
                     _virtualCameraManager.LoadCameraFromDTO(new CameraDTO { Camera = savedMeta.DefaultCameraState, CameraType = defaultCamera.CameraType }, defaultCamera);
                 }
                 catch(Exception ex)
@@ -1154,7 +1171,7 @@ public class SceneService(EntityManager _entityManager, GlamourerService _glamou
                     if(pem && actorFile.PenumbraCollection.HasValue && _penumbraService.IsAvailable)
                     {
                         Brio.Log.Verbose($"Applying penumbra collection for actor: {ProblemReport.Who(actorEntity.FriendlyName)} - P:{actorFile.PenumbraCollection.Value}");
-                        _penumbraService.SetCollectionForObject(actorEntity.GameObject, actorFile.PenumbraCollection.Value);
+                        appearanceCapability.UseCollection(actorFile.PenumbraCollection.Value);
                     }
 
                     await _redrawService.WaitForDrawing(actorEntity.GameObject);

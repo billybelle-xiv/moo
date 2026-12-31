@@ -63,7 +63,7 @@ public class SettingsWindow : Window
             case global::Brio.Game.GPose.GPoseSettingsRecorder.RecorderState.Recording:
                 ImGui.TextColored(new System.Numerics.Vector4(0.4f, 1f, 0.5f, 1f), $"Recording: {recorder.Groups.Count} changes so far. Change the GPose settings now.");
 
-                ImGui.SetNextItemWidth(240);
+                ImGui.SetNextItemWidth(240 * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale);
                 if(ImGui.InputTextWithHint("###gposerec_label", "Optional: what you're changing now", ref _gposeRecLabel, 80))
                     recorder.Label = _gposeRecLabel;
 
@@ -127,7 +127,7 @@ public class SettingsWindow : Window
 
     public override void PreDraw()
     {
-        ImGui.SetNextWindowPos(new Vector2((ImGui.GetIO().DisplaySize.X - (Size!.Value.X * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale)) / 2, (ImGui.GetIO().DisplaySize.Y - (Size!.Value.Y * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale)) / 2), ImGuiCond.Appearing);
+        ImGui.SetNextWindowPos(ImGui.GetMainViewport().Pos + new Vector2((ImGui.GetIO().DisplaySize.X - (Size!.Value.X * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale)) / 2, (ImGui.GetIO().DisplaySize.Y - (Size!.Value.Y * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale)) / 2), ImGuiCond.Appearing);
 
         base.PreDraw();
     }
@@ -168,6 +168,13 @@ public class SettingsWindow : Window
             ImGui.SetScrollHereY(0.3f);
         var at = ImGui.GetCursorScreenPos();
         Spotlight.Outline(at, at + new Vector2(ImGui.GetContentRegionAvail().X - (6f * ImGuiHelpers.GlobalScale), ImGui.GetFrameHeight()));
+    }
+
+    // Right before a switch: its parts are only there while it's on, so until then the search shows you the switch.
+    private void FindParts(bool shown, params ReadOnlySpan<string> parts)
+    {
+        if(!shown && parts.Contains(_find))
+            FindHere(_find);
     }
 
     private void FindHeader(string header)
@@ -241,6 +248,12 @@ public class SettingsWindow : Window
         new("Open Library to the last Location I was previously", "Open Library to the last Location I was previously", 1, "Library", ""),
         new("Use the Character Filename as the Actor Name", "Use the Character Filename as the Actor Name", 1, "Library", ""),
         new("Transform Slider Speed", "Transform Slider Speed", 1, "Transform Slider Speed", ""),
+        new("Transform Movement Speed", "Transform Movement Speed", 1, "Transform Slider Speed", ""),
+        new("Bone Transform Movement Speed", "Bone Transform Movement Speed", 1, "Transform Slider Speed", ""),
+        new("Free Camera Movement Speed", "Free Camera Movement Speed", 1, "Transform Slider Speed", ""),
+        new("Free Camera Mouse Sensitivity", "Free Camera Mouse Sensitivity", 1, "Transform Slider Speed", ""),
+        new("Speed change per scroll", "Speed change per scroll", 1, null, "Mouse wheel changes free camera speed"),
+        new("Allow NPC Appearance on Players", "Allow NPC Appearance on Players", 6, "Appearance", ""),
         new("Open Brio", "Open Brio", 6, "Scene Manager", ""),
         new("Show in GPose", "Show in GPose", 6, "Scene Manager", ""),
         new("Show in Cutscenes", "Show in Cutscenes", 6, "Scene Manager", ""),
@@ -745,7 +758,7 @@ public class SettingsWindow : Window
 
             var saveInterval = _configurationService.Configuration.AutoSave.AutoSaveInterval;
             FindHere("Auto-Save Interval");
-            if(ImBrio.FillSlider("Auto-Save Interval", ref saveInterval, 15, 500, "%d seconds"))
+            if(ImBrio.FillSlider("Auto-Save Interval", ref saveInterval, 15, 500, "%d seconds", ImGuiSliderFlags.AlwaysClamp))
             {
                 _configurationService.Configuration.AutoSave.AutoSaveInterval = saveInterval;
                 _configurationService.ApplyChange();
@@ -753,7 +766,7 @@ public class SettingsWindow : Window
 
             var maxSaves = _configurationService.Configuration.AutoSave.MaxAutoSaves;
             FindHere("Max Auto-Saves");
-            if(ImBrio.FillSlider("Max Auto-Saves", ref maxSaves, 3, 80))
+            if(ImBrio.FillSlider("Max Auto-Saves", ref maxSaves, 3, 80, "%d", ImGuiSliderFlags.AlwaysClamp))
             {
                 _configurationService.Configuration.AutoSave.MaxAutoSaves = maxSaves;
                 _configurationService.ApplyChange();
@@ -810,6 +823,7 @@ public class SettingsWindow : Window
 
             var allowNPCHackBehavior = _configurationService.Configuration.Appearance.ApplyNPCHack;
             const string label = "Allow NPC Appearance on Players";
+            FindHere(label);
             ImGui.SetNextItemWidth(-ImGui.CalcTextSize(label).X - 15);
             using(var combo = ImRaii.Combo(label, allowNPCHackBehavior.ToString()))
             {
@@ -948,6 +962,8 @@ public class SettingsWindow : Window
 
             bool verticalPreviewCompat = posingConfig.VerticalPreviewCompat;
             FindHere("Fix Gizmo for Vertical Previewer (Portrait Mode)");
+            FindParts(verticalPreviewCompat, "Vertical Preview (shader angle)", "Scale (shader)", "Position X (shader)", "Position Y (shader)",
+                "Project preview pictures", "Reset to shader defaults");
             if(ImBrio.Checkbox("Fix Gizmo for Vertical Previewer (Portrait Mode)", ref verticalPreviewCompat))
             {
                 posingConfig.VerticalPreviewCompat = verticalPreviewCompat;
@@ -989,7 +1005,7 @@ public class SettingsWindow : Window
 
                     float scale = posingConfig.VerticalPreviewScale;
                     FindHere("Scale (shader)");
-                    if(ImBrio.FillSlider("Scale (shader)", ref scale, 0.5f, 1.0f, "%.3f"))
+                    if(ImBrio.FillSlider("Scale (shader)", ref scale, 0.5f, 1.0f, "%.3f", ImGuiSliderFlags.AlwaysClamp))
                     {
                         posingConfig.VerticalPreviewScale = scale;
                         _configurationService.ApplyChange();
@@ -997,7 +1013,7 @@ public class SettingsWindow : Window
 
                     float posX = posingConfig.VerticalPreviewPosX;
                     FindHere("Position X (shader)");
-                    if(ImBrio.FillSlider("Position X (shader)", ref posX, 0.0f, 1.0f, "%.3f"))
+                    if(ImBrio.FillSlider("Position X (shader)", ref posX, 0.0f, 1.0f, "%.3f", ImGuiSliderFlags.AlwaysClamp))
                     {
                         posingConfig.VerticalPreviewPosX = posX;
                         _configurationService.ApplyChange();
@@ -1005,7 +1021,7 @@ public class SettingsWindow : Window
 
                     float posY = posingConfig.VerticalPreviewPosY;
                     FindHere("Position Y (shader)");
-                    if(ImBrio.FillSlider("Position Y (shader)", ref posY, 0.0f, 1.0f, "%.3f"))
+                    if(ImBrio.FillSlider("Position Y (shader)", ref posY, 0.0f, 1.0f, "%.3f", ImGuiSliderFlags.AlwaysClamp))
                     {
                         posingConfig.VerticalPreviewPosY = posY;
                         _configurationService.ApplyChange();
@@ -1064,7 +1080,7 @@ public class SettingsWindow : Window
 
                 float lineThickness = _configurationService.Configuration.Posing.SkeletonLineThickness;
                 FindHere("Line Thickness");
-                if(ImGui.DragFloat("Line Thickness", ref lineThickness, 0.01f, 0.01f, 20f))
+                if(ImGui.DragFloat("Line Thickness", ref lineThickness, 0.01f, 0.01f, 20f, "%.3f", ImGuiSliderFlags.AlwaysClamp))
                 {
                     _configurationService.Configuration.Posing.SkeletonLineThickness = lineThickness;
                     _configurationService.ApplyChange();
@@ -1073,7 +1089,7 @@ public class SettingsWindow : Window
 
             float circleSize = _configurationService.Configuration.Posing.BoneCircleSize;
             FindHere("Circle Size");
-            if(ImGui.DragFloat("Circle Size", ref circleSize, 0.01f, 0.01f, 20f))
+            if(ImGui.DragFloat("Circle Size", ref circleSize, 0.01f, 0.01f, 20f, "%.3f", ImGuiSliderFlags.AlwaysClamp))
             {
                 _configurationService.Configuration.Posing.BoneCircleSize = circleSize;
                 _configurationService.ApplyChange();
@@ -1378,7 +1394,7 @@ public class SettingsWindow : Window
                     var friendlyName = Localize.Get($"bones.{b}", b);
                     using(ImRaii.Disabled(used))
                     {
-                        if(ImGui.Selectable($"{friendlyName}{(used ? "  (added)" : "")}"))
+                        if(ImGui.Selectable($"{friendlyName}{(used ? "  (added)" : "")}###bone_offset_{b}"))
                             _newBoneOffsetName = b;
                     }
                 }
@@ -1405,7 +1421,7 @@ public class SettingsWindow : Window
     {
         var undoStackSize = _configurationService.Configuration.Posing.UndoStackSize;
         FindHere("Undo History");
-        if(ImGui.DragInt("Undo History", ref undoStackSize, 1, 0, 100))
+        if(ImGui.DragInt("Undo History", ref undoStackSize, 1, 0, 100, "%d", ImGuiSliderFlags.AlwaysClamp))
         {
             _configurationService.Configuration.Posing.UndoStackSize = undoStackSize;
             _configurationService.ApplyChange();
@@ -1437,6 +1453,8 @@ public class SettingsWindow : Window
 
         bool hideWorld = iface.HideOverworldInGPose;
         FindHere("Hide people and things in GPose");
+        FindParts(hideWorld, "Other players", "NPCs and retainers", "Monsters, pets and chocobos", "Minions, mounts and fashion accessories",
+            "Aetherytes, gathering points and other objects", "Leftover weapons and props", "Hide all effects except my actors'", "Mute hidden people");
         if(ImBrio.Checkbox("Hide people and things in GPose", ref hideWorld))
         {
             iface.HideOverworldInGPose = hideWorld;
@@ -1465,6 +1483,7 @@ public class SettingsWindow : Window
 
         bool idleCap = _configurationService.Configuration.Interface.IdleFrameCap;
         FindHere("Save power when nothing moves (GPose)");
+        FindParts(idleCap, "###idle_cap_fps");
         if(ImBrio.Checkbox("Save power when nothing moves (GPose)", ref idleCap))
         {
             _configurationService.Configuration.Interface.IdleFrameCap = idleCap;
@@ -1478,7 +1497,7 @@ public class SettingsWindow : Window
             int capFps = _configurationService.Configuration.Interface.IdleFrameCapFps;
             ImGui.SetNextItemWidth(110 * ImGuiHelpers.GlobalScale);
             FindHere("###idle_cap_fps");
-            if(ImBrio.FillSlider("###idle_cap_fps", ref capFps, 10, 60, "%d FPS while still"))
+            if(ImBrio.FillSlider("###idle_cap_fps", ref capFps, 10, 60, "%d FPS while still", ImGuiSliderFlags.AlwaysClamp))
             {
                 _configurationService.Configuration.Interface.IdleFrameCapFps = capFps;
                 _configurationService.ApplyChange();
@@ -1510,6 +1529,7 @@ public class SettingsWindow : Window
 
         bool hideWindows = _configurationService.Configuration.Interface.HideGameWindowsInGPose;
         FindHere("Hide the game's windows in GPose");
+        FindParts(hideWindows, "Keep the chat");
         if(ImBrio.Checkbox("Hide the game's windows in GPose", ref hideWindows))
         {
             _configurationService.Configuration.Interface.HideGameWindowsInGPose = hideWindows;
@@ -1561,37 +1581,12 @@ public class SettingsWindow : Window
         if(ImGui.IsItemHovered())
             ImGui.SetTooltip("When you enter GPose or clear the scene, the default camera is a free camera.\nYou can still switch any camera between Brio and Free in its camera editor.");
 
+        DrawMoreGPoseOptions();
     }
 
-    private void DrawOffsetSection()
+    // (These were folded away under Transform Slider Speed, where the search couldn't show them either.)
+    private void DrawMoreGPoseOptions()
     {
-        var defaultTransformMovementSpeed = _configurationService.Configuration.Interface.DefaultTransformMovementSpeed;
-        const string label1 = "Transform Movement Speed";
-        ImGui.SetNextItemWidth(-ImGui.CalcTextSize(label1).X - 15);
-        if(ImGui.DragFloat(label1, ref defaultTransformMovementSpeed, 0.001f, 0.001f, 10f))
-        {
-            _configurationService.Configuration.Interface.DefaultTransformMovementSpeed = defaultTransformMovementSpeed;
-            _configurationService.ApplyChange();
-        }
-
-        var defaultBoneTransformMovementSpeed = _configurationService.Configuration.Interface.DefaultBoneTransformMovementSpeed;
-        const string label2 = "Bone Transform Movement Speed";
-        ImGui.SetNextItemWidth(-ImGui.CalcTextSize(label2).X - 15);
-        if(ImGui.DragFloat(label2, ref defaultBoneTransformMovementSpeed, 0.001f, 0.001f, 10f))
-        {
-            _configurationService.Configuration.Interface.DefaultBoneTransformMovementSpeed = defaultBoneTransformMovementSpeed;
-            _configurationService.ApplyChange();
-        }
-
-        var defaultFreeCamMovementSpeed = _configurationService.Configuration.Interface.DefaultFreeCameraMovementSpeed;
-        const string label3 = "Free Camera Movement Speed";
-        ImGui.SetNextItemWidth(-ImGui.CalcTextSize(label3).X - 15);
-        if(ImGui.DragFloat(label3, ref defaultFreeCamMovementSpeed, 0.001f, 0.005f, 0.3f))
-        {
-            _configurationService.Configuration.Interface.DefaultFreeCameraMovementSpeed = defaultFreeCamMovementSpeed;
-            _configurationService.ApplyChange();
-        }
-
         bool cleanUp = _configurationService.Configuration.Interface.CleanUpAfterGPose;
         FindHere("Clean up after GPose");
         if(ImBrio.Checkbox("Clean up after GPose", ref cleanUp))
@@ -1677,6 +1672,7 @@ public class SettingsWindow : Window
 
         bool scrollSpeed = _configurationService.Configuration.Interface.ScrollChangesCameraSpeed;
         FindHere("Mouse wheel changes free camera speed");
+        FindParts(scrollSpeed, "Speed change per scroll");
         if(ImBrio.Checkbox("Mouse wheel changes free camera speed", ref scrollSpeed))
         {
             _configurationService.Configuration.Interface.ScrollChangesCameraSpeed = scrollSpeed;
@@ -1697,19 +1693,54 @@ public class SettingsWindow : Window
         {
             float step = _configurationService.Configuration.Interface.ScrollCameraSpeedStep;
             const string stepLabel = "Speed change per scroll";
+            FindHere(stepLabel);
             ImGui.SetNextItemWidth(-ImGui.CalcTextSize(stepLabel).X - 15);
-            if(ImBrio.FillSlider(stepLabel, ref step, 1f, 50f, "%.0f%%"))
+            if(ImBrio.FillSlider(stepLabel, ref step, 1f, 50f, "%.0f%%", ImGuiSliderFlags.AlwaysClamp))
             {
                 _configurationService.Configuration.Interface.ScrollCameraSpeedStep = step;
                 _configurationService.ApplyChange();
             }
             ImBrio.AttachToolTip("How much each scroll notch speeds up or slows down the free camera.\nLower = finer control, higher = gets fast quicker. Default 15%.");
         }
+    }
+
+    private void DrawOffsetSection()
+    {
+        var defaultTransformMovementSpeed = _configurationService.Configuration.Interface.DefaultTransformMovementSpeed;
+        const string label1 = "Transform Movement Speed";
+        FindHere(label1);
+        ImGui.SetNextItemWidth(-ImGui.CalcTextSize(label1).X - 15);
+        if(ImGui.DragFloat(label1, ref defaultTransformMovementSpeed, 0.001f, 0.001f, 10f, "%.3f", ImGuiSliderFlags.AlwaysClamp))
+        {
+            _configurationService.Configuration.Interface.DefaultTransformMovementSpeed = defaultTransformMovementSpeed;
+            _configurationService.ApplyChange();
+        }
+
+        var defaultBoneTransformMovementSpeed = _configurationService.Configuration.Interface.DefaultBoneTransformMovementSpeed;
+        const string label2 = "Bone Transform Movement Speed";
+        FindHere(label2);
+        ImGui.SetNextItemWidth(-ImGui.CalcTextSize(label2).X - 15);
+        if(ImGui.DragFloat(label2, ref defaultBoneTransformMovementSpeed, 0.001f, 0.001f, 10f, "%.3f", ImGuiSliderFlags.AlwaysClamp))
+        {
+            _configurationService.Configuration.Interface.DefaultBoneTransformMovementSpeed = defaultBoneTransformMovementSpeed;
+            _configurationService.ApplyChange();
+        }
+
+        var defaultFreeCamMovementSpeed = _configurationService.Configuration.Interface.DefaultFreeCameraMovementSpeed;
+        const string label3 = "Free Camera Movement Speed";
+        FindHere(label3);
+        ImGui.SetNextItemWidth(-ImGui.CalcTextSize(label3).X - 15);
+        if(ImGui.DragFloat(label3, ref defaultFreeCamMovementSpeed, 0.001f, 0.005f, 0.3f, "%.3f", ImGuiSliderFlags.AlwaysClamp))
+        {
+            _configurationService.Configuration.Interface.DefaultFreeCameraMovementSpeed = defaultFreeCamMovementSpeed;
+            _configurationService.ApplyChange();
+        }
 
         var defaultFreeCamMouseSensitivity = _configurationService.Configuration.Interface.DefaultFreeCameraMouseSensitivity;
         const string label4 = "Free Camera Mouse Sensitivity";
+        FindHere(label4);
         ImGui.SetNextItemWidth(-ImGui.CalcTextSize(label4).X - 15);
-        if(ImGui.DragFloat(label4, ref defaultFreeCamMouseSensitivity, 0.001f, 0.001f, 0.2f))
+        if(ImGui.DragFloat(label4, ref defaultFreeCamMouseSensitivity, 0.001f, 0.001f, 0.2f, "%.3f", ImGuiSliderFlags.AlwaysClamp))
         {
             _configurationService.Configuration.Interface.DefaultFreeCameraMouseSensitivity = defaultFreeCamMouseSensitivity;
             _configurationService.ApplyChange();
@@ -1832,6 +1863,7 @@ public class SettingsWindow : Window
 
     private void DrawLibraryTab()
     {
+        FindHere("Library folders");
         DrawLibrarySection();
     }
 

@@ -242,7 +242,7 @@ public class EntityHierarchyView(EntityManager entityManager, GPoseService gPose
                 ImGui.OpenPopup($"context_popup{entity.Id}");
             }
 
-            if(ImGui.BeginDragDropSource())
+            if(CanDrag(entity) && ImGui.BeginDragDropSource())
             {
                 _draggedEntityId = entity.Id;
                 unsafe
@@ -463,6 +463,9 @@ public class EntityHierarchyView(EntityManager entityManager, GPoseService gPose
         }
         ImGui.Separator();
     }
+
+    // BillyDrop, PixieDot and the environment have their own place at the top. In a folder they'd be gone together with it.
+    private static bool CanDrag(Entity entity) => entity is global::Brio.Core.TransformableEntity or global::Brio.Entities.Camera.CameraEntity;
 
     private void MoveDraggedSelectionTo(Entity draggedEntity, Entity newParent)
     {

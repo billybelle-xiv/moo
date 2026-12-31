@@ -179,19 +179,18 @@ public class PenumbraService : BrioIPC
         return collection.Id;
     }
 
-    public Guid? SetCollectionForObject(IGameObject gameObject, Guid collectionName)
+    // No collection = take away the one they have of their own. "old" is null when they had none of their own before.
+    public bool SetCollectionForObject(IGameObject gameObject, Guid? collection, out Guid? old)
     {
+        old = null;
         if(IsAvailable == false || gameObject is null)
-            return Guid.Empty;
+            return false;
 
-        Brio.Log.Debug($"Setting GameObject {gameObject.ObjectIndex} collection to {collectionName}");
+        Brio.Log.Debug($"Setting GameObject {gameObject.ObjectIndex} collection to {collection?.ToString() ?? "none"}");
 
-        var (_, oldCollection) = _penumbraSetCollectionForObject.Invoke(gameObject.ObjectIndex, collectionName, true, true);
-
-        if(oldCollection is null)
-            return null;
-
-        return oldCollection.Value.Id;
+        var (result, before) = _penumbraSetCollectionForObject.Invoke(gameObject.ObjectIndex, collection, true, true);
+        old = before?.Id;
+        return result is PenumbraApiEc.Success or PenumbraApiEc.NothingChanged;
     }
 
     public Dictionary<Guid, string> GetCollections()

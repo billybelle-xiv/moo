@@ -61,11 +61,10 @@ public class TimelineWindow : Window, IDisposable
 
         ITimelineHost? toRemove = null;
 
-        var index = 0;
         foreach(var host in _timelineService.ActiveHosts)
         {
             var open = true;
-            using(var tab = ImRaii.TabItem($"{host.Name}###timeline_tab_{index++}", ref open))
+            using(var tab = ImRaii.TabItem($"{host.Name}###timeline_tab_{host.OwnerId.Unique}", ref open))
             {
                 if(tab.Success)
                     _editor.Draw(host);
@@ -201,7 +200,7 @@ public class TimelineWindow : Window, IDisposable
         foreach(var host in _timelineService.AvailableHosts)
         {
             any = true;
-            if(ImGui.Selectable(host.Name))
+            if(ImGui.Selectable($"{host.Name}###timeline_add_{host.OwnerId}"))
                 _timelineService.AddToTimeline(host);
         }
 

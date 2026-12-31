@@ -308,6 +308,12 @@ public class UIManager : IDisposable
         ApplySettings();
     }
 
+    /// <summary>
+    /// You hid the game's UI, and Dalamud only still calls us for BillyDrop. For what draws outside the window list.
+    /// </summary>
+    public static bool HiddenWithGame => global::Brio.Game.World.FlatBackgroundRenderer.IsGameUiHidden
+        && !ConfigurationService.Instance.Configuration.Interface.ShowWhenUIHidden;
+
     private void ApplySettings()
     {
         BrioStyle.EnableStyle = _configurationService.Configuration.Appearance.EnableBrioStyle;

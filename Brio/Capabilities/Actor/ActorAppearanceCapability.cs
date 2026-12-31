@@ -44,8 +44,8 @@ public class ActorAppearanceCapability : ActorCharacterCapability
     public string CurrentCollection => _penumbraService.GetCollectionForObject(Character);
     public PenumbraService PenumbraService => _penumbraService;
 
-    public bool IsCollectionOverridden => _oldCollection != null;
-    private string? _oldCollection = null;
+    public bool IsCollectionOverridden { get; private set; }
+    private Guid? _oldCollection = null; // null: Penumbra had none just for them
 
     public bool IsDesignOverridden;
     public bool IsProfileOverridden;
@@ -293,7 +293,7 @@ public class ActorAppearanceCapability : ActorCharacterCapability
         if(IsYoinked())
             return;
 
-        if(IsCollectionOverridden && collection.ToString().Equals(_oldCollection))
+        if(IsCollectionOverridden && collection == _oldCollection)
         {
             ResetCollection();
             return;
@@ -301,10 +301,11 @@ public class ActorAppearanceCapability : ActorCharacterCapability
 
         try
         {
-            var old = _penumbraService.SetCollectionForObject(Character, collection);
-
-            if(!IsCollectionOverridden && old is not null)
-                _oldCollection = old.ToString();
+            if(!UseCollection(collection))
+            {
+                Brio.NotifyError("Penumbra didn't take the new collection. Try again in a moment.");
+                return;
+            }
 
             _ = _actorAppearanceService.Redraw(Character, HasMCDF);
         }
@@ -314,15 +315,26 @@ public class ActorAppearanceCapability : ActorCharacterCapability
             Brio.NotifyError("Penumbra didn't take the new collection. Try again in a moment.");
         }
     }
-    public void ResetCollection()
+    // Remembers what Penumbra had for them, so it's put back after GPose. Otherwise the next "Brio One" would still wear it.
+    internal bool UseCollection(Guid collection)
+    {
+        if(!_penumbraService.SetCollectionForObject(Character, collection, out var old))
+            return false;
+        if(!IsCollectionOverridden && old != collection)
+            (IsCollectionOverridden, _oldCollection) = (true, old);
+        return true;
+    }
+
+    public void ResetCollection(bool redraw = true)
     {
         if(IsCollectionOverridden)
         {
             try
             {
-                _penumbraService.SetCollectionForObject(Character, Guid.Parse(_oldCollection!));
-                _oldCollection = null;
-                _ = _actorAppearanceService.Redraw(Character, HasMCDF);
+                _penumbraService.SetCollectionForObject(Character, _oldCollection, out _);
+                (IsCollectionOverridden, _oldCollection) = (false, null);
+                if(redraw)
+                    _ = _actorAppearanceService.Redraw(Character, HasMCDF);
             }
             catch(Exception ex)
             {
@@ -636,7 +648,7 @@ public class ActorAppearanceCapability : ActorCharacterCapability
         if(newState)
             return;
 
-        ResetCollection();
+        ResetCollection(redraw: !GameObject.IsGPose()); // (GPose's own actors are about to go)
         ResetProfile();
         _ = ResetAppearance();
     }
@@ -662,7 +674,7 @@ public class ActorAppearanceCapability : ActorCharacterCapability
         _penumbraService.OnPenumbraRedraw -= OnPenumbraRedraw;
         _glamourerService.OnGlamourerStateFinalized -= OnGlamourerStateFinalized;
 
-        ResetCollection();
+        ResetCollection(redraw: !GameObject.IsGPose()); // (GPose's own actors are about to go)
         ResetProfile();
         _ = ResetAppearance();
     }

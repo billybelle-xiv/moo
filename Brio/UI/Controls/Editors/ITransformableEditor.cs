@@ -35,7 +35,8 @@ public class ITransformableEditor
             bool anyActive = panyActive | ranyActive | sanyActive;
 
             realEuler = swapRotationXandY ? displayEuler.SwapXY() : displayEuler;
-            realTransform.Rotation = realEuler.ToQuaternion();
+            if(rdidChange) // moving or resizing leaves the rotation exactly as it is
+                realTransform.Rotation = realEuler.ToQuaternion();
 
             if(didChange)
                 target.Transform = realTransform;

@@ -127,6 +127,7 @@ public static partial class ImBrio
             {
                 value.X += mouseWheel * step;
                 changed = true;
+                active = true; // so undo hears of it
             }
         }
         active |= ImGui.IsItemActive();
@@ -145,6 +146,7 @@ public static partial class ImBrio
             {
                 value.Y += mouseWheel * step;
                 changed = true;
+                active = true; // so undo hears of it
             }
         }
         active |= ImGui.IsItemActive();
@@ -163,6 +165,7 @@ public static partial class ImBrio
             {
                 value.Z += mouseWheel * step;
                 changed = true;
+                active = true; // so undo hears of it
 
             }
         }
@@ -183,11 +186,15 @@ public static partial class ImBrio
         if(InputManagerService.ActionKeysPressed(InputAction.Interface_IncrementLargeModifier))
             step *= 10;
 
+        // (Every one of these has the same two arrows: without this only the first pair on screen did anything.)
+        using var id = ImRaii.PushId(label);
+
         float buttonWidth = 32 * ImGuiHelpers.GlobalScale;
         ImGui.SetNextItemWidth(buttonWidth);
         if(FontIconButton(FontAwesomeIcon.ChevronLeft, new Vector2(25)))
         {
             value -= step;
+            active = true;
             changed |= true;
         }
 
@@ -217,6 +224,7 @@ public static partial class ImBrio
             {
                 value += mouseWheel * step;
                 changed = true;
+                active = true; // so undo hears of it
             }
         }
 
@@ -225,6 +233,7 @@ public static partial class ImBrio
         if(FontIconButton(FontAwesomeIcon.ChevronRight, new Vector2(25)))
         {
             value += step;
+            active = true;
             changed = true;
         }
 
@@ -279,6 +288,7 @@ public static partial class ImBrio
             {
                 vectorBuffer.X += mouseWheel * step;
                 changed = true;
+                active = true; // so undo hears of it
             }
         }
         active |= ImGui.IsItemActive();
@@ -297,6 +307,7 @@ public static partial class ImBrio
             {
                 vectorBuffer.Y += mouseWheel * step;
                 changed = true;
+                active = true; // so undo hears of it
             }
         }
         active |= ImGui.IsItemActive();

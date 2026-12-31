@@ -361,7 +361,7 @@ public class PosingOverlayToolbarWindow : Window
 
             // Select Parent Button
 
-            var parentBone = bone?.Parent;
+            var parentBone = bone?.GetFirstVisibleParent(); // (like the other two windows: a hidden one can't be moved)
 
             using(ImRaii.PushFont(UiBuilder.IconFont))
             {

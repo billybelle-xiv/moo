@@ -25,7 +25,25 @@ public record class AutoSaveEntry
     public required bool HasPoses { get; init; }
     public required int PoseCount { get; init; }
 
-    public required string SavedAtDelta { get; init; }
+    public required DateTime SavedAt { get; init; }
+    /// <summary>Worked out while you look at it: it stood still as long as the window was open.</summary>
+    public string SavedAtDelta
+    {
+        get
+        {
+            var timeDelta = DateTime.Now - SavedAt;
+            var savedAt = string.Empty;
+            if(timeDelta.TotalSeconds < 60)
+                savedAt = $"{(int)timeDelta.TotalSeconds}s ago";
+            else if(timeDelta.TotalMinutes < 60)
+                savedAt = $"{(int)timeDelta.TotalMinutes}m {timeDelta.Seconds}s ago";
+            else if(timeDelta.TotalHours < 24)
+                savedAt = $"{(int)timeDelta.TotalHours}h {timeDelta.Minutes}m ago";
+            else
+                savedAt = $"{(int)timeDelta.TotalDays}d {timeDelta.Hours}h ago";
+            return savedAt;
+        }
+    }
 
     public string BrioSavePath => Path.Combine(FolderPath, "SceneAutoSave.brioautosave");
     public bool IsValid => File.Exists(BrioSavePath);
@@ -294,22 +312,11 @@ public class AutoSaveService : MediatorSubscriberBase, IDisposable
                     : 0;
 
 
-                var timeDelta = DateTime.Now - d.LastWriteTime;
-                var savedAt = string.Empty;
-                if(timeDelta.TotalSeconds < 60)
-                    savedAt = $"{(int)timeDelta.TotalSeconds}s ago";
-                else if(timeDelta.TotalMinutes < 60)
-                    savedAt = $"{(int)timeDelta.TotalMinutes}m {timeDelta.Seconds}s ago";
-                else if(timeDelta.TotalHours < 24)
-                    savedAt = $"{(int)timeDelta.TotalHours}h {timeDelta.Minutes}m ago";
-                else
-                    savedAt = $"{(int)timeDelta.TotalDays}d {timeDelta.Hours}h ago";
-
                 return new AutoSaveEntry
                 {
                     FolderPath = d.FullName,
                     DisplayName = $"Auto-Save {d.LastWriteTime:g}",
-                    SavedAtDelta = savedAt,
+                    SavedAt = d.LastWriteTime,
                     HasPoses = hasPoses,
                     PoseCount = poseCount
                 };
@@ -370,6 +377,11 @@ public class AutoSaveService : MediatorSubscriberBase, IDisposable
             {
                 Delete(folder);
             }
+
+            // Saves that were never finished (the game crashed in the middle). They aren't in your list, so nothing ever took them away.
+            foreach(var folder in Directory.EnumerateDirectories(AutoSaveFolder, "autosave-*").Select(d => new DirectoryInfo(d)).ToList())
+                if(!File.Exists(Path.Combine(folder.FullName, "SceneAutoSave.brioautosave")) && DateTime.Now - folder.LastWriteTime > TimeSpan.FromDays(1))
+                    Delete(folder);
         }
         catch(Exception ex)
         {

@@ -29,6 +29,7 @@ public class CoinPurse : IDisposable
 
     private readonly Dictionary<string, byte[]> _ready = [];   // name -> its four layers
     private List<string>? _names;
+    private bool _again;
     private Task<Dictionary<string, byte[]>>? _loading;
     private string _shown = "";          // which coins the texture holds
     private unsafe ID3D11Texture2D* _tex;
@@ -88,6 +89,8 @@ public class CoinPurse : IDisposable
         _names = null;
         if(_loading is null)
             _ready.Clear();
+        else
+            _again = true; // it was still reading: what it brings is from before you pressed this
         _shown = "";
     }
 
@@ -119,6 +122,9 @@ public class CoinPurse : IDisposable
                 foreach(var (name, layers) in _loading.Result)
                     _ready[name] = layers;
             _loading = null;
+            if(_again)
+                _ready.Clear();
+            _again = false;
         }
         var missing = want.Where(n => !_ready.ContainsKey(n)).ToList();
         if(missing.Count > 0)

@@ -44,7 +44,7 @@ public unsafe class GPoseSettingsLock : IDisposable
     {
         try
         {
-            if(!_gPoseService.IsGPosing || !_cameras.IsCurrentCameraHardLocked)
+            if(!_gPoseService.IsGPosing || !_cameras.IsCurrentCameraHardLocked || global::Brio.UI.UIManager.HiddenWithGame)
                 return;
 
             var manager = RaptureAtkUnitManager.Instance();

@@ -81,12 +81,15 @@ public unsafe class BGOObject : WorldObject
 
     public override void Recreate(string path)
     {
+        bool hidden = IsValid && !IsVisible;
         Destroy();
         Path = path;
         PathMeta = null;
         FriendlyPath = string.Empty;
         BgObject = null;
         Create(path);
+        if(hidden)
+            IsVisible = false;
     }
 
     public override Transform GetTransform()

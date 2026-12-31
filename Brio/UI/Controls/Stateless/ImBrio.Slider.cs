@@ -100,6 +100,7 @@ public static partial class ImBrio
             {
                 value += isAngle ? mouseWheel * step * MathHelpers.DegreesToRadians : mouseWheel * step;
                 changed = true;
+                active = true; // so undo hears of it
             }
         }
 
@@ -109,6 +110,13 @@ public static partial class ImBrio
             value += isAngle ? step * MathHelpers.DegreesToRadians : step;
             changed |= true;
             active = true;
+        }
+
+        // The arrows and the wheel went past the ends (a camera speed below zero flew backwards).
+        if(changed && flags.HasFlag(ImGuiSliderFlags.AlwaysClamp))
+        {
+            float unit = isAngle ? MathHelpers.DegreesToRadians : 1f;
+            value = System.Math.Clamp(value, System.Math.Min(min, max) * unit, System.Math.Max(min, max) * unit);
         }
 
         if(hasLabel)

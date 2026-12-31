@@ -48,7 +48,7 @@ public class ProjectWindow : Window, IDisposable
     public override void PreDraw()
     {
         this.Size = new Vector2(440, 500);
-        ImGui.SetNextWindowPos(new Vector2((ImGui.GetIO().DisplaySize.X - (Size!.Value.X * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale)) / 2, (ImGui.GetIO().DisplaySize.Y - (Size!.Value.Y * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale)) / 2), ImGuiCond.Appearing);
+        ImGui.SetNextWindowPos(ImGui.GetMainViewport().Pos + new Vector2((ImGui.GetIO().DisplaySize.X - (Size!.Value.X * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale)) / 2, (ImGui.GetIO().DisplaySize.Y - (Size!.Value.Y * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale)) / 2), ImGuiCond.Appearing);
     }
 
     public override void Draw()
@@ -231,7 +231,7 @@ public class ProjectWindow : Window, IDisposable
         ImGui.Text(project.Name ?? "No Name Source");
 
         if(project.Created.HasValue)
-            ImGui.Text($"Created: {project.Created.Value:g}");
+            ImGui.Text($"Created: {project.Created.Value.ToLocalTime():g}");
 
         if(hasLocation)
             DrawLocation(project.Location!);

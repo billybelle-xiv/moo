@@ -55,7 +55,9 @@ public class CommandHandlerService : IDisposable
 
     private void OnCommand(string command, string arguments)
     {
-        if(command == BillyBrioCommandName)
+        arguments = arguments.Trim();
+
+        if(command == BillyBrioCommandName && arguments.Length == 0) // (with a word behind it, it works like /brio)
         {
             if(Brio.TryGetService<GPoseService>(out var gPoseService) && gPoseService.IsGPosing)
                 _uiManager.ToggleMainWindow();
@@ -129,7 +131,12 @@ public class CommandHandlerService : IDisposable
 
             case "paint":
                 if(global::Brio.Game.World.TexturePaintService.Instance is { } paint)
-                    paint.Open();
+                {
+                    if(Brio.TryGetService<GPoseService>(out var gpose) && gpose.IsGPosing)
+                        paint.Open();
+                    else
+                        _chatGui.Print("[BillyBrio] BillyBrio Paint only opens in GPose.");
+                }
                 break;
 
             case "face":

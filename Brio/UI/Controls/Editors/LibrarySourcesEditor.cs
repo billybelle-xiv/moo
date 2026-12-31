@@ -165,7 +165,7 @@ public static class LibrarySourcesEditor
 
             var scaledSize = MinimumSize * ImGuiHelpers.GlobalScale;
             ImGui.SetNextWindowSizeConstraints(scaledSize, scaledSize);
-            ImGui.SetNextWindowPos(new Vector2((ImGui.GetIO().DisplaySize.X / 2) - (scaledSize.X / 2), (ImGui.GetIO().DisplaySize.Y / 2) - (scaledSize.Y / 2)));
+            ImGui.SetNextWindowPos(ImGui.GetMainViewport().Pos + new Vector2((ImGui.GetIO().DisplaySize.X / 2) - (scaledSize.X / 2), (ImGui.GetIO().DisplaySize.Y / 2) - (scaledSize.Y / 2)));
 
             using(var popup = ImRaii.PopupModal("###settings_edit_source", ref isItemEditorOpen, ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove | ImGuiWindowFlags.NoTitleBar))
             {

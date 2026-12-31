@@ -244,7 +244,7 @@ public class AethergramFrame : IDisposable
             h = w / ratio;
         }
         var room = new Vector2(px.X - w, px.Y - h) / 2f;
-        var center = px / 2f + new Vector2(F.OffsetX, F.OffsetY) * room;
+        var center = px / 2f + new Vector2(Math.Clamp(F.OffsetX, -1f, 1f), Math.Clamp(F.OffsetY, -1f, 1f)) * room; // (a typed number can be anything)
         var min = center - new Vector2(w, h) / 2f;
         var max = center + new Vector2(w, h) / 2f;
         return (min, max);

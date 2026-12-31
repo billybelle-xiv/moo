@@ -20,6 +20,8 @@ public class SceneManifestDTO
 [MessagePackObject(keyAsPropertyName: true)]
 public class SceneMetaDataDTO
 {
+    public System.Numerics.Vector3? SavedAround { get; set; } // where you stood when it was saved
+
     public uint Map { get; set; }
     public ushort Territory { get; set; }
     public string? World { get; set; }

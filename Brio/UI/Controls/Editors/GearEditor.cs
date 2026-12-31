@@ -314,7 +314,8 @@ public class GearEditor()
                             ImGui.SameLine();
                             if(ImBrio.FontIconButton("apply_emperors_popup", FontAwesomeIcon.UserNinja, "Equip Emperor's Set"))
                             {
-                                equip = SpecialAppearances.EmperorsMainSlotsEquipment;
+                                // (jewelry has its own invisible one)
+                                equip = (slot & ActorEquipSlot.Accessories) != 0 ? SpecialAppearances.EmperorsAccessorySlotsEquipment : SpecialAppearances.EmperorsMainSlotsEquipment;
                                 didChange |= true;
                                 ImGui.CloseCurrentPopup();
                             }

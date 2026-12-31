@@ -341,7 +341,10 @@ public unsafe class StudioWindow : Window, IDisposable
         if(ImBrio.Checkbox("Upside down###hold_flip", ref _flip))
             changed = done = true;
         if(changed && hold is not null)
+        {
+            _holdRight = hold.Right; // the hand it's in, also when you had the other one picked above
             Grab(thing, hold.Target ?? who, false);
+        }
         if(done)
             Remember();
         ImGui.TextDisabled("Fingers not right? Try another grip under Hands.");
@@ -527,7 +530,7 @@ public unsafe class StudioWindow : Window, IDisposable
             };
             string name = SafeFile.Name(_coupleName.Trim(), "Couple");
             Directory.CreateDirectory(_coupleFolder);
-            SafeFile.Write(Path.Combine(_coupleFolder, $"{name}.couple"), System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(couple)));
+            SafeFile.Write(Path.Combine(_coupleFolder, $"{name}.couple"), System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(couple)), keepOld: true); // (the same name again: the one before stays next to it as .bak)
             Brio.PopToast($"Saved \"{name}\".", "BillyBrio");
             _coupleName = "";
             _couples = null;

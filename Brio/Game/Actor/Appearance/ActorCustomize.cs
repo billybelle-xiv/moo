@@ -53,7 +53,7 @@ public struct ActorCustomize
     public bool FacepaintFlipped
     {
         readonly get => ((Facepaint & _toggleMask) != 0);
-        set => Facepaint = (byte)(value ? Facepaint | _toggleMask : Facepaint ^ _toggleMask);
+        set => Facepaint = (byte)(value ? Facepaint | _toggleMask : Facepaint & ~_toggleMask);
     }
 
     public byte RealEyeShape
@@ -65,13 +65,13 @@ public struct ActorCustomize
     public bool HasSmallIris
     {
         readonly get => ((EyeShape & _toggleMask) != 0);
-        set => EyeShape = (byte)(value ? EyeShape | _toggleMask : EyeShape ^ _toggleMask);
+        set => EyeShape = (byte)(value ? EyeShape | _toggleMask : EyeShape & ~_toggleMask);
     }
 
     public bool LipColorEnabled
     {
         readonly get => (LipStyle & _toggleMask) != 0;
-        set => LipStyle = (byte)(value ? _toggleMask : 0);
+        set => LipStyle = (byte)(value ? LipStyle | _toggleMask : LipStyle & ~_toggleMask); // (the rest of it is the mouth shape: that stays)
     }
 
     public byte RealLipStyle

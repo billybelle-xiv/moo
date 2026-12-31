@@ -144,7 +144,7 @@ public class BillyBrioWindow : Window
     {
         var size = Size ?? new Vector2(660, 660);
         var display = ImGui.GetIO().DisplaySize;
-        ImGui.SetNextWindowPos((display - size * ImGuiHelpers.GlobalScale) / 2, ImGuiCond.Appearing);
+        ImGui.SetNextWindowPos(ImGui.GetMainViewport().Pos + ((display - size * ImGuiHelpers.GlobalScale) / 2), ImGuiCond.Appearing);
         base.PreDraw();
     }
 

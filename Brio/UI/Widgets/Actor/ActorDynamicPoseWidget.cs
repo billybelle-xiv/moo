@@ -593,7 +593,7 @@ public class ActorDynamicPoseWidget(ActorDynamicPoseCapability capability) : Wid
                 if(value == Capability.Actor || value.GameObject.ObjectKind != ObjectKind.Pc)
                     continue;
 
-                if(ImGui.Selectable($"[ {value.FriendlyName} ]"))
+                if(ImGui.Selectable($"[ {value.FriendlyName} ]###look_target_{value.Id}"))
                 {
                     Capability.SetMode(LookAtTargetMode.Target); // (Reset switches it off)
                     Capability.SetTargetType(LookAtTargetType.All);

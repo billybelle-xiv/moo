@@ -265,16 +265,20 @@ public class PresetSystem
                 if(File.Exists(file) && MessagePackSerializer.Deserialize<BrioPresets>(File.ReadAllBytes(file)) is { Presets: not null } read)
                 {
                     // The plugin configuration can be moved to another machine.
+                    // One damaged entry only costs that one: it used to take every other preset with it.
+                    int bad = read.Presets.RemoveAll(item => item == null || string.IsNullOrWhiteSpace(item.Path) || item.Type != type
+                        || !item.Path.EndsWith(".brioprst", StringComparison.OrdinalIgnoreCase));
+                    if(bad > 0)
+                        Brio.Log.Warning($"Left out {bad} damaged {type} preset(s).");
                     foreach(var item in read.Presets)
                     {
-                        if(item == null || string.IsNullOrWhiteSpace(item.Path) || item.Type != type)
-                            throw new InvalidDataException("Invalid preset entry.");
                         var filename = Path.GetFileName(item.Path);
-                        if(!filename.EndsWith(".brioprst", StringComparison.OrdinalIgnoreCase))
-                            throw new InvalidDataException("Invalid preset filename.");
                         item.Path = Path.Combine(PresetSaveFolder(type), filename);
                         if(!File.Exists(item.Path) && File.Exists(item.Path + ".deleting"))
-                            File.Move(item.Path + ".deleting", item.Path);
+                        {
+                            try { File.Move(item.Path + ".deleting", item.Path); }
+                            catch(Exception ex) { Brio.Log.Warning(ex, "Couldn't bring back a preset file."); }
+                        }
                     }
                     _presets[type] = read;
                     return;

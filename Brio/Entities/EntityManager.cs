@@ -83,8 +83,7 @@ public partial class EntityManager : MediatorSubscriberBase
                 for(int i = 0; i < folders.Length; i++)
                 {
                     var entity = folders[i];
-                    DetachEntity(entity, false);
-                    entity.Dispose();
+                    RemoveFolder(entity);
                 }
             }
         }
@@ -327,6 +326,16 @@ public partial class EntityManager : MediatorSubscriberBase
         }
     }
 
+    // What's still in it goes back to the list, or it would be gone from there for good (the default camera, for one).
+    private void RemoveFolder(Entity folder)
+    {
+        if(((Entity?)_entityContainerEntity ?? _worldEntity) is { } list)
+            foreach(var child in folder.Children.ToArray())
+                MoveEntity(child, list);
+        DetachEntity(folder, false);
+        folder.Dispose();
+    }
+
     public void DestroyAllFolders()
     {
         var folders = _entityMap.Values.Where(e => e is FolderEntity).ToArray();
@@ -334,8 +343,7 @@ public partial class EntityManager : MediatorSubscriberBase
         {
             var entity = folders[i];
             Brio.Log.Debug($"Removing folder entity {entity.FriendlyName} ({entity.Id})");
-            DetachEntity(entity, false);
-            entity.Dispose();
+            RemoveFolder(entity);
         }
     }
 

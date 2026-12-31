@@ -77,6 +77,8 @@ public unsafe class HoverNamesService : IDisposable
                 Yoinking = false;
                 return;
             }
+            if(global::Brio.UI.UIManager.HiddenWithGame)
+                return;
 
             var draw = ImGui.GetBackgroundDrawList();
 

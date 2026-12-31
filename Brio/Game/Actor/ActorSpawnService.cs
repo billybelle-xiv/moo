@@ -378,6 +378,7 @@ public class ActorSpawnService : MediatorSubscriberBase
         Brio.Log.Debug($"Destroying gameobject: {go.ObjectIndex}...");
 
         _actorLookAtService.RemoveObjectFromLook(go);
+        FaceCameraService.Instance?.Forget(go.GameObjectId);
 
         _ = _characterHandlerService.Revert(go, disposing);
 

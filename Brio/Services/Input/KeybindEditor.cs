@@ -51,7 +51,7 @@ public static class KeybindEditor
     public static bool KeySelector(string label, InputAction evt, InputManagerConfiguration config)
     {
         if(!config.KeyBindings.ContainsKey(evt))
-            config.KeyBindings.Add(evt, new KeyConfig(VirtualKey.NO_KEY));
+            config.KeyBindings.Add(evt, config.GetDefaultKey(evt));
 
         bool changed = false;
         KeyConfig keyBind = config.KeyBindings[evt];

@@ -78,6 +78,7 @@ public unsafe class TexturePaintService : IDisposable
         _entityManager = entityManager;
         _readback = readback;
         _pluginInterface.UiBuilder.Draw += OnDraw;
+        _pluginInterface.UiBuilder.HideUi += OnHideUi;
     }
 
     /// <summary>Opens the paint window for the selected actor.</summary>
@@ -140,6 +141,8 @@ public unsafe class TexturePaintService : IDisposable
         public Rect Dirty = Rect.Empty;
         public Rect Marker = Rect.Empty;
         public Vector2 MarkerAt = new(-1, -1);
+        public float MarkerSize;
+        public string? SavedAs; // saving again writes over your own file, nobody else's
 
         public bool Stroking;
         public Rect StrokeRect = Rect.Empty;
@@ -351,6 +354,7 @@ public unsafe class TexturePaintService : IDisposable
         var wrap = new GameTextureWrap((nint)kernel->D3D11ShaderResourceView, (int)kernel->ActualWidth, (int)kernel->ActualHeight);
         session.Loading = _readback.GetRawImageAsync(wrap, new TextureModificationArgs { DxgiFormat = (int)DXGI_FORMAT.DXGI_FORMAT_B8G8R8A8_UNORM }, leaveWrapOpen: true);
         _sessions[entry.FileName] = session;
+        _message = "";
         _zoom = -1f;
         Brio.Log.Info($"[Paint] Reading {entry.FileName} ({kernel->ActualWidth}x{kernel->ActualHeight}, {kernel->TextureFormat}).");
     }
@@ -505,6 +509,7 @@ public unsafe class TexturePaintService : IDisposable
     }
 
     private bool _closing;
+    private Session? _drawn; // the one whose picture was in the window this frame
 
     private static void Release(nint srv, nint tex)
     {
@@ -574,6 +579,9 @@ public unsafe class TexturePaintService : IDisposable
     /// <summary>Sends this frame's changes (and the "where am I painting" ring) to the GPU.</summary>
     private void Flush(Session s, Vector2? markerAt)
     {
+        // Nothing painted and the ring still where it was: a 4K texture's smaller sizes don't have to be made again every frame.
+        if(markerAt is { } still && _showMarker && s.Dirty.IsEmpty && !s.Marker.IsEmpty && s.MarkerAt == still && s.MarkerSize == _size)
+            return;
         bool any = false;
         var redo = s.Dirty;
         redo.Add(s.Marker);
@@ -610,12 +618,38 @@ public unsafe class TexturePaintService : IDisposable
                 }
                 UploadRegion(s, r, buf, r.W, 0, 0);
                 s.Marker = r;
+                s.MarkerAt = at;
+                s.MarkerSize = _size;
                 any = true;
             }
         }
 
         if(any && s.Srv != null)
             _context->GenerateMips(s.Srv);
+    }
+
+    /// <summary>
+    /// The ring is really on the character, so it has to come off when the picture isn't drawn any more: the window closed or
+    /// folded up, or the UI hidden for a shot. A stroke that was going on ends there too.
+    /// </summary>
+    private void PutAway(Session? drawn = null)
+    {
+        foreach(var s in _sessions.Values)
+        {
+            if(s == drawn || !s.Ready || s.Tex == null)
+                continue;
+            if(s.Stroking)
+                EndStroke(s);
+            if(!s.Marker.IsEmpty || !s.Dirty.IsEmpty)
+                Flush(s, null);
+        }
+    }
+
+    // Dalamud stops calling our drawing right after this.
+    private void OnHideUi()
+    {
+        try { PutAway(); }
+        catch(Exception ex) { Brio.Log.Debug(ex, "[Paint] Couldn't take the ring off."); }
     }
 
     // ---------- Painting ----------
@@ -772,7 +806,10 @@ public unsafe class TexturePaintService : IDisposable
         var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "BillyBrio Paint");
         Directory.CreateDirectory(folder);
         var name = Path.GetFileNameWithoutExtension(Short(s.FileName));
-        var path = Path.Combine(folder, $"{name}_painted.tex");
+        // Lots of sculpts call their texture the same: the next character's paint used to replace this one's.
+        var path = s.SavedAs ?? Path.Combine(folder, $"{name}_painted.tex");
+        for(int n = 2; s.SavedAs is null && File.Exists(path); n++)
+            path = Path.Combine(folder, $"{name}_painted {n}.tex");
         using var fs = File.Create(path);
         using var bw = new BinaryWriter(fs);
         // Uncompressed B8G8R8A8 .tex (format 0x1450), one mip level.
@@ -787,6 +824,7 @@ public unsafe class TexturePaintService : IDisposable
         bw.Write(80u);
         for(int i = 1; i < 13; i++) bw.Write(0u);
         bw.Write(s.Painted);
+        s.SavedAs = path;
         return path;
     }
 
@@ -829,9 +867,12 @@ public unsafe class TexturePaintService : IDisposable
                 }
             }
 
-            if(_open)
+            _drawn = null;
+            bool hidden = global::Brio.UI.UIManager.HiddenWithGame; // (BillyDrop keeps us drawing then)
+            if(_open && !hidden)
                 DrawWindow();
-            if(_open && _pickingScreen)
+            PutAway(_drawn);
+            if(_open && !hidden && _pickingScreen)
                 DrawScreenPicker();
             else
                 _pickingScreen = false;
@@ -977,6 +1018,7 @@ public unsafe class TexturePaintService : IDisposable
                         best = e;
                 }
             _pickedFile = best.Handle != 0 ? best.FileName : shown.Count > 0 ? shown[0].FileName : null;
+            _zoom = -1f; // (another size: the last one's zoom could leave it out of view)
         }
         var picked = shown.Find(e => e.FileName == _pickedFile);
         if(_hasHuman && !textures.Exists(e => e.IsDecal))
@@ -1060,13 +1102,13 @@ public unsafe class TexturePaintService : IDisposable
 
         float third = (ImGui.GetContentRegionAvail().X - (ImGui.GetStyle().ItemSpacing.X * 2)) / 3f;
         ImGui.SetNextItemWidth(third);
-        ImBrio.FillSlider("###paint_size", ref _size, 1f, 256f, "Size %.0f", ImGuiSliderFlags.Logarithmic);
+        ImBrio.FillSlider("###paint_size", ref _size, 1f, 256f, "Size %.0f", ImGuiSliderFlags.Logarithmic | ImGuiSliderFlags.AlwaysClamp);
         ImGui.SameLine();
         ImGui.SetNextItemWidth(third);
-        ImBrio.FillSlider("###paint_soft", ref _softness, 0f, 1f, "Softness %.2f");
+        ImBrio.FillSlider("###paint_soft", ref _softness, 0f, 1f, "Softness %.2f", ImGuiSliderFlags.AlwaysClamp);
         ImGui.SameLine();
         ImGui.SetNextItemWidth(third);
-        ImBrio.FillSlider("###paint_strength", ref _strength, 0.02f, 1f, "Strength %.2f");
+        ImBrio.FillSlider("###paint_strength", ref _strength, 0.02f, 1f, "Strength %.2f", ImGuiSliderFlags.AlwaysClamp);
 
         using(Dalamud.Interface.Utility.Raii.ImRaii.Disabled(s.Undo.Count == 0))
             if(ImGui.Button("Undo"))
@@ -1122,6 +1164,7 @@ public unsafe class TexturePaintService : IDisposable
         var avail = ImGui.GetContentRegionAvail();
         if(avail.X < 50 || avail.Y < 50)
             return;
+        _drawn = s;
         var origin = ImGui.GetCursorScreenPos();
         ImGui.InvisibleButton("###paint_canvas", avail, ImGuiButtonFlags.MouseButtonLeft | ImGuiButtonFlags.MouseButtonRight | ImGuiButtonFlags.MouseButtonMiddle);
         bool hovered = ImGui.IsItemHovered();
@@ -1158,6 +1201,7 @@ public unsafe class TexturePaintService : IDisposable
         {
             int i = (((int)texel.Y * s.W) + (int)texel.X) * 4;
             _color = new Vector3(s.Painted[i + 2] / 255f, s.Painted[i + 1] / 255f, s.Painted[i + 0] / 255f);
+            _erase = false; // you picked a color to paint with, like the dropper
         }
         else if(!io.KeyAlt && ImGui.IsMouseDown(ImGuiMouseButton.Left) && (active || s.Stroking))
         {
@@ -1195,6 +1239,7 @@ public unsafe class TexturePaintService : IDisposable
     public void Dispose()
     {
         _pluginInterface.UiBuilder.Draw -= OnDraw;
+        _pluginInterface.UiBuilder.HideUi -= OnHideUi;
         _closing = true;
         try { EndAll(); } catch { }
         if(_context != null) _context->Release();

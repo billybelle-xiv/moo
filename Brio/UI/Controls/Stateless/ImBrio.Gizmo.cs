@@ -123,7 +123,9 @@ public static partial class ImBrioGizmo
                 {
                     drawList.AddCircleFilled((Vector2)dragStartToPos, lineThickness * 2, style.AxisForegroundColors[(int)dragAxis]);
 
-                    Vector2 normal = Vector2.Normalize((Vector2)dragStartToPos - (Vector2)dragStartFromPos);
+                    // (a ring seen exactly from the side can give the same spot twice: that has no direction, and broke the rotation)
+                    Vector2 normal = Vector2.DistanceSquared((Vector2)dragStartToPos, (Vector2)dragStartFromPos) < 1e-6f
+                        ? Vector2.UnitX : Vector2.Normalize((Vector2)dragStartToPos - (Vector2)dragStartFromPos);
 
                     if(!ImGui.IsMouseDown(ImGuiMouseButton.Left))
                     {

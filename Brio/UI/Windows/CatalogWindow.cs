@@ -849,7 +849,9 @@ public partial class CatalogWindow : Window, IDisposable
                     if(c > 0) ImGui.SameLine();
 
                     var model = items[idx];
-                    DrawGameIcon($"{idPrefix}_{idx}", 0, model.DisplayName, model.Path, kind, iconSize);
+                    // Its real name when it has one, like in the list.
+                    var named = _pathMetadata.PathDatabase.GetPathDataByPath(model.Path);
+                    DrawGameIcon($"{idPrefix}_{idx}", 0, named is not null ? named.Name : model.DisplayName, model.Path, kind, iconSize);
                 }
             }
         }

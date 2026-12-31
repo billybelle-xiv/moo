@@ -36,9 +36,16 @@ public class LightTransformCapability : LightCapability, ITransformable, IHistor
         set => GameLight.IsAdvancedGismoVisible = value;
     }
 
+    // Is it somewhere else than where it started?
     public bool HasOverride
     {
-        get => rotation != Vector3.Zero || position != Vector3.Zero;
+        get
+        {
+            var now = Transform;
+            return Vector3.DistanceSquared(now.Position, GameLight.SpawnPosition) > 1e-8f
+                || Vector3.DistanceSquared(now.Scale, GameLight.SpawnScale) > 1e-8f
+                || System.MathF.Abs(System.Numerics.Quaternion.Dot(now.Rotation, GameLight.SpawnRotation)) < 0.99999f;
+        }
     }
 
     public bool CanUndo
