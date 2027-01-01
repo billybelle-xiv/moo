@@ -75,6 +75,7 @@ public class ModelPosingCapability : ActorCharacterCapability, ITransformable
     public override void Dispose()
     {
         ResetTransform();
+        base.Dispose();
     }
 
     public void ImportModelPose(PoseData poseFile, PoseImporterOptions options, bool isLoadingAsScene, bool applyModelTransform, bool forceAbsolutePosition = false)

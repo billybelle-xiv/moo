@@ -69,7 +69,7 @@ public struct CameraKeyframe
 
         Zoom = a.Zoom + (b.Zoom - a.Zoom) * t,
         FoV = a.FoV + (b.FoV - a.FoV) * t,
-        PivotRotation = a.PivotRotation + (b.PivotRotation - a.PivotRotation) * t
+        PivotRotation = a.PivotRotation + (MathF.IEEERemainder(b.PivotRotation - a.PivotRotation, MathF.Tau) * t) // (this one goes from -180 to 180 too)
     };
 }
 public struct LightKeyframe
@@ -87,7 +87,7 @@ public struct LightKeyframe
     public static LightKeyframe Lerp(LightKeyframe a, LightKeyframe b, float t) => new()
     {
         Position = Vector3.Lerp(a.Position, b.Position, t),
-        Rotation = Quaternion.Lerp(a.Rotation, b.Rotation, t),
+        Rotation = Quaternion.Slerp(a.Rotation, b.Rotation, t), // like everything else: at an even speed
         Scale = Vector3.Lerp(a.Scale, b.Scale, t),
         Color = Vector3.Lerp(a.Color, b.Color, t),
 

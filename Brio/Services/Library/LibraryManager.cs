@@ -1,4 +1,5 @@
 ﻿using Brio.Config;
+using Brio.Core;
 using Brio.Files;
 using Brio.Library.Filters;
 using Brio.Library.Sources;
@@ -145,6 +146,7 @@ public class LibraryManager : IDisposable
 
         // Add the file source directories as shortcuts
         UIManager.Instance.FileDialogManager.CustomSideBarItems.Clear();
+        UIManager.Instance.FileDialogManager.CustomSideBarItems.Add(KnownFolders.DownloadsShortcut);
         foreach(SourceBase source in _sources)
         {
             if(source is FileSource fs)
@@ -280,9 +282,11 @@ public class LibraryManager : IDisposable
             Task.Run(ScanNowAsync);
     }
 
+    private readonly System.Threading.Lock _scanLock = new();
+
     private bool BeginScan()
     {
-        lock(this)
+        lock(_scanLock)
         {
             if(IsScanning)
                 return false;

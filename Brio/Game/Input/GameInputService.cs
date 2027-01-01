@@ -96,6 +96,18 @@ public class GameInputService : IDisposable
         if(keyboardFrame == null || mouseFrame == null || RaptureAtkModule.Instance() == null)
             return;
 
+        try
+        {
+            AfterInput(mouseFrame, keyboardFrame);
+        }
+        catch(Exception ex)
+        {
+            global::Brio.Core.HookGuard.Caught(ex, "reading your mouse and keyboard");
+        }
+    }
+
+    private unsafe void AfterInput(MouseFrame* mouseFrame, KeyboardFrame* keyboardFrame)
+    {
         if(_gPoseService.IsGPosing is true && !RaptureAtkModule.Instance()->AtkModule.IsTextInputActive())
         {
             // The scatter brush: the left button paints and the wheel sizes the circle, so the camera and your target leave them alone.
@@ -172,7 +184,7 @@ public class GameInputService : IDisposable
 
                 keyboardFrame->KeyState[32] = 0; // SPACE
 
-                if(_virtualCameraService.CurrentCamera.FreeCamValues.IsMovementEnabled &&
+                if(_virtualCameraService.CurrentCamera is { FreeCamValues.IsMovementEnabled: true } &&
                     _configurationService.Configuration.InputManager.EnableKeyHandlingOnKeyMod)
                 {
                     keyboardFrame->HandleKey(_freeUp); // your own keys for up and down

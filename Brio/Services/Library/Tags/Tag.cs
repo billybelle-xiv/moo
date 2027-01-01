@@ -38,12 +38,14 @@ public class Tag : IEquatable<Tag?>
 
     public static void ClearTagCache()
     {
-        TagCache.Clear();
+        lock(TagCache)
+            TagCache.Clear();
     }
 
     public static int TagCount()
     {
-        return TagCache.Count;
+        lock(TagCache)
+            return TagCache.Count;
     }
 
     public Tag WithAlias(string? alias)

@@ -68,7 +68,7 @@ public unsafe class CameraService : IDisposable
     {
         var result = _cameraUpdateHook.Original(camera);
 
-        if(_gPoseService.IsGPosing)
+        if(_gPoseService.IsGPosing && camera != null)
         {
             if(_virtualCameraService.CurrentCamera is not null)
             {
@@ -86,11 +86,18 @@ public unsafe class CameraService : IDisposable
 
     private unsafe Matrix4x4* ProjectionDetour(IntPtr ptr, float fov, float aspect, float nearPlane, float farPlane, float a6, float a7)
     {
-        if(_gPoseService.IsGPosing && _cutsceneManager.IsRunning && _cutsceneManager.CameraSettings.EnableFOV
-            && _cutsceneManager.PlaybackFov is float playbackFov)
-            fov = playbackFov;
-        if(_gPoseService.IsGPosing && DollyService.Instance is { } dolly)
-            fov = dolly.Fov(fov);
+        try
+        {
+            if(_gPoseService.IsGPosing && _cutsceneManager.IsRunning && _cutsceneManager.CameraSettings.EnableFOV
+                && _cutsceneManager.PlaybackFov is float playbackFov)
+                fov = playbackFov;
+            if(_gPoseService.IsGPosing && DollyService.Instance is { } dolly)
+                fov = dolly.Fov(fov);
+        }
+        catch(Exception ex)
+        {
+            global::Brio.Core.HookGuard.Caught(ex, "zooming the camera");
+        }
 
         return _projectionHook.Original(ptr, fov, aspect, nearPlane, farPlane, a6, a7);
     }
@@ -148,18 +155,18 @@ public unsafe class CameraService : IDisposable
 
     private nint CameraCollisionDetour(BrioCamera* camera, Vector3* a2, Vector3* a3, float a4, nint a5, float a6)
     {
-        if(_gPoseService.IsGPosing)
+        try
         {
-            var cameraEntity = _entityManager.EntityManagerContainer;
-            if(cameraEntity.TryGetCapability<CameraContainerCapability>(out var cameraCapability))
+            if(_gPoseService.IsGPosing && _entityManager.EntityManagerContainer?.TryGetCapability<CameraContainerCapability>(out var cameraCapability) == true
+                && cameraCapability is { IsAllowed: true, CurrentCamera: { IsFreeCamera: false, DisableCollision: true, IsActiveCamera: true } })
             {
-                if(cameraCapability.CurrentCamera is not null && cameraCapability.IsAllowed && cameraCapability.CurrentCamera.IsFreeCamera == false)
-                    if(cameraCapability.CurrentCamera.DisableCollision && cameraCapability.CurrentCamera.IsActiveCamera)
-                    {
-                        camera->Collide = new Vector2(camera->Camera.MaxDistance);
-                        return 0;
-                    }
+                camera->Collide = new Vector2(camera->Camera.MaxDistance);
+                return 0;
             }
+        }
+        catch(Exception ex)
+        {
+            global::Brio.Core.HookGuard.Caught(ex, "looking for walls in front of the camera");
         }
 
         return _cameraCollisionHook.Original(camera, a2, a3, a4, a5, a6);

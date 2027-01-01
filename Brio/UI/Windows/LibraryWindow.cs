@@ -1114,7 +1114,7 @@ public class LibraryWindow : Window, IDisposable
         ImGui.SetNextItemWidth(FooterScaleSliderWidth);
         if(ImBrio.FillSlider("###library_scale_slider", ref size, MinEntrySize, MaxEntrySize, ""))
         {
-            _configurationService.Configuration.Library.IconSize = size;
+            _configurationService.Configuration.Library.IconSize = Math.Clamp(size, MinEntrySize, MaxEntrySize); // (a typed 0 made every picture vanish)
             _configurationService.Save();
         }
 

@@ -86,9 +86,9 @@ public class ActorContainerWidget(ActorContainerCapability capability) : Widget<
             if(ImGui.BeginMenu("Actor...###containerwidgetpopup_addActor"))
             {
                 var playerPosition = Capability.ObjectMonitorService.ObjectTable.LocalPlayer?.Position ?? Vector3.Zero; // I hate this
-                var overworldActors = Capability.ObjectMonitorService.GetOverworldActors().OrderBy(actor => Vector3.DistanceSquared(playerPosition, actor.Position));
+                var overworldActors = Capability.ObjectMonitorService.GetOverworldActors().OrderBy(actor => Vector3.DistanceSquared(playerPosition, actor.Position)).ToList();
 
-                if(!overworldActors.Any())
+                if(overworldActors.Count == 0)
                 {
                     ImGui.TextDisabled("No world actors found");
                 }

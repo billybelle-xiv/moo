@@ -70,6 +70,14 @@ public class OverworldHideService : IDisposable
     /// </summary>
     private unsafe void LateHide()
     {
+        // An effect that started just now would be on screen for a moment before the next round finds it, and
+        // everything that mixes frames (the game's smoothing, ReShade, BillyDrop's color) drags it along after that.
+        if(_newEffect)
+        {
+            _newEffect = false;
+            if(_gPoseService.IsGPosing && _lastFilter.StrayModels)
+                HideStrayModels();
+        }
         if(_softHidden.Count == 0 && _clearedOthers.Count == 0)
             return;
         foreach(var (index, entry) in _softHidden)
@@ -180,14 +188,37 @@ public class OverworldHideService : IDisposable
         _hiddenCasters.ExceptWith(_yourCasters);
     }
 
+    private volatile bool _newEffect;
+
+    /// <summary>The game just made an effect somewhere in the world.</summary>
+    public void EffectStarted() => _newEffect = true;
+
+    /// <summary>Does this one belong to someone who isn't in your scene (and is kept out of it)? Then their effects don't even start.</summary>
+    public unsafe bool KeepsEffectsAway(FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject* who)
+    {
+        if(who == null || !_gPoseService.IsGPosing)
+            return false;
+        int index = who->ObjectIndex;
+        ulong id = who->GetGameObjectId();
+        if(_clearedOthers.TryGetValue(index, out var cleared))
+            return cleared == id;
+        if(index == 0 || (index >= ActorTableHelpers.GPoseStart - 1 && index <= ActorTableHelpers.GPoseEnd) || IsExempt(id))
+            return false; // yours
+        if(_softHidden.TryGetValue(index, out var soft) && soft.GameObjectId == id)
+            return true;
+        var c = _configService.Configuration.Interface;
+        return c.HideAllOtherEffects && c.HideOverworldInGPose || WantedFilter().Wants((byte)who->ObjectKind);
+    }
+
     /// <summary>1 = a hidden person's effect, -1 = yours, 0 = can't tell from its caster.</summary>
     private unsafe int EffectOwner(FFXIVClientStructs.FFXIV.Client.Graphics.Scene.Object* obj)
     {
         var vfx = (FFXIVClientStructs.FFXIV.Client.Graphics.Scene.VfxObject*)obj;
         // Its caster first; with no caster (teleports, crafting finishes...), whoever it plays on.
-        for(int n = 0; n < 2; n++)
+        // (Two places for each: effects that stand in the world keep them somewhere else than those stuck to someone.)
+        for(int n = 0; n < 4; n++)
         {
-            var who = n == 0 ? vfx->ActorCaster : vfx->ActorTarget;
+            var who = n switch { 0 => vfx->StaticCaster, 1 => vfx->StaticTarget, 2 => vfx->ActorCaster, _ => vfx->ActorTarget };
             if(who == 0 || who == -1 || who == unchecked((int)0xE0000000))
                 continue;
             if(_yourCasters.Contains(who))
@@ -450,7 +481,7 @@ public class OverworldHideService : IDisposable
         Brio.Log.Info($"[Leftovers] {count} visible model(s)/effect(s) that aren't your actors' bodies.");
         Brio.Log.Info($"[Leftovers] Effects BillyBrio switched off: {_vfxHidden.Count} (tinted out: {_vfxColors.Count}).");
 
-        // Sound groups (for muting hidden people later): which volume group the game puts each
+        // Sound groups (for who still makes noise): which volume group the game puts each
         // character's sounds in (Self / Party / Other PCs...).
         int logged = 0;
         // Your GPose actors first (they must keep their sound), then everyone else.
@@ -474,21 +505,64 @@ public class OverworldHideService : IDisposable
                 : gpose ? "your GPose actor"
                 : _softHidden.ContainsKey(i) || _hardHidden.ContainsKey(i) ? "hidden person"
                 : "other";
-            Brio.Log.Info($"[Leftovers] Sound group: slot {i} {o.ObjectKind} ({who}): group {chara->SoundVolumeCategory}, override {chara->SoundVolumeCategoryOverride}");
+            Brio.Log.Info($"[Leftovers] Sound group: slot {i} {o.ObjectKind} ({who}): group {chara->SoundVolumeCategory}, override {chara->SoundVolumeCategoryOverride}{(_soundGroups.TryGetValue(i, out var had) && had.GameObjectId == o.GameObjectId ? $" (was {had.Group}, changed by BillyBrio)" : "")}");
             logged++;
         }
         return count;
     }
 
-    // ---------- Muting hidden people (the game's "Other PCs" volume) ----------
-    // Other players' sounds (and their chocobos', NPCs') are in the game's Other PCs volume group,
-    // your GPose actors are not, so turning that volume down silences only the hidden people.
+    // ---------- Muting everyone who isn't in your scene ----------
+    // Two ways at once. Everyone gets their own sound group from the game (Self, Party, Other PCs...):
+    // whoever isn't in the scene is moved to the group that never plays. And the Other PCs volume goes
+    // down to 0, which also stops what was already playing when you came in.
     // The old volume is saved in BillyBrio's settings first, so it comes back even after a crash.
 
-    private void UpdateMute(bool hidingPeople)
+    private const byte SelfSounds = 0, PartySounds = 1, OtherSounds = 2, NoSounds = 5;
+    private readonly Dictionary<int, (ulong GameObjectId, byte Group)> _soundGroups = []; // what they had before
+    private bool _noOtherVolume; // the game didn't tell: don't keep asking
+
+    private unsafe void UpdateSoundGroups(bool want)
+    {
+        if(!want && _soundGroups.Count == 0)
+            return;
+
+        if(!want)
+        {
+            foreach(var (index, had) in _soundGroups)
+                if(index < _objectTable.Length && _objectTable[index] is ICharacter { Address: not 0 } back && back.GameObjectId == had.GameObjectId)
+                    ((FFXIVClientStructs.FFXIV.Client.Game.Character.Character*)back.Address)->SoundVolumeCategory = had.Group;
+            _soundGroups.Clear();
+            return;
+        }
+
+        for(int i = 1; i < _objectTable.Length; i++) // (0 is you)
+        {
+            if(_objectTable[i] is not ICharacter { Address: not 0 } o)
+                continue;
+
+            var chara = (FFXIVClientStructs.FFXIV.Client.Game.Character.Character*)o.Address;
+            byte now = chara->SoundVolumeCategory;
+            bool inScene = i >= ActorTableHelpers.GPoseStart - 1 && i <= ActorTableHelpers.GPoseEnd && !_clearedOthers.ContainsKey(i);
+            if(inScene)
+            {
+                // Copied from someone muted, or from another player: they're yours now, and keep their sound.
+                if(now is not (PartySounds or OtherSounds or NoSounds))
+                    continue;
+            }
+            else if(now == NoSounds)
+                continue;
+
+            _soundGroups[i] = (o.GameObjectId, now == NoSounds ? SelfSounds : now);
+            chara->SoundVolumeCategory = inScene ? SelfSounds : NoSounds;
+        }
+    }
+
+    private void UpdateMute(bool inGPose)
     {
         var c = _configService.Configuration.Interface;
-        bool want = hidingPeople && c.MuteHiddenPeople && _gPoseService.IsGPosing;
+        bool want = inGPose && c.MuteHiddenPeople;
+        UpdateSoundGroups(want);
+        want &= !_noOtherVolume;
         if(want == (c.MutedOtherSoundSaved >= 0))
             return;
         if(!global::Brio.Brio.TryGetService<Dalamud.Plugin.Services.IGameConfig>(out var gameConfig))
@@ -500,14 +574,13 @@ public class OverworldHideService : IDisposable
                 if(!gameConfig.System.TryGet("SoundOther", out uint volume))
                 {
                     Brio.Log.Info("[Mute] Couldn't read the Other PCs volume; leaving the sound alone.");
-                    c.MuteHiddenPeople = false;
-                    _configService.ApplyChange();
+                    _noOtherVolume = true;
                     return;
                 }
                 c.MutedOtherSoundSaved = (int)volume;
                 _configService.ApplyChange();
                 gameConfig.System.Set("SoundOther", 0u);
-                Brio.Log.Info($"[Mute] Hidden people muted (Other PCs volume {volume} -> 0).");
+                Brio.Log.Info($"[Mute] Everyone outside your scene is muted (Other PCs volume {volume} -> 0).");
             }
             else
             {
@@ -524,17 +597,20 @@ public class OverworldHideService : IDisposable
         }
     }
 
-    private void OnFrameworkUpdateInner()
+    private HideFilter WantedFilter()
     {
         var c = _configService.Configuration.Interface;
         var filter = c.HideOverworldInGPose
             ? new HideFilter(c.HidePlayers, c.HideNpcs, c.HideMonsters, c.HideCompanions, c.HideObjects, c.HideStrayModels)
             : HideFilter.None;
+        return global::Brio.Game.World.FlatBackgroundService.Instance?.WantsCreaturesHidden == true ? filter.Or(HideFilter.All) : filter;
+    }
 
-        if(global::Brio.Game.World.FlatBackgroundService.Instance?.WantsCreaturesHidden == true)
-            filter = filter.Or(HideFilter.All);
+    private void OnFrameworkUpdateInner()
+    {
+        var filter = WantedFilter();
 
-        UpdateMute(filter.Players && _gPoseService.IsGPosing);
+        UpdateMute(_gPoseService.IsGPosing);
 
         // (Leftover weapons and props goes through the whole map already, theirs included: once is enough.)
         if(_gPoseService.IsGPosing)

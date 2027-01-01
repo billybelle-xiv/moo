@@ -36,6 +36,8 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
 
     public int SpawnedCount => _worldObjectEntities.ActiveCount;
     private static readonly List<(nint, Vector3)> s_noSpots = [];
+    private readonly List<(nint, Vector3)> _spots = [];
+    private readonly List<Vector3> _furnitureSpots = [];
 
     public List<WorldObjectEntity> SpawnedEntities => [.. _worldObjectEntities];
 
@@ -145,7 +147,8 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
     {
         if(!HasAny)
             return s_noSpots;
-        var spots = new List<(nint, Vector3)>();
+        var spots = _spots; // (asked for every frame)
+        spots.Clear();
         for(int i = 0; i < _spawnedObjects.Reach; i++)
         {
             var obj = _spawnedObjects.Components[i];
@@ -195,7 +198,8 @@ public unsafe class WorldObjectService : MediatorSubscriberBase
     /// <summary>Where furniture you spawned is (its own effects, like a lamp's glow, sit right on it).</summary>
     public List<Vector3> GetSpawnedFurnitureSpots()
     {
-        var spots = new List<Vector3>();
+        var spots = _furnitureSpots;
+        spots.Clear();
         for(int i = 0; i < _spawnedObjects.Reach; i++)
             if(_spawnedObjects.Components[i] is FurnitureObject { IsValid: true } furniture)
                 spots.Add(furniture.GetTransform().Position);

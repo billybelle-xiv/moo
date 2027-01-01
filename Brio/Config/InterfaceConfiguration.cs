@@ -117,7 +117,8 @@ public class InterfaceConfiguration
     public bool ParticleLayers { get; set; } = true; // screenshots save the particles as separate transparent PNGs
     public System.Collections.Generic.List<global::Brio.Game.World.SavedParticleLook> SavedParticleLooks { get; set; } = [];
     public bool HideAllOtherEffects { get; set; } = false; // every effect not clearly your actors' is hidden (world effects too)
-    public bool MuteHiddenPeople { get; set; } = true;  // Other PCs sound off while people are hidden in GPose
+    public bool VanillaBlurStartsOff { get; set; } = true; // the game's own depth of field is off when GPose opens
+    public bool MuteHiddenPeople { get; set; } = true;  // nobody outside your scene makes a sound in GPose
     public int MutedOtherSoundSaved { get; set; } = -1; // the Other PCs volume to put back (-1 = nothing muted)
     public bool HideStrayModels { get; set; } = true;  // weapons/props left floating with no owner
     public bool CensorActorNames { get; set; } = true;

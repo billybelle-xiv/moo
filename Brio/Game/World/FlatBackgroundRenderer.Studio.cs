@@ -13,15 +13,19 @@ namespace Brio.Game.World;
 /// <summary>The studio on BillyDrop: your own picture, a paper roll or a white room that stands in the world, shadows, and a light on the backdrop.</summary>
 public unsafe partial class FlatBackgroundRenderer
 {
-    private const int MostBalls = 160, MostShadowBoxes = 16;
+    private const int MostBalls = 160, MostShadowBoxes = 16, MostPictureLights = 8;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct StudioParams
     {
-        public Vector4 Cam, Ray0, RayX, RayY, SetAt, SetWay, SetSize, SetLook, SetRig, Key, Glow, GlowAt, Pic, PicLook, Shadow, ShadowCol;
+        public Vector4 Cam, Ray0, RayX, RayY, SetAt, SetWay, SetSize, SetLook, SetRig, Key, Glow, GlowAt, PicU, PicV, PicW, PicLook, PicBack, Shadow, ShadowCol;
         public fixed float Balls[MostBalls * 4];
         public fixed float BoxMin[MostShadowBoxes * 4];
         public fixed float BoxMax[MostShadowBoxes * 4];
+        public Vector4 PicDeep, PicWall, PicWallWay;
+        public fixed float LitAt[MostPictureLights * 4];
+        public fixed float LitColor[MostPictureLights * 4];
+        public fixed float LitWay[MostPictureLights * 4];
     }
 
     private StudioParams _studio;
@@ -43,19 +47,15 @@ public unsafe partial class FlatBackgroundRenderer
         var v = new StudioParams();
         bool any = false;
 
-        if(_picture.Srv != null && s.PictureEnabled && _pictureShown == s.PicturePath && _pictureH > 0 && _uiDisplay.X > 0 && _uiDisplay.Y > 0)
-        {
-            // It always covers the whole screen; what sticks out is what you can slide to.
-            float picture = _pictureW / (float)_pictureH, screen = _uiDisplay.X / _uiDisplay.Y, zoom = Math.Clamp(s.PictureZoom, 1f, 8f);
-            var scale = (picture > screen ? new Vector2(screen / picture, 1f) : new Vector2(1f, picture / screen)) / zoom;
-            var slide = (Vector2.One - scale) * 0.5f * Vector2.Clamp(new Vector2(s.PictureX, s.PictureY), -Vector2.One, Vector2.One);
-            v.Pic = new(s.PictureFlip ? -scale.X : scale.X, scale.Y, slide.X, slide.Y);
-            v.PicLook = new(1f, _pictureH * scale.Y, Math.Clamp(s.PictureBlur, 0f, 1f) * 0.1f, Math.Clamp(s.PictureBrightness, 0f, 2f));
-            any = true;
-        }
-
         bool ground = flat.FloorSpot(out var spot, out float spread);
         CalmDown(flat, ground, ref spot, ref spread);
+        if(PictureReady(s) && PlacePicture(s, ground ? spot : null, spread, out v.PicU, out v.PicV, out v.PicW))
+        {
+            v.PicLook = new(1f, 0f, Math.Clamp(s.PictureBlur, 0f, 1f) * 0.1f, Math.Clamp(s.PictureBrightness, 0f, 2f));
+            v.PicBack = new(s.Color, s.GradientEnabled ? 0f : 1f);
+            DeepPicture(s, ground ? spot : null, spread, ref v);
+            any = true;
+        }
         if(s.GlowEnabled && s.GlowStrength > 0f)
         {
             var at = GlowSpot(flat);
@@ -376,7 +376,7 @@ public unsafe partial class FlatBackgroundRenderer
     private ID3D11PixelShader* _psBlur;
     private bool _blurBroken, _blurDue;
     private CapPic _blurPic;
-    private (Vector4 Place, float High, float Blur, string File, nint Picture, uint W, uint H) _blurIs, _blurAsked;
+    private (Vector4 PlaceU, Vector4 PlaceV, Vector4 PlaceW, float Blur, Vector4 Deep, string File, nint Picture, uint W, uint H) _blurIs, _blurAsked;
     private (int Kind, float Look, uint W, uint H) _wallIs, _wallAsked;
 
     /// <summary>The soft shadows at half the size. Not for a screenshot, and not when there are only a few shapes to go through.</summary>
@@ -446,13 +446,13 @@ public unsafe partial class FlatBackgroundRenderer
         _blurDue = false;
         if(IsCapturing || _blurBroken)
             return;
-        if(_studio.PicLook.X < 0.5f || _studio.PicLook.Z * screen.Height < 20f || _studio.PicLook.W < 0.02f) // (too dark to see: made then, it would stay black)
+        if(_studio.PicLook.X < 0.5f || (_studio.PicLook.Z + _studio.PicDeep.Z) * screen.Height < 20f || _studio.PicLook.W < 0.02f) // (too dark to see: made then, it would stay black)
         {
             ReleasePic(ref _blurPic);
             _blurIs = _blurAsked = default;
             return;
         }
-        var now = (_studio.Pic, _studio.PicLook.Y, _studio.PicLook.Z, _pictureShown, (nint)_picture.Tex, screen.Width, screen.Height);
+        var now = (_studio.PicU, _studio.PicV, _studio.PicW, _studio.PicLook.Z, _studio.PicDeep, _pictureShown, (nint)_picture.Tex, screen.Width, screen.Height);
         if(_blurPic.Srv != null && _blurIs == now)
             _studio.PicLook.X = 2f;
         else
@@ -577,13 +577,22 @@ cbuffer StudioParams : register(b2)
     float4 StKey;      // to the light, how soft its shadows get
     float4 StGlow;     // the light on the backdrop: color, strength
     float4 StGlowAt;   // where on the screen (0..1), how big (1 = screen height)
-    float4 StPic;      // the picture: scale and offset on the screen
-    float4 StPicLook;  // 1 = on, 2 = and it's in StBlurTex already, its height in pixels over the whole screen, blur (1 = screen height), brightness
+    float4 StPicU;     // the picture: where a place on the screen is in it, and how many pixels wide it is
+    float4 StPicV;     // (the same downwards, and its height)
+    float4 StPicW;     // how deep in it that is: this is what makes the far side smaller
+    float4 StPicLook;  // 1 = on, 2 = and it's in StBlurTex already, how many of your lights shine on it, blur (1 = screen height), brightness
+    float4 StPicBack;  // the color where the picture ends, 1 = that's all there is (no gradient)
     float4 StShadow;   // strength, how high up something still casts one, balls, boxes
     float4 StShadowCol; // its color, how much of a light from one side it has
     float4 StBalls[160];
     float4 StBoxMin[16];
     float4 StBoxMax[16];
+    float4 StPicDeep;    // where the ground in it ends (0 = top, 1 = bottom), up to where it's sharp, blur far away, glowing lights
+    float4 StPicWall;    // where it is in the world: a spot on it
+    float4 StPicWallWay; // the way it faces
+    float4 StLitAt[8];   // your lights: where, how far they reach
+    float4 StLitColor[8]; // color, how fast it gets darker
+    float4 StLitWay[8];  // where a spot light points, how wide (cosine; -2 = all around)
 };
 
 Texture2D StPicTex : register(t15);
@@ -592,7 +601,8 @@ Texture2D<float> StShadeTex : register(t4); // how dark the shadows are, at half
 Texture2D StBlurTex : register(t17);        // the picture out of focus, at half the size
 
 // Worked out once per pixel, like g_Wall.
-static float4 g_Pic = float4(0, 0, 0, 0);
+static float3 g_Lit = float3(0, 0, 0); // what your lights add on the picture
+static float4 g_Pic = float4(0, 0, 0, 0); // already times how much of the pixel it covers (a)
 static float g_Shade = 1.0;
 static float g_Lift = 0.0;
 static float g_Glow = 0.0;
@@ -679,6 +689,109 @@ float StudioPipe(float2 o, float2 d, float2 mid, float r, float pixel, out float
     return t > 0.0 ? cover : 0.0;
 }
 
+float2 PicAt(float2 at, out float deep)
+{
+    float3 p = float3(at, 1.0);
+    deep = dot(StPicW.xyz, p);
+    return float2(dot(StPicU.xyz, p), dot(StPicV.xyz, p)) / max(deep, 0.00001);
+}
+
+// Back onto the screen from outside of it, like in a mirror at its edge.
+float2 PicFold(float2 at)
+{
+    return 1.0 - abs(1.0 - frac(at * 0.5) * 2.0);
+}
+
+// How blurry it is at this height of the picture. The ground goes from your feet to the horizon, so like with a real lens
+// the blur grows evenly up to there, and everything above is far away.
+float PicSoft(float v)
+{
+    float gone = saturate((StPicDeep.y - v) / max(StPicDeep.y - StPicDeep.x, 0.001));
+    return StPicLook.z + StPicDeep.z * gone;
+}
+
+// The picture at a place on the screen, times how much of it is there.
+float4 PicColor(float2 at)
+{
+    bool on = all(at >= 0.0) && all(at <= 1.0);
+    // (half the size is only good enough where it's really blurry)
+    float there;
+    if (StPicLook.x > 1.5 && on && PicSoft(PicAt(at, there).y) * ScreenSize.y > 14.0)
+        return StBlurTex.SampleLevel(StSmooth, at * ScreenSize * 0.5 / floor((ScreenSize + 1.0) * 0.5), 0);
+    float deep;
+    float2 uv = PicAt(at, deep);
+    // (water shows what's next to the screen too)
+    if (!on && (deep <= 0.0001 || any(uv < 0.0) || any(uv > 1.0)))
+    {
+        at = PicFold(at);
+        uv = PicAt(at, deep);
+        on = true;
+    }
+    float2 size = float2(StPicU.w, StPicV.w);
+    float2 dx = (float2(StPicU.x, StPicV.x) - uv * StPicW.x) / max(deep, 0.00001) / ScreenSize.x;
+    float2 dy = (float2(StPicU.y, StPicV.y) - uv * StPicW.y) / max(deep, 0.00001) / ScreenSize.y;
+    float a = length(dx * size), b = length(dy * size);
+    float lod = log2(max(min(max(a, b), min(a, b) * 2.0), 1.0));
+    float soft = PicSoft(uv.y);
+    if (soft < 0.0005)
+    {
+        if (deep <= 0.0001)
+            return float4(0, 0, 0, 0);
+        float2 into = saturate(min(uv, 1.0 - uv) / max(abs(dx) + abs(dy), 0.0000001) + 0.5);
+        float cover = into.x * into.y;
+        return cover > 0.0 ? float4(StPicTex.SampleLevel(StSmooth, saturate(uv), lod).rgb, 1) * cover : float4(0, 0, 0, 0);
+    }
+    float2 ring = float2(ScreenSize.y / ScreenSize.x, 1.0) * soft;
+    lod = deep > 0.0001 ? max(lod, log2(max(max(a, b) * ScreenSize.y * soft * 0.35, 1.0))) : 0.0;
+    lod = min(lod, 8.0);
+    float4 sum = float4(0, 0, 0, 0);
+    float all_ = 0.0;
+    [loop] for (int t = 0; t < 32; t++)
+    {
+        float turn = t * 2.39996;
+        float2 to = at + float2(cos(turn), sin(turn)) * ring * sqrt((t + 0.5) / 32.0);
+        float far;
+        float2 look = PicAt(on ? PicFold(to) : to, far);
+        if (far > 0.0001 && all(look >= -0.0001) && all(look <= 1.0001))
+        {
+            // Lamps and the sky between leaves count for more, so they grow into soft discs.
+            float3 c = StPicTex.SampleLevel(StSmooth, saturate(look), lod).rgb;
+            float glow = 1.0 + StPicDeep.w * 14.0 * pow(saturate(dot(c, float3(0.299, 0.587, 0.114))), 6.0);
+            sum += float4(c * glow, glow);
+            all_ += 1.0;
+        }
+    }
+    return sum.a > 0.0 ? float4(sum.rgb / sum.a, 1) * (all_ / 32.0) : float4(0, 0, 0, 0);
+}
+
+// Your lights on it, as if it was a painted wall standing there.
+float3 PicLights(float3 from, float3 dir)
+{
+    float3 n = StPicWallWay.xyz;
+    float down = dot(dir, n);
+    float t = abs(down) > 0.00001 ? dot(StPicWall.xyz - from, n) / down : -1.0;
+    if (t <= 0.0)
+        return float3(0, 0, 0);
+    float3 p = from + dir * t;
+    float side = down < 0.0 ? 1.0 : -1.0; // the side you're looking at
+    float3 sum = float3(0, 0, 0);
+    int many = (int)StPicLook.y;
+    [loop] for (int i = 0; i < many; i++)
+    {
+        float3 to = StLitAt[i].xyz - p;
+        float far = length(to);
+        float reach = StLitAt[i].w;
+        if (far >= reach)
+            continue;
+        to /= max(far, 0.001);
+        float straight = saturate(dot(to, n) * side * 0.8 + 0.2);
+        float fall = pow(1.0 - far / reach, StLitColor[i].w);
+        float cone = StLitWay[i].w < -1.5 ? 1.0 : smoothstep(StLitWay[i].w, lerp(StLitWay[i].w, 1.0, 0.45), dot(-to, StLitWay[i].xyz));
+        sum += StLitColor[i].rgb * straight * fall * cone;
+    }
+    return sum;
+}
+
 // What's at this place on the screen, or (in the water) where this ray goes.
 void StudioRay(float2 at, float3 from, float3 dir)
 {
@@ -690,24 +803,9 @@ void StudioRay(float2 at, float3 from, float3 dir)
     g_Rig = float4(0, 0, 0, 0);
     if (StPicLook.x > 0.5)
     {
-        float2 uv = 0.5 + StPic.zw + (at - 0.5) * StPic.xy;
-        float lod = max(log2(StPicLook.y / ScreenSize.y), 0.0);
-        if (StPicLook.x > 1.5 && all(at >= 0.0) && all(at <= 1.0))
-            g_Pic = float4(StBlurTex.SampleLevel(StSmooth, at * ScreenSize * 0.5 / floor((ScreenSize + 1.0) * 0.5), 0).rgb * StPicLook.w, 1);
-        else if (StPicLook.z < 0.0005)
-            g_Pic = float4(StPicTex.SampleLevel(StSmooth, uv, lod).rgb * StPicLook.w, 1);
-        else
-        {
-            float3 sum = float3(0, 0, 0);
-            float2 ring = float2(ScreenSize.y / ScreenSize.x, 1.0) * StPic.xy * StPicLook.z;
-            lod = max(lod, log2(max(StPicLook.y * StPicLook.z * 0.35, 1.0)));
-            [loop] for (int t = 0; t < 32; t++)
-            {
-                float turn = t * 2.39996;
-                sum += StPicTex.SampleLevel(StSmooth, uv + float2(cos(turn), sin(turn)) * ring * sqrt((t + 0.5) / 32.0), lod).rgb;
-            }
-            g_Pic = float4(sum / 32.0 * StPicLook.w, 1);
-        }
+        g_Pic = PicColor(at);
+        g_Pic.rgb *= StPicLook.w;
+        g_Lit = StPicLook.y > 0.5 && g_Pic.a > 0.0 ? PicLights(from, dir) : float3(0, 0, 0);
     }
 
     if (StGlow.w > 0.0)
@@ -884,8 +982,14 @@ void StudioAt(float2 at)
 
 float3 StudioColor(float3 c, int2 px)
 {
-    if (g_Pic.a > 0.5)
-        c = g_Pic.rgb;
+    float3 pic = g_Pic.rgb;
+    if (StPicLook.y > 0.5 && g_Pic.a > 0.0)
+    {
+        // Light can only bring out what's there: dark things stay dark, and nothing burns out.
+        float3 paint = pic / (g_Pic.a * max(StPicLook.w, 0.05));
+        pic = (1.0 - (1.0 - saturate(pic / g_Pic.a)) * exp(-paint * g_Lit)) * g_Pic.a;
+    }
+    c = c * (1.0 - g_Pic.a) + pic;
     c = saturate(c * g_Shade + g_Lift * (1.0 - c));
     c = 1.0 - (1.0 - c) * (1.0 - saturate(StGlow.rgb * g_Glow));
     c = lerp(c, StShadowCol.rgb, saturate(g_Dark));

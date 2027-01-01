@@ -367,9 +367,15 @@ public class ActionTimelineCapability : ActorCharacterCapability
 
         try
         {
-            if(resetSpeedAfterAction)
-                await _framework.RunOnTick(() => { }, delayTicks: 2);
-            _resetting--;
+            try
+            {
+                if(resetSpeedAfterAction)
+                    await _framework.RunOnTick(() => { }, delayTicks: 2);
+            }
+            finally
+            {
+                _resetting--; // or the next pose would count this one forever, and never let them move again
+            }
             if(resetSpeedAfterAction && _resetting == 0) // the last one starts them up again
                 await _framework.RunOnFrameworkThread(() =>
                 {

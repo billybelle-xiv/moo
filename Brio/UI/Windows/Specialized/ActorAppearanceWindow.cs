@@ -133,7 +133,7 @@ public class ActorAppearanceWindow : Window, IDisposable
                     }
                 }
             }
-            catch(Exception ex) { Brio.Log.Error(ex, "Error drawing customize pane"); }
+            catch(Exception ex) { global::Brio.Core.HookGuard.Caught(ex, "drawing the customize pane"); } // (not every frame)
         }
         else
         {

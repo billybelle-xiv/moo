@@ -126,11 +126,11 @@ public class LightEditor
         {
             case LightType.SpotLight:
                 ImBrio.CenterNextElementWithPadding(15);
-                ImBrio.FillSlider("###lightAngle"u8, ref light->SpotLightAngleDegrees, 0.0f, 180.0f, "%0.0f Degrees"u8);
+                ImBrio.FillSlider("###lightAngle"u8, ref light->SpotLightAngleDegrees, 0.0f, 180.0f, "%0.0f Degrees"u8, ImGuiSliderFlags.AlwaysClamp);
                 ImBrio.AttachToolTip("Spot Light Angle");
 
                 ImBrio.CenterNextElementWithPadding(15);
-                ImBrio.FillSlider("###lightSmothing"u8, ref light->AngularFalloffDegrees, 0.0f, 180.0f, "%0.0f Degrees"u8);
+                ImBrio.FillSlider("###lightSmothing"u8, ref light->AngularFalloffDegrees, 0.0f, 180.0f, "%0.0f Degrees"u8, ImGuiSliderFlags.AlwaysClamp);
                 ImBrio.AttachToolTip("Spot Light Smoothing");
                 break;
 
@@ -153,7 +153,7 @@ public class LightEditor
                 }
 
                 ImBrio.CenterNextElementWithPadding(15);
-                ImBrio.FillSlider("###lightAngleSlider"u8, ref light->AngularFalloffDegrees, 0.0f, 180.0f, "%0.0f Degrees"u8);
+                ImBrio.FillSlider("###lightAngleSlider"u8, ref light->AngularFalloffDegrees, 0.0f, 180.0f, "%0.0f Degrees"u8, ImGuiSliderFlags.AlwaysClamp);
                 ImBrio.AttachToolTip("Flat Light Falloff");
                 break;
         }
@@ -315,9 +315,9 @@ public class LightEditor
             if(fx.Effect != 0)
             {
                 ImGui.SetNextItemWidth(-1);
-                ImBrio.FillSlider("###light_fx_speed", ref fx.Speed, 0.1f, 4f, "Speed %.2f", ImGuiSliderFlags.Logarithmic);
+                ImBrio.FillSlider("###light_fx_speed", ref fx.Speed, 0.1f, 4f, "Speed %.2f", ImGuiSliderFlags.Logarithmic | ImGuiSliderFlags.AlwaysClamp);
                 ImGui.SetNextItemWidth(-1);
-                ImBrio.FillSlider("###light_fx_amount", ref fx.Amount, 0f, 2f, "Amount %.2f");
+                ImBrio.FillSlider("###light_fx_amount", ref fx.Amount, 0f, 2f, "Amount %.2f", ImGuiSliderFlags.AlwaysClamp);
                 if(LightFx.UsesSecondColor(fx.Effect))
                 {
                     var c2 = Vector3.SquareRoot(fx.Color2 / 6);
@@ -349,11 +349,11 @@ public class LightEditor
             if(fx.Motion != 0)
             {
                 ImGui.SetNextItemWidth(-1);
-                ImBrio.FillSlider("###light_motion_time", ref fx.MotionTime, 0.5f, 30f, "One round: %.1f s", ImGuiSliderFlags.Logarithmic);
+                ImBrio.FillSlider("###light_motion_time", ref fx.MotionTime, 0.5f, 30f, "One round: %.1f s", ImGuiSliderFlags.Logarithmic | ImGuiSliderFlags.AlwaysClamp);
                 if(fx.Motion != 1)
                 {
                     ImGui.SetNextItemWidth(-1);
-                    ImBrio.FillSlider("###light_motion_size", ref fx.MotionSize, 0.02f, 5f, "How far: %.2f m", ImGuiSliderFlags.Logarithmic);
+                    ImBrio.FillSlider("###light_motion_size", ref fx.MotionSize, 0.02f, 5f, "How far: %.2f m", ImGuiSliderFlags.Logarithmic | ImGuiSliderFlags.AlwaysClamp);
                 }
                 ImBrio.Checkbox("Other way around###light_motion_back", ref fx.MotionBack);
                 if(!fx.Aim)
@@ -413,7 +413,7 @@ public class LightEditor
         bool changed = false;
 
         ImGui.SetNextItemWidth(-1);
-        if(ImBrio.FillSlider("###light_kelvin", ref fx.Kelvin, 1500f, 12000f, $"%.0fK  ({LightCol.KelvinName(fx.Kelvin)})"))
+        if(ImBrio.FillSlider("###light_kelvin", ref fx.Kelvin, 1500f, 12000f, $"%.0fK  ({LightCol.KelvinName(fx.Kelvin)})", ImGuiSliderFlags.AlwaysClamp))
             changed = true;
         ImBrio.AttachToolTip("Color temperature, like on a real light: 1900K candle, 2700K home lamp, 3200K tungsten,\n4300K golden hour, 5600K daylight, 6500K overcast, 8000K+ shade and blue hour.");
 
@@ -460,7 +460,7 @@ public class LightEditor
         if(fx.Gel >= 0)
         {
             ImGui.SetNextItemWidth(-1);
-            if(ImBrio.FillSlider("###light_gel_strength", ref fx.GelStrength, 0.1f, 1f, $"{gels[fx.Gel].Name}: strength %.2f"))
+            if(ImBrio.FillSlider("###light_gel_strength", ref fx.GelStrength, 0.1f, 1f, $"{gels[fx.Gel].Name}: strength %.2f", ImGuiSliderFlags.AlwaysClamp))
                 changed = true;
             ImBrio.AttachToolTip("1/4, 1/2 or full strength, like stacking real gels.");
         }

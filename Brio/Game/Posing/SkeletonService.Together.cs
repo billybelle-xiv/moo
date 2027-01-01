@@ -79,6 +79,14 @@ public unsafe partial class SkeletonService
         {
             LogProblem(ex, "putting poses on top of another plugin's");
         }
+        try
+        {
+            HoldPoses();
+        }
+        catch(Exception ex)
+        {
+            LogProblem(ex, "holding poses for a screenshot");
+        }
         return result;
     }
 

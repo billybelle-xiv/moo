@@ -720,7 +720,7 @@ public class WorldObjectWidget(WorldObjectTransformCapability worldcap) : Widget
 
         ImBrio.CenterNextElementWithPadding(5);
         var transparency = 1f - furniture.Transparency;
-        if(ImBrio.FillSlider("###furniture_transparency", ref transparency, 1f, 0f, "%.2f"))
+        if(ImBrio.FillSlider("###furniture_transparency", ref transparency, 1f, 0f, "%.2f", ImGuiSliderFlags.AlwaysClamp))
         {
             furniture.SetTransparency(1f - transparency);
         }

@@ -9,6 +9,7 @@ using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Plugin.Services;
 using Microsoft.Extensions.DependencyInjection;
 using System;
+using System.Collections.Generic;
 
 using NativeCharacter = FFXIVClientStructs.FFXIV.Client.Game.Character.Character;
 
@@ -132,8 +133,12 @@ public unsafe class EntityActorManager : IDisposable
         }
     }
 
+    // New ones we still have to look at. One that's gone again within the same frame must not be touched: its memory is someone else's then.
+    private readonly HashSet<nint> _arriving = [];
+
     private void OnCharacterDestroyed(NativeCharacter* chara)
     {
+        _arriving.Remove((nint)chara);
         var go = _objects.CreateObjectReference((nint)chara);
         if(go != null)
             DetachActor(go);
@@ -142,8 +147,11 @@ public unsafe class EntityActorManager : IDisposable
     private void OnCharacterInitialized(NativeCharacter* chara)
     {
         // We wait for one frame on create to ensure that the actor is fully initialized
+        _arriving.Add((nint)chara);
         _framework.RunOnTick(() =>
         {
+            if(!_arriving.Remove((nint)chara))
+                return;
             var go = _objects.CreateObjectReference((nint)chara);
             if(go != null)
                 AttachActor(go, _entityManager.EntityManagerContainer);

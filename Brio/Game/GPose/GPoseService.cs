@@ -192,16 +192,23 @@ public unsafe class GPoseService : MediatorSubscriberBase
     {
         _exitGPoseHook.Original.Invoke(uiModule);
 
-        HandleGPoseStateChange(false);
+        ChangeSafely(false);
     }
 
     private bool EnteringGPoseDetour(UIModule* uiModule)
     {
         bool didEnter = _enterGPoseHook.Original.Invoke(uiModule);
 
-        HandleGPoseStateChange(didEnter);
+        ChangeSafely(didEnter);
 
         return didEnter;
+    }
+
+    // (the game itself is waiting for us here)
+    private void ChangeSafely(bool inGPose)
+    {
+        try { HandleGPoseStateChange(inGPose); }
+        catch(Exception ex) { global::Brio.Core.HookGuard.Caught(ex, inGPose ? "opening GPose" : "closing GPose"); }
     }
 
     private nint GPoseMouseEventDetour(nint a1, nint a2, nint a3)

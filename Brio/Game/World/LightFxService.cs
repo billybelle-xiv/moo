@@ -280,7 +280,8 @@ public unsafe class LightFxService : IDisposable
             Effect = dto.Effect, Speed = dto.Speed, Amount = dto.Amount, Color2 = dto.Color2,
             Follow = dto.Follow, Aim = dto.Aim, TargetName = dto.TargetName, Bone = dto.Bone,
             Offset = dto.Offset, HasOffset = dto.HasOffset,
-            Role = dto.Role, Kelvin = dto.Kelvin, Tint = dto.Tint, Gel = dto.Gel, GelStrength = dto.GelStrength,
+            // (a scene from a newer version can have a gel this one doesn't know: the light's window couldn't be drawn then)
+            Role = dto.Role, Kelvin = dto.Kelvin, Tint = dto.Tint, Gel = dto.Gel < LightColors.Gels.Length ? dto.Gel : -1, GelStrength = dto.GelStrength,
             Motion = Math.Clamp(dto.Motion, 0, MotionNames.Length - 1), MotionTime = dto.MotionTime, MotionSize = dto.MotionSize, MotionBack = dto.MotionBack,
             MovedWhenSaved = dto.Motion != 0 ? dto.MotionMoved : null,
         };

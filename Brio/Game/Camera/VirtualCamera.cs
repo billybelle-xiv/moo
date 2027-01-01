@@ -41,6 +41,9 @@ public unsafe partial class VirtualCamera
     // BillyBrio: this camera's post frame (shape, size, position...), saved with the camera in scenes.
     public CameraFrameSettings? Frame { get; set; }
 
+    // BillyBrio: its own depth of field, saved with it too.
+    public global::Brio.Game.World.CameraLensSettings? Lens { get; set; }
+
     // BillyBrio: how this camera moves in clips.
     public DollySettings? Dolly { get; set; }
 

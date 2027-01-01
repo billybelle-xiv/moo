@@ -17,7 +17,7 @@ public partial class BillydropWidget
     {
         now = value;
         ImGui.SetNextItemWidth(SliderWidth);
-        bool changed = ImBrio.FillSlider(label, ref now, min, max, format);
+        bool changed = ImBrio.FillSlider(label, ref now, min, max, format, ImGuiSliderFlags.AlwaysClamp);
         ImBrio.AttachToolTip(tip);
         return changed;
     }
@@ -55,22 +55,22 @@ public partial class BillydropWidget
             ImGui.TextColored(new Vector4(1f, 0.5f, 0.5f, 1f), FlatBackgroundRenderer.PictureTrouble);
         if(s.PicturePath.Length > 0)
         {
-            if(Slider("Zoom###flatbg_pic_zoom", s.PictureZoom, 1f, 4f, "%.2fx", "1 = it just covers the screen.", out var zoom))
-                s.PictureZoom = zoom;
-            if(Slider("Left / Right###flatbg_pic_x", s.PictureX, -1f, 1f, "%.2f", "Which side of it you see, when it's wider than the screen or zoomed in.", out var x))
-                s.PictureX = x;
-            if(Slider("Up / Down###flatbg_pic_y", s.PictureY, -1f, 1f, "%.2f", "Which part of it you see, when it's taller than the screen or zoomed in.", out var y))
-                s.PictureY = y;
-            if(Slider("Blur###flatbg_pic_blur", s.PictureBlur, 0f, 1f, "%.2f", "Out of focus, like behind someone in a real photo. A little makes your character stand out.", out var blur))
-                s.PictureBlur = blur;
+            DrawPicturePlace(s);
+            DrawPictureDepth(s);
             if(Slider("Brightness###flatbg_pic_light", s.PictureBrightness, 0f, 2f, "%.2f", "Darker or lighter, to match the light on your character.", out var light))
                 s.PictureBrightness = light;
+            if(Slider("Your lights###flatbg_pic_lit", s.PictureLit, 0f, 2f, "%.2f", "How much the lights you set up in BillyBrio shine on the picture: color, place, reach and flicker.\nLike on a painted wall behind your characters, so a light has to reach that far.\nMake the picture darker with Brightness first and it shows a lot better.", out var lit))
+                s.PictureLit = Math.Clamp(lit, 0f, 4f);
             bool flip = s.PictureFlip;
             if(ImBrio.Checkbox("Mirrored###flatbg_pic_flip", ref flip))
                 s.PictureFlip = flip;
             ImGui.SameLine();
             if(ImGui.SmallButton("Reset picture###flatbg_pic_reset"))
-                (s.PictureZoom, s.PictureX, s.PictureY, s.PictureBlur, s.PictureBrightness, s.PictureFlip) = (1f, 0f, 0f, 0f, 1f, false);
+            {
+                (s.PictureZoom, s.PictureMoveX, s.PictureMoveY, s.PictureBlur, s.PictureBrightness, s.PictureFlip) = (1f, 0f, 0f, 0f, 1f, false);
+                (s.PictureYaw, s.PicturePitch, s.PictureRoll, s.PictureInWorld, s.PicturePlaced) = (0f, 0f, 0f, false, false);
+                (s.PictureDepth, s.PictureHorizon, s.PictureSharp, s.PictureGlow, s.PictureLit) = (0f, 0.5f, 1f, 0.4f, 0f);
+            }
         }
         ImGui.Unindent();
     }

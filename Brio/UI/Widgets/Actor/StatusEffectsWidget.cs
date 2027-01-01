@@ -61,7 +61,7 @@ public class StatusEffectsWidget(StatusEffectCapability capability) : Widget<Sta
             }
         }
 
-        bool isSelectedPlaying = _selectedStatus != 0 && statuses.Count((i) => _selectedStatus == i.RowId) > 0;
+        bool isSelectedPlaying = _selectedStatus != 0 && statuses.Any((i) => _selectedStatus == i.RowId);
         bool canAdd = _selectedStatus != 0;
 
         ImGui.SetNextItemWidth(ImGui.CalcTextSize("XXXXXXX").X);

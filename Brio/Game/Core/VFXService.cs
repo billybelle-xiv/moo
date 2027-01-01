@@ -79,6 +79,12 @@ public unsafe class VFXService : MediatorSubscriberBase
         _vfxResourceLoadDetour = hooking.HookFromAddress<VfxResourceLoadDelegate>(passVFXAddr, VfxResourceLoadDetour);
         _vfxResourceLoadDetour.Enable();
 
+        // BillyBrio: effects of people who aren't in your scene don't even start.
+        _actorEffectHook = hooking.HookFromAddress<ActorEffectDelegate>(vfxCreateAddress, ActorEffectDetour);
+        _actorEffectHook.Enable();
+        _worldEffectHook = hooking.HookFromAddress<VfxObject.Delegates.Create>((nint)VfxObject.Addresses.Create.Value, WorldEffectDetour);
+        _worldEffectHook.Enable();
+
         // BillyBrio: for the scrubber. Without these it still works, but sparks land somewhere else each time.
         if(scanner.TryScanText("40 53 48 81 EC ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 84 24 ?? ?? ?? ?? F6 81 C4 00 00 00 01", out var startAddr)
             && scanner.TryScanText("E8 ?? ?? ?? ?? 83 3D ?? ?? ?? ?? 0F F3 0F 10 35 ?? ?? ?? ?? 77", out var engineAddr))
@@ -89,6 +95,41 @@ public unsafe class VFXService : MediatorSubscriberBase
         }
         else
             Brio.Log.Warning("[Effects] The scrubber can't keep the sparks in place with this version of the game.");
+    }
+
+    // BillyBrio: spells, teleports and emote effects of other people. They aren't among the things in the world that can be hidden
+    // afterwards, and some go on by themselves for a while. So theirs get a file that doesn't exist, and the game draws nothing.
+    private delegate VfxData* ActorEffectDelegate(byte* path, NativeGameObject* caster, NativeGameObject* target, float a4, byte a5, ushort a6, byte a7);
+    private readonly Hook<ActorEffectDelegate> _actorEffectHook;
+    private readonly Hook<VfxObject.Delegates.Create> _worldEffectHook;
+    private static ReadOnlySpan<byte> NoEffect => "vfx/path/nothing.avfx\0"u8;
+    private int _keptAway;
+
+    private VfxData* ActorEffectDetour(byte* path, NativeGameObject* caster, NativeGameObject* target, float a4, byte a5, ushort a6, byte a7)
+    {
+        bool away = false;
+        try
+        {
+            away = _gPoseService.IsGPosing && global::Brio.Game.Actor.OverworldHideService.Instance?.KeepsEffectsAway(caster != null ? caster : target) == true;
+            if(away && ++_keptAway % 50 == 1)
+                Brio.Log.Debug($"[Effects] Kept {_keptAway} effects of people outside your scene away.");
+        }
+        catch(Exception ex)
+        {
+            Brio.Log.Debug(ex, "[Effects] Couldn't tell whose effect this is.");
+        }
+        if(!away)
+            return _actorEffectHook.Original(path, caster, target, a4, a5, a6, a7);
+        fixed(byte* nothing = NoEffect)
+            return _actorEffectHook.Original(nothing, caster, target, a4, a5, a6, a7);
+    }
+
+    private VfxObject* WorldEffectDetour(InteropGenerator.Runtime.CStringPointer path, InteropGenerator.Runtime.CStringPointer pool)
+    {
+        var made = _worldEffectHook.Original(path, pool);
+        if(_gPoseService.IsGPosing)
+            global::Brio.Game.Actor.OverworldHideService.Instance?.EffectStarted();
+        return made;
     }
 
     // BillyBrio: every effect in the game takes its random numbers from the same place, one after another. A scrubbed one starts over
@@ -110,9 +151,14 @@ public unsafe class VFXService : MediatorSubscriberBase
         var random = (uint*)(engine + RandomPlace);
         var (a, b, c, d) = (random[0], random[1], random[2], random[3]);
         (random[0], random[1], random[2], random[3]) = (123456789, 362436069, 521288629, seed | 1);
-        var result = _vfxStartHook!.Original(instance);
-        (random[0], random[1], random[2], random[3]) = (a, b, c, d);
-        return result;
+        try
+        {
+            return _vfxStartHook!.Original(instance);
+        }
+        finally
+        {
+            (random[0], random[1], random[2], random[3]) = (a, b, c, d); // everyone else's sparks, whatever happens
+        }
     }
 
     //
@@ -270,6 +316,8 @@ public unsafe class VFXService : MediatorSubscriberBase
     {
         _vfxResourceLoadDetour?.Dispose();
         _vfxStartHook?.Dispose();
+        _actorEffectHook?.Dispose();
+        _worldEffectHook?.Dispose();
         base.Dispose();
     }
 }

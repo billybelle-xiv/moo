@@ -286,7 +286,8 @@ float4 PSProps(float4 pos : SV_Position) : SV_Target
     // ---------- BillyBrio background bloom ----------
     public volatile bool WantBloom;     // on this frame
     public volatile bool WantParticles; // on this frame (drawn right after the bloom)
-    private bool WantFinishing => WantBloom || WantParticles;
+    public volatile bool WantLens;      // on this frame (BillyBrio's depth of field, before the bloom)
+    private bool WantFinishing => WantBloom || WantParticles || WantLens;
     public volatile bool BloomDone;     // already drawn this frame (both)
     public bool SeesFrameEnd => _present != null;
     private bool _presenting;           // the game is showing the frame (ReShade and Dalamud draw in here)
@@ -304,6 +305,16 @@ float4 PSProps(float4 pos : SV_Position) : SV_Target
         try
         {
             stoodBy = StandBy(c, &gameShader);
+            if(WantLens)
+                LensBlur.Instance?.Apply(c, screenPicture);
+        }
+        catch(Exception ex)
+        {
+            WantLens = false;
+            LensBlur.Instance?.Stop(ex);
+        }
+        try
+        {
             if(WantBloom)
                 BackgroundBloom.Instance?.Apply(c, screenPicture);
         }

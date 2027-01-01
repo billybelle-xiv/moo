@@ -196,7 +196,7 @@ public class PenumbraService : BrioIPC
     public Dictionary<Guid, string> GetCollections()
     {
         if(IsAvailable == false)
-            return null!;
+            return []; // (Penumbra was switched off while the list was open)
 
         return _penumbraGetCollections.Invoke();
     }

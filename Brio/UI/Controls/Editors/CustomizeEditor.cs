@@ -342,7 +342,8 @@ public class CustomizeEditor()
             }
         }
 
-        if(ImBrio.DrawIconSelectorPopup("hair_style_popup", hairStyles.Where(x => x.FeatureID > 0).Select(x => new ImBrio.IconSelectorEntry(x.FeatureID, x.Icon)).ToArray(), ref currentHairIdx, columns: 6, iconSize: IconSize))
+        // (the list is only put together while it's open)
+        if(ImGui.IsPopupOpen("hair_style_popup") && ImBrio.DrawIconSelectorPopup("hair_style_popup", hairStyles.Where(x => x.FeatureID > 0).Select(x => new ImBrio.IconSelectorEntry(x.FeatureID, x.Icon)).ToArray(), ref currentHairIdx, columns: 6, iconSize: IconSize))
         {
             customize.HairStyle = (byte)Math.Clamp(currentHairIdx, 0, 255);
             madeChange |= true;
@@ -481,7 +482,7 @@ public class CustomizeEditor()
             }
         }
 
-        if(ImBrio.DrawIconSelectorPopup("face_paint_popup", facePaints.Where(x => x.FeatureID > 0).Select(x => new ImBrio.IconSelectorEntry(x.FeatureID, x.Icon)).ToArray(), ref currentFacepaintIdx, columns: 6, iconSize: IconSize, fallbackImage: "Images.Head.png"))
+        if(ImGui.IsPopupOpen("face_paint_popup") && ImBrio.DrawIconSelectorPopup("face_paint_popup", facePaints.Where(x => x.FeatureID > 0).Select(x => new ImBrio.IconSelectorEntry(x.FeatureID, x.Icon)).ToArray(), ref currentFacepaintIdx, columns: 6, iconSize: IconSize, fallbackImage: "Images.Head.png"))
         {
             customize.RealFacepaint = (byte)Math.Clamp(currentFacepaintIdx, 0, 127); // (the last bit is the flip)
             madeChange |= true;

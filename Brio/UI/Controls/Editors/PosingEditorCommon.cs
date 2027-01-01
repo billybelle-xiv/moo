@@ -9,6 +9,7 @@ using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.Utility.Raii;
 using OneOf.Types;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 
@@ -123,10 +124,7 @@ public static class PosingEditorCommon
             {
                 ImGui.Separator();
 
-                var childCategories = filter.AllCategories
-                    .Where(c => c.Type is BoneCategories.BoneCategoryTypes.Filter &&
-                               category.Bones.Contains(c.Id))
-                    .ToList();
+                var childCategories = ChildrenOf(filter, category);
 
                 int enabledCount = childCategories.Count(c => filter.IsCategoryEnabled(c));
                 sbyte tristateValue = enabledCount == childCategories.Count ? (sbyte)1 :
@@ -186,6 +184,16 @@ public static class PosingEditorCommon
         }
     }
 
+    // These never change, and the list was put together again for every group, every frame.
+    private static readonly Dictionary<BoneCategories.BoneCategory, List<BoneCategories.BoneCategory>> s_children = [];
+
+    private static List<BoneCategories.BoneCategory> ChildrenOf(BoneFilter filter, BoneCategories.BoneCategory parent)
+    {
+        if(!s_children.TryGetValue(parent, out var children))
+            s_children[parent] = children = [.. filter.AllCategories.Where(c => c.Type is BoneCategories.BoneCategoryTypes.Filter && parent.Bones.Contains(c.Id))];
+        return children;
+    }
+
     private static void UpdateParentCategoryState(BoneFilter filter, BoneCategories.BoneCategory childCategory)
     {
         var parentCategory = filter.AllCategories.FirstOrDefault(c =>
@@ -194,10 +202,7 @@ public static class PosingEditorCommon
 
         if(parentCategory != null)
         {
-            var childCategories = filter.AllCategories
-                .Where(c => c.Type is BoneCategories.BoneCategoryTypes.Filter &&
-                           parentCategory.Bones.Contains(c.Id))
-                .ToList();
+            var childCategories = ChildrenOf(filter, parentCategory);
 
             bool allEnabled = childCategories.All(c => filter.IsCategoryEnabled(c));
             bool allDisabled = childCategories.All(c => !filter.IsCategoryEnabled(c));

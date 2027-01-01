@@ -404,6 +404,8 @@ public class ActorAppearanceCapability : ActorCharacterCapability
         var activeProfile = GetActiveProfile();
         if(activeProfile is not null)
         {
+            // One that isn't in your list (from a sync plugin, or only for now) had no name: then this was looked up again in every frame.
+            SelectedDesign = ("Not one of yours", activeProfile.Value);
             foreach(IPCProfileDataTuple item in profiles)
             {
                 if(item.UniqueId == activeProfile.Value)
@@ -617,6 +619,8 @@ public class ActorAppearanceCapability : ActorCharacterCapability
     {
         _framework.RunOnTick(() =>
         {
+            if(!Entity.IsAttached || !Character.IsValid())
+                return; // removed in the meantime
             Character.Native()->Timeline.TimelineSequencer.PlayTimeline(5616);
         }, delayTicks: 5);
     }
@@ -677,5 +681,6 @@ public class ActorAppearanceCapability : ActorCharacterCapability
         ResetCollection(redraw: !GameObject.IsGPose()); // (GPose's own actors are about to go)
         ResetProfile();
         _ = ResetAppearance();
+        base.Dispose();
     }
 }

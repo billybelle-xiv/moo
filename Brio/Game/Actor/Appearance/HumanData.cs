@@ -27,34 +27,48 @@ public class HumanData
     public uint[] GetSkinColors(Tribes tribe, Genders gender)
     {
         var start = GetTribeSkinStartIndex(tribe, gender);
-        return _rawColors[start..(start + SkinLength)];
+        return Keep(start, () => Part(start, SkinLength));
     }
 
     //TODO fix (ken) Hrothgar are wrong here (I give up, look above)
     public uint[] GetHairColors(Tribes tribe, Genders gender)
     {
         var start = GetTribeHairStartIndex(tribe, gender);
-        return [.. _rawColors[start..(start + HairLength)].Where(x => x != NeutralHair)];
+        return Keep(start, () => [.. Part(start, HairLength).Where(x => x != NeutralHair)]);
     }
 
-    public uint[] GetHairHighlightColors() => [.. _rawColors[256..(256 + HairLength)].Where(x => x != NeutralHair)];
+    // (a character without a real race, like some monsters, has no colors in here: that used to stop the appearance window)
+    private uint[] Part(int start, int length) => start >= 0 && start + length <= _rawColors.Length ? _rawColors[start..(start + length)] : [];
 
-    public uint[] GetEyeColors() => _rawColors[0..192];
+    public uint[] GetHairHighlightColors() => Keep(256, () => [.. _rawColors[256..(256 + HairLength)].Where(x => x != NeutralHair)]);
+
+    public uint[] GetEyeColors() => Keep(0, () => _rawColors[0..192]);
+
+    // These lists never change. The appearance window asked for a fresh copy of each of them, several times in every frame.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, uint[]> _kept = new();
+
+    private uint[] Keep(int which, Func<uint[]> make) => _kept.TryGetValue(which, out var had) ? had : _kept[which] = make();
 
     public uint[] GetFacepaintColors()
     {
-        var colors = new uint[224];
-        _rawColors[512..608].CopyTo(colors, 0);
-        _rawColors[640..736].CopyTo(colors, 128);
-        return colors;
+        return Keep(-1, () =>
+        {
+            var colors = new uint[224];
+            _rawColors[512..608].CopyTo(colors, 0);
+            _rawColors[640..736].CopyTo(colors, 128);
+            return colors;
+        });
     }
 
     public uint[] GetLipColors()
     {
-        var colors = new uint[224];
-        _rawColors[512..608].CopyTo(colors, 0);
-        _rawColors[1792..1888].CopyTo(colors, 128);
-        return colors;
+        return Keep(-2, () =>
+        {
+            var colors = new uint[224];
+            _rawColors[512..608].CopyTo(colors, 0);
+            _rawColors[1792..1888].CopyTo(colors, 128);
+            return colors;
+        });
     }
 
     // based on info from https://github.com/imchillin/Anamnesis/blob/af766e20c028ed552c354ecb23d82b6d0218f12d/Anamnesis/Actor/Utilities/ColorData.cs

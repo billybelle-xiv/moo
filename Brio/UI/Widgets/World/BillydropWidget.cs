@@ -301,7 +301,7 @@ public partial class BillydropWidget(BillydropCapability capability) : Widget<Bi
         {
             float angle = s.GradientAngle;
             ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - (90 * ImGuiHelpers.GlobalScale));
-            if(ImBrio.FillSlider("Angle###flatbg_grad_angle", ref angle, -180f, 180f, "%.0f°"))
+            if(ImBrio.FillSlider("Angle###flatbg_grad_angle", ref angle, -180f, 180f, "%.0f°", ImGuiSliderFlags.AlwaysClamp))
                 s.GradientAngle = angle;
             ImBrio.AttachToolTip("0° = first color at the top, second at the bottom. 90° = left to right.");
         }
@@ -309,33 +309,33 @@ public partial class BillydropWidget(BillydropCapability capability) : Widget<Bi
         {
             float cx = s.GradientCenterX, cy = s.GradientCenterY;
             ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - (90 * ImGuiHelpers.GlobalScale));
-            if(ImBrio.FillSlider("Center left/right###flatbg_grad_cx", ref cx, 0f, 1f, "%.2f"))
+            if(ImBrio.FillSlider("Center left/right###flatbg_grad_cx", ref cx, 0f, 1f, "%.2f", ImGuiSliderFlags.AlwaysClamp))
                 s.GradientCenterX = cx;
             ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - (90 * ImGuiHelpers.GlobalScale));
-            if(ImBrio.FillSlider("Center up/down###flatbg_grad_cy", ref cy, 0f, 1f, "%.2f"))
+            if(ImBrio.FillSlider("Center up/down###flatbg_grad_cy", ref cy, 0f, 1f, "%.2f", ImGuiSliderFlags.AlwaysClamp))
                 s.GradientCenterY = cy;
             float size = s.GradientSize;
             ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - (90 * ImGuiHelpers.GlobalScale));
-            if(ImBrio.FillSlider("Size###flatbg_grad_size", ref size, 0.05f, 2f, "%.2f"))
+            if(ImBrio.FillSlider("Size###flatbg_grad_size", ref size, 0.05f, 2f, "%.2f", ImGuiSliderFlags.AlwaysClamp))
                 s.GradientSize = size;
             ImBrio.AttachToolTip("How far the first color reaches from the center (1 = the screen's height).");
         }
 
         float mid = s.GradientMidpoint;
         ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - (90 * ImGuiHelpers.GlobalScale));
-        if(ImBrio.FillSlider("Midpoint###flatbg_grad_mid", ref mid, 0f, 1f, "%.2f"))
+        if(ImBrio.FillSlider("Midpoint###flatbg_grad_mid", ref mid, 0f, 1f, "%.2f", ImGuiSliderFlags.AlwaysClamp))
             s.GradientMidpoint = mid;
         ImBrio.AttachToolTip("Where the two colors meet half-way.");
 
         float soft = s.GradientSoftness;
         ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - (90 * ImGuiHelpers.GlobalScale));
-        if(ImBrio.FillSlider("Softness###flatbg_grad_soft", ref soft, 0.01f, 2f, "%.2f"))
+        if(ImBrio.FillSlider("Softness###flatbg_grad_soft", ref soft, 0.01f, 2f, "%.2f", ImGuiSliderFlags.AlwaysClamp))
             s.GradientSoftness = soft;
         ImBrio.AttachToolTip("How wide the blend is. Low = a crisp line between the colors, high = a long, gentle fade.");
 
         float curve = s.GradientCurve;
         ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - (90 * ImGuiHelpers.GlobalScale));
-        if(ImBrio.FillSlider("Balance###flatbg_grad_curve", ref curve, 0.2f, 4f, "%.2f", ImGuiSliderFlags.Logarithmic))
+        if(ImBrio.FillSlider("Balance###flatbg_grad_curve", ref curve, 0.2f, 4f, "%.2f", ImGuiSliderFlags.Logarithmic | ImGuiSliderFlags.AlwaysClamp))
             s.GradientCurve = curve;
         ImBrio.AttachToolTip("Above 1: the first color holds on longer. Below 1: the second color takes over sooner.");
 
@@ -394,13 +394,13 @@ public partial class BillydropWidget(BillydropCapability capability) : Widget<Bi
         ImGui.Indent();
         float strength = s.WallTextureStrength;
         ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - (90 * ImGuiHelpers.GlobalScale));
-        if(ImBrio.FillSlider("Strength###flatbg_wt_strength", ref strength, 0f, 1f, "%.2f"))
+        if(ImBrio.FillSlider("Strength###flatbg_wt_strength", ref strength, 0f, 1f, "%.2f", ImGuiSliderFlags.AlwaysClamp))
             s.WallTextureStrength = strength;
         ImBrio.AttachToolTip("How much the texture shows. Low = barely there, high = bold.");
 
         float size = s.WallTextureScale;
         ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - (90 * ImGuiHelpers.GlobalScale));
-        if(ImBrio.FillSlider("Size###flatbg_wt_size", ref size, 0.25f, 4f, "%.2f", ImGuiSliderFlags.Logarithmic))
+        if(ImBrio.FillSlider("Size###flatbg_wt_size", ref size, 0.25f, 4f, "%.2f", ImGuiSliderFlags.Logarithmic | ImGuiSliderFlags.AlwaysClamp))
             s.WallTextureScale = size;
         ImBrio.AttachToolTip("How big the pattern is. It's measured against the screen, so screenshots at any size look the same.");
 
@@ -438,19 +438,19 @@ public partial class BillydropWidget(BillydropCapability capability) : Widget<Bi
 
         float strength = s.FloorStrength;
         ImGui.SetNextItemWidth(width);
-        if(ImBrio.FillSlider("Shine###flatbg_floor_strength", ref strength, 0f, 1f, "%.2f"))
+        if(ImBrio.FillSlider("Shine###flatbg_floor_strength", ref strength, 0f, 1f, "%.2f", ImGuiSliderFlags.AlwaysClamp))
             s.FloorStrength = strength;
         ImBrio.AttachToolTip("How clearly the reflection shows.");
 
         float blur = s.FloorBlur;
         ImGui.SetNextItemWidth(width);
-        if(ImBrio.FillSlider("Softness###flatbg_floor_blur", ref blur, 0f, 1f, "%.2f"))
+        if(ImBrio.FillSlider("Softness###flatbg_floor_blur", ref blur, 0f, 1f, "%.2f", ImGuiSliderFlags.AlwaysClamp))
             s.FloorBlur = blur;
         ImBrio.AttachToolTip("0 = a mirror, 1 = satin. It always gets softer the higher up something is.");
 
         float reach = s.FloorReach;
         ImGui.SetNextItemWidth(width);
-        if(ImBrio.FillSlider("Reach###flatbg_floor_reach", ref reach, 0.1f, 3f, "%.2f m"))
+        if(ImBrio.FillSlider("Reach###flatbg_floor_reach", ref reach, 0.1f, 3f, "%.2f m", ImGuiSliderFlags.AlwaysClamp))
             s.FloorReach = reach;
         ImBrio.AttachToolTip("How far up your character is mirrored before it fades. Low = just the shoes.");
 
@@ -598,7 +598,7 @@ public partial class BillydropWidget(BillydropCapability capability) : Widget<Bi
         bool hslChanged = false;
         float hueDegrees = hue * 360f;
         ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - (90 * ImGuiHelpers.GlobalScale));
-        if(ImBrio.FillSlider("Hue###flatbg_hue", ref hueDegrees, 0f, 360f, "%.0f"))
+        if(ImBrio.FillSlider("Hue###flatbg_hue", ref hueDegrees, 0f, 360f, "%.0f", ImGuiSliderFlags.AlwaysClamp))
         {
             hue = hueDegrees / 360f;
             _lastHue = hue;
@@ -607,7 +607,7 @@ public partial class BillydropWidget(BillydropCapability capability) : Widget<Bi
 
         float saturationPercent = saturation * 100f;
         ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - (90 * ImGuiHelpers.GlobalScale));
-        if(ImBrio.FillSlider("Saturation###flatbg_sat", ref saturationPercent, 0f, 100f, "%.0f%%"))
+        if(ImBrio.FillSlider("Saturation###flatbg_sat", ref saturationPercent, 0f, 100f, "%.0f%%", ImGuiSliderFlags.AlwaysClamp))
         {
             saturation = saturationPercent / 100f;
             _lastSaturation = saturation;
@@ -616,7 +616,7 @@ public partial class BillydropWidget(BillydropCapability capability) : Widget<Bi
 
         float lightnessPercent = lightness * 100f;
         ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - (90 * ImGuiHelpers.GlobalScale));
-        if(ImBrio.FillSlider("Light / Dark###flatbg_light", ref lightnessPercent, 0f, 100f, "%.0f%%"))
+        if(ImBrio.FillSlider("Light / Dark###flatbg_light", ref lightnessPercent, 0f, 100f, "%.0f%%", ImGuiSliderFlags.AlwaysClamp))
         {
             lightness = lightnessPercent / 100f;
             hslChanged = true;
@@ -644,13 +644,13 @@ public partial class BillydropWidget(BillydropCapability capability) : Widget<Bi
         {
             float opacity = s.Opacity;
             ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - (90 * ImGuiHelpers.GlobalScale));
-            if(ImBrio.FillSlider("Opacity###flatbg_opacity", ref opacity, 0f, 1f, "%.2f"))
+            if(ImBrio.FillSlider("Opacity###flatbg_opacity", ref opacity, 0f, 1f, "%.2f", ImGuiSliderFlags.AlwaysClamp))
                 s.Opacity = opacity;
             ImBrio.AttachToolTip("How strongly the color covers the sky. 0 = the normal sky, 1 = fully your color.");
 
             float softness = s.Softness;
             ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - (90 * ImGuiHelpers.GlobalScale));
-            if(ImBrio.FillSlider("Softness###flatbg_softness", ref softness, 0.01f, 50f, "%.2f"))
+            if(ImBrio.FillSlider("Softness###flatbg_softness", ref softness, 0.01f, 50f, "%.2f", ImGuiSliderFlags.AlwaysClamp))
                 s.Softness = softness;
             ImBrio.AttachToolTip("How gradually the background fades in. Low = a crisp edge.");
         }
@@ -667,7 +667,7 @@ public partial class BillydropWidget(BillydropCapability capability) : Widget<Bi
 
         float worldLight = s.WorldLight * 100f;
         ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - (90 * ImGuiHelpers.GlobalScale));
-        if(ImBrio.FillSlider("World light###flatbg_worldlight", ref worldLight, 0f, 200f, "%.0f%%"))
+        if(ImBrio.FillSlider("World light###flatbg_worldlight", ref worldLight, 0f, 200f, "%.0f%%", ImGuiSliderFlags.AlwaysClamp))
             s.WorldLight = worldLight / 100f;
         ImBrio.AttachToolTip("Sun, moon and ambient light on your characters.\n0% = off (only your own lights), 100% = normal.");
 
@@ -687,7 +687,7 @@ public partial class BillydropWidget(BillydropCapability capability) : Widget<Bi
         {
             int posingPct = Math.Clamp(cfg.PosingRenderScale, 50, 99);
             ImGui.SetNextItemWidth(ImBrio.GetRemainingWidth() - (90 * ImGuiHelpers.GlobalScale));
-            if(ImBrio.FillSlider("Posing resolution###flatbg_posingquality", ref posingPct, 50, 99, "%d%%"))
+            if(ImBrio.FillSlider("Posing resolution###flatbg_posingquality", ref posingPct, 50, 99, "%d%%", ImGuiSliderFlags.AlwaysClamp))
             {
                 cfg.PosingRenderScale = posingPct;
                 global::Brio.Config.ConfigurationService.Instance.Save();

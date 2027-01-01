@@ -745,7 +745,8 @@ public static class CameraEditor
         ImGui.SameLine();
         ImGui.TextDisabled("Frame everyone");
 
-        DrawBlurFocus(capability);
+        if(LensEditor.Draw(capability, capability.VirtualCamera))
+            DrawBlurFocus(capability);
     }
 
     /// <summary>The game's depth-of-field blur focuses on the GPose target, so pick it here.</summary>

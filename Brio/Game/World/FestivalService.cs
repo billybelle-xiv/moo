@@ -73,8 +73,11 @@ public unsafe class FestivalService : MediatorSubscriberBase
 
     private void OnFrameworkUpdate(IFramework framework)
     {
-        var layoutManager = LayoutWorld.Instance()->ActiveLayout;
-        if(_pendingChanges.Count > 0 && layoutManager != null && (layoutManager->FestivalStatus == 5 || layoutManager->FestivalStatus == 0))
+        if(_pendingChanges.Count == 0)
+            return; // (nearly always)
+        var world = LayoutWorld.Instance();
+        var layoutManager = world == null ? null : world->ActiveLayout;
+        if(layoutManager != null && (layoutManager->FestivalStatus == 5 || layoutManager->FestivalStatus == 0))
         {
             var pending = _pendingChanges.Dequeue();
             if(pending != null)

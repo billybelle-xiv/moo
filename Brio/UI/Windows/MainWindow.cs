@@ -138,6 +138,8 @@ public class MainWindow : Window, IDisposable
         drawList.PopClipRect();
     }
 
+    private long _lastError = -10_000;
+
     public override void Draw()
     {
         ImBrio.BlurWindow(ImGuiWindowFlags.None);
@@ -287,7 +289,8 @@ public class MainWindow : Window, IDisposable
         }
         catch(Exception ex)
         {
-            Brio.Log.Error(ex, $"Failed to draw entity section: [ {(global::Brio.Services.ProblemReport.Who(_entityManager?.SelectedEntity?.FriendlyName))} ] ");
+            if(Environment.TickCount64 - _lastError > 10_000) // not every frame: that filled the log in no time
+                Brio.Log.Error(ex, $"Failed to draw entity section: [ {(global::Brio.Services.ProblemReport.Who(_entityManager?.SelectedEntity?.FriendlyName))} ] ");
         }
     }
 

@@ -79,9 +79,9 @@ public class InputManagerService : MediatorSubscriberBase
 
     public bool WasKeyReleased(VirtualKey key)
     {
-        if(_keysUpLastFrame.Contains(key))
+        if(_keysUpLastFrame.Remove(key))
         {
-            _keysUpLastFrame.Remove(key); // we do this so that we can 'eat' it for KeyBindings like "frezze actor" as it can toggle more then once a frame making it look as if it did nothing
+            // we do this so that we can 'eat' it for KeyBindings like "frezze actor" as it can toggle more then once a frame making it look as if it did nothing
             return true;
         }
 

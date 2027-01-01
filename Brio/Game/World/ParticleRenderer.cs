@@ -3181,7 +3181,11 @@ float4 PSMirror(FullOut i) : SV_Target
         float facePixels = MathF.Abs(proj.M22) * 0.5f * desc.Height;
         float floor = float.NaN;
         // The closest ones first: there's room for 8 faces.
-        foreach(int h in Enumerable.Range(0, _heads.Count).OrderBy(i => Vector3.DistanceSquared(_heads[i], camera)))
+        _closest.Clear();
+        for(int i = 0; i < _heads.Count; i++)
+            _closest.Add((Vector3.DistanceSquared(_heads[i], camera), i));
+        _closest.Sort();
+        foreach(var (_, h) in _closest)
         {
             var head = _heads[h];
             var to = head - camera;
@@ -3994,6 +3998,8 @@ float4 PSMirror(FullOut i) : SV_Target
             }
         return result;
     }
+
+    private readonly List<(float Away, int Head)> _closest = []; // (kept, not made again in every frame)
 
     /// <summary>Where your actors' faces are.</summary>
     private void FindHeads()

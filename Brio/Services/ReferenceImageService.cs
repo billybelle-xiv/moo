@@ -252,12 +252,18 @@ public class ReferenceImageService : MediatorSubscriberBase
         const string ellipsis = "...";
         float ellipsisWidth = ImGui.CalcTextSize(ellipsis).X;
 
-        for(int i = text.Length - 1; i > 0; i--)
+        // Halving each time: a long file name was measured letter by letter, in every frame.
+        int fits = 0, tooLong = text.Length;
+        while(tooLong - fits > 1)
         {
-            if(ImGui.CalcTextSize(text[..i]).X + ellipsisWidth <= maxWidth)
-                return text[..i] + ellipsis;
+            int middle = (fits + tooLong) / 2;
+            if(ImGui.CalcTextSize(text[..middle]).X + ellipsisWidth <= maxWidth)
+                fits = middle;
+            else
+                tooLong = middle;
         }
-
-        return ellipsis;
+        if(fits > 0 && char.IsHighSurrogate(text[fits - 1]))
+            fits--; // never half an emoji
+        return text[..fits] + ellipsis;
     }
 }

@@ -125,6 +125,8 @@ public class PoseData : JsonDocumentBase
         var newBones = new Dictionary<string, Bone>();
         foreach(var bone in Bones)
         {
+            if(bone.Value is null)
+                continue; // (an empty one in the file)
             newBones[AnamnesisBoneNameConverter.AnamnesisToGame(bone.Key)] = bone.Value;
         }
         Bones = newBones;

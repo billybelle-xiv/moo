@@ -237,7 +237,6 @@ public class SettingsWindow : Window
         new("Aetherytes, gathering points and other objects", "Aetherytes, gathering points and other objects", 1, null, "Hide people and things in GPose"),
         new("Leftover weapons and props", "Leftover weapons and props", 1, null, "Hide people and things in GPose"),
         new("Hide all effects except my actors'", "Hide all effects except my actors'", 1, null, "Hide people and things in GPose"),
-        new("Mute hidden people", "Mute hidden people", 1, null, "Hide people and things in GPose"),
         new("Library folders", "Library folders", 3, null, "Where your poses and characters are"),
         new("Enable [ Reset Settings to Default ] Button", "Enable [ Reset Settings to Default ] Button", 6, "Settings", ""),
         new("Brio's classic themes", "Brio's classic themes", 0, null, "Colorway"),
@@ -316,12 +315,14 @@ public class SettingsWindow : Window
         new("Undo History", "Undo History", 2, null, ""),
         new("Swap Rotation X and Y in Transform Editors", "Swap Rotation X and Y in Transform Editors", 2, null, ""),
         new("Hide people and things in GPose", "Hide people and things in GPose", 1, null, ""),
+        new("Mute everyone who isn't in my scene", "Mute everyone who isn't in my scene", 1, null, ""),
         new("Save power when nothing moves (GPose)", "Save power when nothing moves (GPose)", 1, null, ""),
         new("Power saving frame rate", "###idle_cap_fps", 1, null, ""),
         new("Start GPose in your idle stance", "Start GPose in your idle stance", 1, null, ""),
         new("Full resolution while in GPose (lines up ReShade's depth)", "Full resolution while in GPose (lines up ReShade's depth)", 1, null, ""),
         new("Hide the game's windows in GPose", "Hide the game's windows in GPose", 1, null, ""),
         new("Keep the chat", "Keep the chat", 1, null, ""),
+        new("Start GPose with the game's depth of field off", "Start GPose with the game's depth of field off", 1, null, ""),
         new("Save the game's own GPose settings with scenes", "Save the game's own GPose settings with scenes", 1, null, ""),
         new("Reset the game's GPose settings to default", "Reset the game's GPose settings to default", 1, null, ""),
         new("Default camera starts as a Free Camera", "Default camera starts as a Free Camera", 1, null, ""),
@@ -1454,7 +1455,7 @@ public class SettingsWindow : Window
         bool hideWorld = iface.HideOverworldInGPose;
         FindHere("Hide people and things in GPose");
         FindParts(hideWorld, "Other players", "NPCs and retainers", "Monsters, pets and chocobos", "Minions, mounts and fashion accessories",
-            "Aetherytes, gathering points and other objects", "Leftover weapons and props", "Hide all effects except my actors'", "Mute hidden people");
+            "Aetherytes, gathering points and other objects", "Leftover weapons and props", "Hide all effects except my actors'");
         if(ImBrio.Checkbox("Hide people and things in GPose", ref hideWorld))
         {
             iface.HideOverworldInGPose = hideWorld;
@@ -1476,10 +1477,11 @@ public class SettingsWindow : Window
                 ImGui.SetTooltip("Weapons, emote props and other bits that don't belong to any of your actors.");
             DrawHideToggle("Hide all effects except my actors'", iface.HideAllOtherEffects, v => iface.HideAllOtherEffects = v);
             ImBrio.AttachToolTip("Quick fix for stubborn effects: every effect that isn't clearly from one of your GPose actors is hidden,\neven when BillyBrio can't tell whose it is. The world's own effects (torches, waterfalls, weather sparkles) go too.\nYour actors' effects (within about 4 m of them) and BillyBrio props stay. Needs \"Leftover weapons and props\" on.");
-            DrawHideToggle("Mute hidden people", iface.MuteHiddenPeople, v => iface.MuteHiddenPeople = v);
-            ImBrio.AttachToolTip("While other players are hidden in GPose, the game's Other PCs volume is turned to 0\n(your own actors keep their sound), and put back when hiding stops.");
             ImGui.Unindent();
         }
+
+        DrawHideToggle("Mute everyone who isn't in my scene", iface.MuteHiddenPeople, v => iface.MuteHiddenPeople = v);
+        ImBrio.AttachToolTip("In GPose, other players, NPCs, monsters and everyone Clear Scene took away make no sound,\nwhether you hide them or not. Your own actors keep theirs.\nThe game's Other PCs volume is 0 meanwhile, and everything comes back when you leave GPose.");
 
         bool idleCap = _configurationService.Configuration.Interface.IdleFrameCap;
         FindHere("Save power when nothing moves (GPose)");
@@ -1551,6 +1553,17 @@ public class SettingsWindow : Window
             ImGui.Unindent();
         }
 
+
+        bool blurOff = _configurationService.Configuration.Interface.VanillaBlurStartsOff;
+        FindHere("Start GPose with the game's depth of field off");
+        if(ImBrio.Checkbox("Start GPose with the game's depth of field off", ref blurOff))
+        {
+            _configurationService.Configuration.Interface.VanillaBlurStartsOff = blurOff;
+            _configurationService.ApplyChange();
+            if(global::Brio.Game.GPose.VanillaBlurService.Instance is { } blur)
+                blur.On = !blurOff;
+        }
+        ImBrio.AttachToolTip("The game's own blur is off every time you open GPose. You can still switch it on in the game's GPose settings\n(if it doesn't come on, press it once more: its box may have stayed ticked).\nBillyBrio's own depth of field is with each camera.");
 
         bool saveVanilla = _configurationService.Configuration.Interface.SaveVanillaGPoseSettings;
         FindHere("Save the game's own GPose settings with scenes");

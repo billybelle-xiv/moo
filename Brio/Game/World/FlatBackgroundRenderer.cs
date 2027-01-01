@@ -538,7 +538,9 @@ float3 Paint(int2 px)
     t = saturate((t - GradLine.z) / max(GradLine.w, 0.001) + 0.5);
     t = pow(t, max(GradShape.w, 0.05));
     t = t * t * (3.0 - 2.0 * t);
-    float3 c = lerp(Color.rgb, GradColor.rgb, t);
+    // (with a picture, Color is the picture's average, for what the game blends hair with)
+    float3 near = StPicLook.x > 0.5 ? StPicBack.rgb : Color.rgb;
+    float3 c = lerp(near, StPicLook.x > 0.5 && StPicBack.w > 0.5 ? near : GradColor.rgb, t);
     c = StudioColor(c, px);
     c *= g_Wall;
     // A touch of noise so the blend has no visible bands.
@@ -1445,7 +1447,7 @@ float4 PSBlurPic(VSOut i) : SV_Target
 {
     g_NoShadow = true;
     StudioAt(i.pos.xy * 2.0 / ScreenSize);
-    return float4(g_Pic.rgb / max(StPicLook.w, 0.0001), 1);
+    return float4(g_Pic.rgb / max(StPicLook.w, 0.0001), g_Pic.a);
 }
 
 // The soft shadows at half the size, for StShadeTex.
@@ -1676,6 +1678,7 @@ float4 PSMain(VSOut i) : SV_Target
         // Portrait previewer: the picture with the game's windows, before anything of ours is drawn.
         PortraitPreviewRenderer.Instance?.QueueFirst();
         // Background bloom: gets ready for the game's next frame (it's drawn inside it).
+        LensBlur.Instance?.Prepare();
         BackgroundBloom.Instance?.Prepare();
         ParticleRenderer.Instance?.Prepare();
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -2269,6 +2272,12 @@ float4 PSMain(VSOut i) : SV_Target
         if(!flat.Settings.Enabled || s_lastBackW <= 0 || s_lastBackH <= 0)
             RefreshScreenSizeFromGame();
 
+        // What it looks like now, to know when ReShade is done. (Without BillyDrop on, a transparent shot looks different anyway.)
+        (s_startW, s_startH) = (s_lastBackW, s_lastBackH);
+        s_sizeChanges = false;
+        s_canCompare = s_normalShot || (flat.Settings.Enabled && flat.Settings.ExactColor);
+        ReShadeLog.Start();
+
         // Transparent shots need the BillyDrop (it's switched on just for the shot);
         // normal screenshots keep whatever is on screen.
         if(!s_normalShot && (!flat.Settings.Enabled || !flat.Settings.ExactColor))
@@ -2280,6 +2289,7 @@ float4 PSMain(VSOut i) : SV_Target
         }
 
         FreezeForCapture();
+        global::Brio.Game.Posing.SkeletonService.HoldForShot = true; // Customize+ and everything else on your characters' bodies too
         WorldStop.HoldForShot(); // the moment you pressed it, not the one when everything is ready
         global::Brio.Game.Core.PosingQualityService.Instance?.FullQualityForScreenshot(true);
         global::Brio.Game.GPose.GameWindowHider.CaptureHideAll = true;
@@ -2323,6 +2333,7 @@ float4 PSMain(VSOut i) : SV_Target
             s_forceScale = factor;
             if(s_lastBackW != w || s_lastBackH != h)
             {
+                s_sizeChanges = true;
                 CustomResolutionLink.SetSize(w, h);
                 CaptureStatus = $"Switching to {w}x{h} for the shot...";
             }
@@ -2370,6 +2381,7 @@ float4 PSMain(VSOut i) : SV_Target
         long current = (long)Math.Max(1, s_lastBackW) * Math.Max(1, s_lastBackH);
         long growth = Math.Max(0, (long)renderW * renderH - current) * 140; // game + ReShade render targets per extra pixel (rough)
         long sceneCopy = (long)renderW * renderH * 8;
+        sceneCopy += LensBlur.Instance?.BytesFor(renderW, renderH) ?? 0;
         long perOut = 16 + 4 + 4 + (normal ? 0 : 16 + 16 + 2 + 4) + (ghostGuard ? 34 : 0); // avg, out, readback, transparent: sums, bright, cleanup (+ guard copies)
         return growth + sceneCopy + (long)outW * outH * perOut;
     }
@@ -2449,6 +2461,8 @@ float4 PSMain(VSOut i) : SV_Target
 
     private static void UnfreezeAfterCapture()
     {
+        global::Brio.Game.Posing.SkeletonService.HoldForShot = false;
+        s_shotEndedAt = Environment.TickCount64;
         WorldStop.LetGoOfShot();
         try
         {
@@ -2835,6 +2849,35 @@ float4 PSMain(VSOut i) : SV_Target
     private Vector3 _injectColor = new(-1f);
     private Vector3 _injectFor = new(-1f);
     private int _injectMeasured;
+
+    // A flash or a shimmer that goes by: the backdrop's color used to follow it, and then took a while to find its way back.
+    private Vector3 _usualBack, _usualFor = new(-1f);
+    private int _usualSeen;
+    private long _passingSince;
+
+    private bool OnlyPassing(Vector3 seen)
+    {
+        var off = Vector3.Abs(seen - _usualBack);
+        bool same = MathF.Max(off.X, MathF.Max(off.Y, off.Z)) < 0.015f;
+        if(!IsCapturing && _usualFor == PaintColor)
+        {
+            if(same)
+            {
+                _usualSeen++;
+                _passingSince = 0;
+                return false;
+            }
+            if(_usualSeen >= 15)
+            {
+                if(_passingSince == 0)
+                    _passingSince = Environment.TickCount64;
+                if(Environment.TickCount64 - _passingSince < 1500)
+                    return true; // (still there after that: then the light really changed)
+            }
+        }
+        (_usualBack, _usualFor, _usualSeen, _passingSince) = (seen, PaintColor, 0, 0);
+        return false;
+    }
 
     private Vector3 TunedInjectColor(Vector3 target)
     {
@@ -3462,7 +3505,7 @@ float4 PSMain(VSOut i) : SV_Target
                                 s_edgeCount = v.W;
                             }
                         }
-                        else if(v.W >= 8)
+                        else if(v.W >= 8 && !OnlyPassing(new Vector3(v.X, v.Y, v.Z)))
                         {
                             MeasuredBackground = new Vector3(v.X, v.Y, v.Z);
                             MeasuredCount = v.W;
@@ -3590,6 +3633,7 @@ float4 PSMain(VSOut i) : SV_Target
             if(s_newCapture)
             {
                 s_newCapture = false;
+                RememberLook(rtDesc);
                 _fpFrame = 0; _fpLast = null; _fpStable = 0; _fpWaited = 0;
             }
 
@@ -3635,6 +3679,18 @@ float4 PSMain(VSOut i) : SV_Target
             if(_fpWaited == 0)
                 s_phaseTimer.Restart();
             _fpWaited++;
+            if(stable && !EffectsAreBack())
+            {
+                stable = false;
+                if(s_phaseTimer.Elapsed.TotalSeconds < 45)
+                {
+                    CaptureStatus = "Waiting for ReShade to load its effects again...";
+                    CaptureStage = "Waiting for ReShade to load its effects again";
+                    CaptureProgress = 0.06f;
+                    return;
+                }
+                Brio.Log.Info("[BillyBrio] Screenshot: ReShade still looked different after 45 seconds; taking it anyway.");
+            }
             if(!stable && s_phaseTimer.Elapsed.TotalSeconds < 45)
             {
                 CaptureStatus = "Waiting for ReShade and the game to settle...";
@@ -4253,8 +4309,7 @@ float4 PSMain(VSOut i) : SV_Target
         return true;
     }
 
-    /// <summary>Draws this frame's fingerprint and compares the last one read back. True once stable.</summary>
-    private bool StepFingerprint()
+    private void DrawFingerprint()
     {
         ID3D11RenderTargetView* oldRtv = null; ID3D11DepthStencilView* oldDsv = null;
         _context->OMGetRenderTargets(1, &oldRtv, &oldDsv);
@@ -4270,7 +4325,12 @@ float4 PSMain(VSOut i) : SV_Target
         _context->OMSetRenderTargets(1, &oldRtv, oldDsv);
         if(oldRtv != null) oldRtv->Release();
         if(oldDsv != null) oldDsv->Release();
+    }
 
+    /// <summary>Draws this frame's fingerprint and compares the last one read back. True once stable.</summary>
+    private bool StepFingerprint()
+    {
+        DrawFingerprint();
         var write = (_fpFrame & 1) == 0 ? _fpStaging0 : _fpStaging1;
         var read = (_fpFrame & 1) == 0 ? _fpStaging1 : _fpStaging0;
         _context->CopyResource((ID3D11Resource*)write, (ID3D11Resource*)_fpPic.Tex);
@@ -4284,16 +4344,7 @@ float4 PSMain(VSOut i) : SV_Target
             return false;
         _fpTurn ^= 1; // (the other one is the last one)
         var now = _fpStore[_fpTurn] ??= new float[FpW * FpH * 3];
-        for(int y = 0; y < FpH; y++)
-        {
-            var row = (Half*)((byte*)m.pData + y * m.RowPitch);
-            for(int x = 0; x < FpW; x++)
-            {
-                now[(y * FpW + x) * 3] = (float)row[x * 4];
-                now[(y * FpW + x) * 3 + 1] = (float)row[x * 4 + 1];
-                now[(y * FpW + x) * 3 + 2] = (float)row[x * 4 + 2];
-            }
-        }
+        CopyFingerprint(m, now);
         _context->Unmap((ID3D11Resource*)read, 0);
 
         float maxDiff = float.MaxValue;
@@ -4307,7 +4358,14 @@ float4 PSMain(VSOut i) : SV_Target
         _fpLastDiff = maxDiff;
 
         // Still for half a second, and at least a second overall. (In real time: counted in frames, a slow PC or an 8K shot waited many seconds.)
-        _fpStable = maxDiff < 0.008f ? _fpStable + 1 : 0;
+        // (Also compared with where it was when it stopped: effects that fade in slowly hardly change from one frame to the next.)
+        if(maxDiff < 0.008f && _fpAnchor is not null && Drift(now, _fpAnchor) < 0.012f)
+            _fpStable++;
+        else
+        {
+            _fpStable = 0;
+            now.CopyTo(_fpAnchor ??= new float[now.Length], 0);
+        }
         if(_fpStable <= 1)
             _fpStillSince = Environment.TickCount64;
         if(!(maxDiff < JumpDiff))
@@ -4317,6 +4375,14 @@ float4 PSMain(VSOut i) : SV_Target
         if(s_phaseTimer.Elapsed.TotalSeconds >= 10 && Environment.TickCount64 - _fpCalmSince >= 4000 && _fpWaited >= 40)
             return true;
         return _fpStable >= 10 && Environment.TickCount64 - _fpStillSince >= 500 && _fpWaited >= 20 && s_phaseTimer.Elapsed.TotalSeconds >= 1;
+    }
+
+    private static float Drift(float[] a, float[] b)
+    {
+        float most = 0f;
+        for(int i = 0; i < a.Length; i++)
+            most = MathF.Max(most, MathF.Abs(a[i] - b[i]));
+        return most;
     }
 
     private bool CreatePic(uint w, uint h, DXGI_FORMAT format, out CapPic pic)
@@ -4350,6 +4416,7 @@ float4 PSMain(VSOut i) : SV_Target
 
     private void ReleaseFingerprint()
     {
+        ReleaseLook();
         ReleasePic(ref _fpPic);
         if(_fpStaging0 != null) _fpStaging0->Release();
         if(_fpStaging1 != null) _fpStaging1->Release();

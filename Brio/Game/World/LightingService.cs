@@ -159,6 +159,8 @@ public unsafe class LightingService : MediatorSubscriberBase
 
         _framework.RunOnTick(() =>
         {
+            if(EventFramework.Instance() == null)
+                return;
             var gposeController = (BrioEventGPoseController*)&EventFramework.Instance()->EventSceneModule.EventGPoseController;
             for(uint i = 0; i < 3; i++)
             {

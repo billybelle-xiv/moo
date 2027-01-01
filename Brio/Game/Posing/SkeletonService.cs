@@ -223,8 +223,9 @@ public unsafe partial class SkeletonService : IDisposable
 
         using var speed = SpeedMeter.Measure(SpeedMeter.Part.Posing);
 
-        try { LateFrame?.Invoke(); }
-        catch(Exception ex) { Brio.Log.Debug(ex, "[BillyBrio] Late-frame step failed."); }
+        foreach(Action one in Delegate.EnumerateInvocationList(LateFrame))
+            try { one(); }
+            catch(Exception ex) { HookGuard.Caught(ex, "the last step before drawing"); }
 
         _skeletonsToUpdate.Clear();
 
@@ -452,15 +453,25 @@ public unsafe partial class SkeletonService : IDisposable
         CacheSkeleton(charaBase->CharacterBase.Skeleton);
     }
 
+    // One character that trips here doesn't keep everyone after them from being posed.
+    private static void Each(SkeletonUpdateEvent? all, string doing)
+    {
+        if(all is null)
+            return;
+        foreach(SkeletonUpdateEvent one in Delegate.EnumerateInvocationList(all))
+            try { one(); }
+            catch(Exception ex) { HookGuard.Caught(ex, doing); }
+    }
+
     private void BeginPosingInterval()
     {
-        SkeletonUpdateStart?.Invoke();
+        Each(SkeletonUpdateStart, "getting a character ready for posing");
     }
 
     private void EndPosingInverval()
     {
         _skeletonToPosingCapability.Clear();
-        SkeletonUpdateEnd?.Invoke();
+        Each(SkeletonUpdateEnd, "finishing a pose");
     }
 
     private void OnCharacterBaseMaterialsUpdate(BrioCharacterBase* charaBase)

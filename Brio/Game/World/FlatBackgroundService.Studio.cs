@@ -51,9 +51,24 @@ public partial class FlatBackgroundSettings
     public bool PictureEnabled { get; set; } = false;
     public string PicturePath { get; set; } = "";
     public float PictureZoom { get; set; } = 1f;
-    public float PictureX { get; set; } = 0f;             // -1..1: which side you see when it's zoomed in or wider than the screen
+    public float PictureX { get; set; } = 0f;             // only from before 1.1.86: turned into the two below
     public float PictureY { get; set; } = 0f;
+    public float PictureMoveX { get; set; } = 0f;         // where its middle is, from the middle of the screen, in screen heights
+    public float PictureMoveY { get; set; } = 0f;
+    public float PictureYaw { get; set; } = 0f;           // how it's turned, in degrees
+    public float PicturePitch { get; set; } = 0f;
+    public float PictureRoll { get; set; } = 0f;
+    public bool PictureInWorld { get; set; } = false;     // it stands behind your characters, and the camera goes around it
+    public bool PicturePlaced { get; set; } = false;
+    public Vector3 PictureSpot { get; set; } = Vector3.Zero;
+    public float PictureFacing { get; set; } = 0f;
+    public float PictureTall { get; set; } = 4f;          // metres, when it stands there
     public float PictureBlur { get; set; } = 0f;
+    public float PictureDepth { get; set; } = 0f;         // more blur the further away it is in the picture
+    public float PictureHorizon { get; set; } = 0.5f;     // where the ground in it ends: 0 = the top, 1 = the bottom
+    public float PictureSharp { get; set; } = 1f;         // up to where it's sharp
+    public float PictureGlow { get; set; } = 0.4f;        // how much bright spots glow when it's blurry
+    public float PictureLit { get; set; } = 0f;           // how much your BillyBrio lights shine on it
     public float PictureBrightness { get; set; } = 1f;
     public bool PictureFlip { get; set; } = false;
 }

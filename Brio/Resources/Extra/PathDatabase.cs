@@ -556,9 +556,11 @@ public sealed class PathDatabase
 
     //
 
+    private static readonly JsonSerializerOptions s_anyCase = new() { PropertyNameCaseInsensitive = true };
+
     public static (PathIndex Models, PathIndex Vfx) LoadIndexes(Stream stream)
     {
-        PathsFile? data = System.Text.Json.JsonSerializer.Deserialize<PathsFile>(stream, new JsonSerializerOptions() { PropertyNameCaseInsensitive = true });
+        PathsFile? data = System.Text.Json.JsonSerializer.Deserialize<PathsFile>(stream, s_anyCase);
 
         if(data == null)
             return (PathIndex.FromLines([]), PathIndex.FromLines([]));

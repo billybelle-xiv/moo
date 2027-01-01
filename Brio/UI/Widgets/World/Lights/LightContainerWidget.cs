@@ -325,19 +325,19 @@ public class LightContainerWidget(LightContainerCapability capability) : Widget<
         if(look > 0)
         {
             ImGui.SetNextItemWidth(-1);
-            ImBrio.FillSlider("###cf_look_amount", ref global::Brio.Game.World.CameraFilter.LookAmount, 0f, 1f, "Look strength %.2f");
+            ImBrio.FillSlider("###cf_look_amount", ref global::Brio.Game.World.CameraFilter.LookAmount, 0f, 1f, "Look strength %.2f", ImGuiSliderFlags.AlwaysClamp);
         }
 
         ImGui.SetNextItemWidth(-1);
-        ImBrio.FillSlider("###cf_temp", ref global::Brio.Game.World.CameraFilter.Temperature, -1f, 1f, "Cool  <  %.2f  >  Warm");
+        ImBrio.FillSlider("###cf_temp", ref global::Brio.Game.World.CameraFilter.Temperature, -1f, 1f, "Cool  <  %.2f  >  Warm", ImGuiSliderFlags.AlwaysClamp);
         ImGui.SetNextItemWidth(-1);
-        ImBrio.FillSlider("###cf_tint", ref global::Brio.Game.World.CameraFilter.Tint, -1f, 1f, "Green  <  %.2f  >  Magenta");
+        ImBrio.FillSlider("###cf_tint", ref global::Brio.Game.World.CameraFilter.Tint, -1f, 1f, "Green  <  %.2f  >  Magenta", ImGuiSliderFlags.AlwaysClamp);
         ImGui.SetNextItemWidth(-1);
-        ImBrio.FillSlider("###cf_exposure", ref global::Brio.Game.World.CameraFilter.Exposure, -2f, 2f, "Exposure %.2f stops");
+        ImBrio.FillSlider("###cf_exposure", ref global::Brio.Game.World.CameraFilter.Exposure, -2f, 2f, "Exposure %.2f stops", ImGuiSliderFlags.AlwaysClamp);
         ImGui.SetNextItemWidth(-1);
-        ImBrio.FillSlider("###cf_contrast", ref global::Brio.Game.World.CameraFilter.Contrast, 0.5f, 1.5f, "Contrast %.2f");
+        ImBrio.FillSlider("###cf_contrast", ref global::Brio.Game.World.CameraFilter.Contrast, 0.5f, 1.5f, "Contrast %.2f", ImGuiSliderFlags.AlwaysClamp);
         ImGui.SetNextItemWidth(-1);
-        ImBrio.FillSlider("###cf_saturation", ref global::Brio.Game.World.CameraFilter.Saturation, 0f, 2f, "Saturation %.2f");
+        ImBrio.FillSlider("###cf_saturation", ref global::Brio.Game.World.CameraFilter.Saturation, 0f, 2f, "Saturation %.2f", ImGuiSliderFlags.AlwaysClamp);
 
         ImGui.TextUnformatted("Split toning");
         if(ImGui.IsItemHovered())
@@ -347,21 +347,21 @@ public class LightContainerWidget(LightContainerCapability capability) : Widget<
         ImGui.SameLine();
         ImBrio.ColorEdit3("Highlights###cf_high", ref global::Brio.Game.World.CameraFilter.HighlightColor, ImGuiColorEditFlags.NoInputs);
         ImGui.SetNextItemWidth(-1);
-        ImBrio.FillSlider("###cf_split", ref global::Brio.Game.World.CameraFilter.SplitAmount, 0f, 1f, "Split toning %.2f");
+        ImBrio.FillSlider("###cf_split", ref global::Brio.Game.World.CameraFilter.SplitAmount, 0f, 1f, "Split toning %.2f", ImGuiSliderFlags.AlwaysClamp);
         ImGui.SetNextItemWidth(-1);
-        ImBrio.FillSlider("###cf_balance", ref global::Brio.Game.World.CameraFilter.SplitBalance, -1f, 1f, "Shadows  <  %.2f  >  Highlights");
+        ImBrio.FillSlider("###cf_balance", ref global::Brio.Game.World.CameraFilter.SplitBalance, -1f, 1f, "Shadows  <  %.2f  >  Highlights", ImGuiSliderFlags.AlwaysClamp);
 
         ImGui.SetNextItemWidth(-1);
-        ImBrio.FillSlider("###cf_glow", ref global::Brio.Game.World.CameraFilter.Glow, 0f, 1f, "Glow (pro-mist) %.2f");
+        ImBrio.FillSlider("###cf_glow", ref global::Brio.Game.World.CameraFilter.Glow, 0f, 1f, "Glow (pro-mist) %.2f", ImGuiSliderFlags.AlwaysClamp);
         if(ImGui.IsItemHovered())
             ImGui.SetTooltip("A soft bloom around bright parts, like a Pro-Mist filter: dreamy, glowy skin and lights.");
         if(global::Brio.Game.World.CameraFilter.Glow > 0)
         {
             ImGui.SetNextItemWidth(-1);
-            ImBrio.FillSlider("###cf_glow_thr", ref global::Brio.Game.World.CameraFilter.GlowThreshold, 0.3f, 0.95f, "Glow from brightness %.2f");
+            ImBrio.FillSlider("###cf_glow_thr", ref global::Brio.Game.World.CameraFilter.GlowThreshold, 0.3f, 0.95f, "Glow from brightness %.2f", ImGuiSliderFlags.AlwaysClamp);
         }
         ImGui.SetNextItemWidth(-1);
-        ImBrio.FillSlider("###cf_vignette", ref global::Brio.Game.World.CameraFilter.Vignette, 0f, 1f, "Vignette %.2f");
+        ImBrio.FillSlider("###cf_vignette", ref global::Brio.Game.World.CameraFilter.Vignette, 0f, 1f, "Vignette %.2f", ImGuiSliderFlags.AlwaysClamp);
     }
 
     public override void DrawPopup()

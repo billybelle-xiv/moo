@@ -1,4 +1,5 @@
 using Brio.Config;
+using Brio.Core;
 using Brio.Game.GPose;
 using Brio.Input;
 using Brio.IPC;
@@ -62,8 +63,11 @@ public class UIManager : IDisposable
 
     public readonly FileDialogManager FileDialogManager = new()
     {
-        AddedWindowFlags = ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoDocking
+        AddedWindowFlags = ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoDocking,
+        CustomSideBarItems = { KnownFolders.DownloadsShortcut },
     };
+
+    private FileSearchKeeper? _searches; // what you searched for stays when you go into a folder and back
 
     private readonly List<Window> _hiddenWindows = [];
 
@@ -344,6 +348,7 @@ public class UIManager : IDisposable
             _windowSystem.Draw();
             _referenceImageService.DrawWindows();
             FileDialogManager.Draw();
+            (_searches ??= new FileSearchKeeper(FileDialogManager)).Look();
             _modalManager.Draw();
             NearbyMcdfSaver.Draw();
             UpdateKeyBinds();

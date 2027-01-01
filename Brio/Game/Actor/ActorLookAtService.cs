@@ -59,7 +59,27 @@ public unsafe class ActorLookAtService : IDisposable
 
     public nint ActorLookAtDetour(ContainerInterface* args)
     {
-        if(_lookAtHandles.Count > 0 && _gPoseService.IsGPosing) // (nobody looking at anything: nothing to do)
+        // The game asks for everyone around you, every frame. Only GPose's own people can be told where to look.
+        if(_lookAtHandles.Count == 0 || !_gPoseService.IsGPosing || args->OwnerObject == null
+            || args->OwnerObject->ObjectIndex is < ActorTableHelpers.GPoseStart - 1 or > ActorTableHelpers.GPoseEnd)
+            return _actorLookAtLoop.Original(args);
+
+        nint result = 0;
+        bool asked = false;
+        try
+        {
+            return LookAt(args, ref result, ref asked);
+        }
+        catch(Exception ex)
+        {
+            global::Brio.Core.HookGuard.Caught(ex, "turning someone's head");
+            return asked ? result : _actorLookAtLoop.Original(args);
+        }
+    }
+
+    // (asked: the game's own part has run. It may only do that once.)
+    private nint LookAt(ContainerInterface* args, ref nint result, ref bool asked)
+    {
         {
             var targetActor = _objectTable.CreateObjectReference((nint)args->OwnerObject);
             if(targetActor is not null && targetActor.IsValid() && targetActor.IsGPose()
@@ -108,7 +128,8 @@ public unsafe class ActorLookAtService : IDisposable
                 // camera, which can fight Brio's target (actors snapping back and
                 // forth, or turning back toward the default camera).
                 // Apply Brio's target again afterwards so it's the one that sticks.
-                var result = _actorLookAtLoop.Original(args);
+                asked = true;
+                result = _actorLookAtLoop.Original(args);
 
                 if(lookAtDataHolder.TurnsBones || lookAtDataHolder.TargetMode is LookAtTargetMode.Camera or LookAtTargetMode.Position)
                     ApplyLookAt(lookAtController, lookAtDataHolder, &lookAt);
@@ -200,10 +221,7 @@ public unsafe class ActorLookAtService : IDisposable
 
     public void RemoveObjectFromLook(IGameObject gameobj)
     {
-        if(_lookAtHandles.ContainsKey(gameobj.GameObjectId))
-        {
-            _lookAtHandles.Remove(gameobj.GameObjectId);
-        }
+        _lookAtHandles.Remove(gameobj.GameObjectId);
     }
 
     public void SetTargetType(IGameObject obj, LookAtTargetType lookAtTarget)

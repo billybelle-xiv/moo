@@ -52,20 +52,23 @@ public unsafe class ActionTimelineService : IDisposable
         // (BillyBrio's old shortcut that skipped open-world slots here was removed: Brio actors
         // can live in those slots too, and then Pause and Speed were ignored for them.)
 
-        if(_entityManager.TryGetEntity(a1->OwnerObject, out var entity))
+        try
         {
-            if(entity.TryGetCapability<ActionTimelineCapability>(out var atc))
+            if(_entityManager.TryGetEntity(a1->OwnerObject, out var entity) && entity.TryGetCapability<ActionTimelineCapability>(out var atc))
             {
-                if(atc.SpeedMultiplierOverride.HasValue)
+                if(atc.SpeedMultiplierOverride is { } speed)
                 {
-                    a1->OverallSpeed = atc.SpeedMultiplierOverride.Value;
-                    result |= true;
+                    a1->OverallSpeed = speed;
+                    result = true;
                 }
 
                 if(atc.CheckAndResetDirtySlots())
-                    result |= true;
+                    result = true;
             }
-
+        }
+        catch(System.Exception ex)
+        {
+            global::Brio.Core.HookGuard.Caught(ex, "setting an animation's speed");
         }
 
         return result;
@@ -75,18 +78,14 @@ public unsafe class ActionTimelineService : IDisposable
     {
         float finalSpeed = speed;
 
-        var owner = a1->Parent;
-
-        if(_entityManager.TryGetEntity(owner, out var entity))
+        try
         {
-            if(entity.TryGetCapability<ActionTimelineCapability>(out var atc))
-            {
-                if(atc.HasSlotSpeedOverride(slot))
-                {
-                    finalSpeed = atc.GetSlotSpeed(slot);
-                }
-            }
-
+            if(_entityManager.TryGetEntity(a1->Parent, out var entity) && entity.TryGetCapability<ActionTimelineCapability>(out var atc) && atc.HasSlotSpeedOverride(slot))
+                finalSpeed = atc.GetSlotSpeed(slot);
+        }
+        catch(System.Exception ex)
+        {
+            global::Brio.Core.HookGuard.Caught(ex, "setting the speed of a part of an animation");
         }
         _setSpeedSlotHook.Original(a1, slot, finalSpeed);
     }

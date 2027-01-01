@@ -270,47 +270,48 @@ public class EnvironmentService : MediatorSubscriberBase
 
     private unsafe nint UpdateEnvironmentDetour(EnvState* a1, EnvState* a2)
     {
-        EnvState? state = *a1;
+        // Nothing of yours to keep: then there's nothing to remember either.
+        bool keep = IsEnvironmentOverride || EnvironmentOverrideState != EnvironmentOverrideState.None;
+        EnvState state = keep ? *a1 : default;
 
         var original = _updateEnvironmentHook.Original(a1, a2);
 
-        if(state != null)
+        if(keep)
         {
-
             if(IsEnvironmentOverride)
             {
-                a1->SkyTextureID = state.Value.SkyTextureID;
-                a1->EnvironmentLighting = state.Value.EnvironmentLighting;
-                a1->Stars = state.Value.Stars;
-                a1->Fog = state.Value.Fog;
-                a1->Clouds = state.Value.Clouds;
-                a1->Rain = state.Value.Rain;
-                a1->Particles = state.Value.Particles;
-                a1->Wind = state.Value.Wind;
+                a1->SkyTextureID = state.SkyTextureID;
+                a1->EnvironmentLighting = state.EnvironmentLighting;
+                a1->Stars = state.Stars;
+                a1->Fog = state.Fog;
+                a1->Clouds = state.Clouds;
+                a1->Rain = state.Rain;
+                a1->Particles = state.Particles;
+                a1->Wind = state.Wind;
 
                 ApplyExtras(a1);
                 return original;
             }
 
             if(EnvironmentOverrideState.HasFlag(EnvironmentOverrideState.EnvironmentLighting))
-                a1->EnvironmentLighting = state.Value.EnvironmentLighting;
+                a1->EnvironmentLighting = state.EnvironmentLighting;
             if(EnvironmentOverrideState.HasFlag(EnvironmentOverrideState.Stars))
-                a1->Stars = state.Value.Stars;
+                a1->Stars = state.Stars;
             if(EnvironmentOverrideState.HasFlag(EnvironmentOverrideState.Fog))
-                a1->Fog = state.Value.Fog;
+                a1->Fog = state.Fog;
             if(EnvironmentOverrideState.HasFlag(EnvironmentOverrideState.Clouds))
-                a1->Clouds = state.Value.Clouds;
+                a1->Clouds = state.Clouds;
             if(EnvironmentOverrideState.HasFlag(EnvironmentOverrideState.Rain))
-                a1->Rain = state.Value.Rain;
+                a1->Rain = state.Rain;
             if(EnvironmentOverrideState.HasFlag(EnvironmentOverrideState.Particles))
-                a1->Particles = state.Value.Particles;
+                a1->Particles = state.Particles;
             if(EnvironmentOverrideState.HasFlag(EnvironmentOverrideState.Wind))
-                a1->Wind = state.Value.Wind;
+                a1->Wind = state.Wind;
 
             if(EnvironmentOverrideState.HasFlag(EnvironmentOverrideState.Sky))
             {
-                a1->SkyTextureID = state.Value.SkyTextureID;
-                a1->Fog.SunVisibility = state.Value.Fog.SunVisibility;
+                a1->SkyTextureID = state.SkyTextureID;
+                a1->Fog.SunVisibility = state.Fog.SunVisibility;
             }
         }
 

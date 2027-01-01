@@ -180,6 +180,12 @@ public class PosingCapability : ActorCharacterCapability, IHistoryCompatible
                 poseData => poseData
             );
 
+        // Some tools write nothing instead of an empty list.
+        poseFile.Bones ??= [];
+        poseFile.MainHand ??= [];
+        poseFile.OffHand ??= [];
+        poseFile.Prop ??= [];
+        poseFile.Ornament ??= [];
         if(!HasPoseBones(poseFile))
         {
             Brio.NotifyError("Invalid pose file.");
@@ -253,7 +259,11 @@ public class PosingCapability : ActorCharacterCapability, IHistoryCompatible
         }
 
         if(generateSnapshot)
-            _framework.RunOnTick(() => Snapshot(reset, reconcile, asExpression: asExpression), delayTicks: 4);
+            _framework.RunOnTick(() =>
+            {
+                if(Entity.IsAttached) // (or they were removed in the meantime)
+                    Snapshot(reset, reconcile, asExpression: asExpression);
+            }, delayTicks: 4);
     }
 
     internal static bool HasPoseBones(PoseData file)
@@ -457,7 +467,8 @@ public class PosingCapability : ActorCharacterCapability, IHistoryCompatible
         {
             _framework.RunOnTick(() =>
             {
-                ReconcileChildren(facebone, true);
+                if(Entity.IsAttached && facebone.Skeleton.IsValid)
+                    ReconcileChildren(facebone, true);
             }, delayTicks: 2);
         }
     }
@@ -466,6 +477,8 @@ public class PosingCapability : ActorCharacterCapability, IHistoryCompatible
     {
         _framework.RunOnTick(() =>
         {
+            if(!Entity.IsAttached)
+                return;
             var all = new PoseImporterOptions(new BoneFilter(_posingService), TransformComponents.All, true);
             var poseFile = GeneratePoseData();
             // Not a step to undo: the pose looks the same after this. (The empty one in between used to be remembered, and Redo went there.)
@@ -798,7 +811,11 @@ public class PosingCapability : ActorCharacterCapability, IHistoryCompatible
                 if(bone.Skeleton.IsValid)
                     ReconcileChildren(bone, true);
             // So Ctrl+Z can bring them back.
-            _framework.RunOnTick(() => Snapshot(reset: false, reconcile: false), delayTicks: 2);
+            _framework.RunOnTick(() =>
+            {
+                if(Entity.IsAttached)
+                    Snapshot(reset: false, reconcile: false);
+            }, delayTicks: 2);
         }, delayTicks: 2);
     }
 

@@ -320,6 +320,15 @@ public class ImSequencer
         }
     }
 
+    // Only the frames you can see. Zoomed in on a long timeline that's a handful out of thousands.
+    private static (int First, int Last) InView(RenderContext ctx, ImSequencerState state, int frameMin, int frameMax, int frameStep)
+    {
+        double width = Math.Max(0.001, (double)state.FramePixelWidth);
+        double from = (double)state.ZoomState.ViewMin, to = from + ((ctx.ContentMax.X - ctx.ContentMin.X - ctx.LeftOffset) / width);
+        int skip = (int)Math.Max(0, Math.Floor((from - frameMin) / frameStep) - 1);
+        return (frameMin + (skip * frameStep), (int)Math.Min(frameMax, Math.Ceiling(to) + 1));
+    }
+
     private void DrawGridLines(RenderContext ctx, ImSequencerState state, int frameMin, int frameMax)
     {
         var modFrameCount = 5;
@@ -332,7 +341,8 @@ public class ImSequencer
 
         var lineColor = ImGui.GetColorU32(new Vector4(1, 1, 1, ColorContentLinesAlpha));
 
-        for(var i = frameMin; i <= frameMax; i += frameStep)
+        var (first, last) = InView(ctx, state, frameMin, frameMax, frameStep);
+        for(var i = first; i <= last; i += frameStep)
         {
             var px = (float)(ctx.ContentMin.X + (i - state.ZoomState.ViewMin) * state.FramePixelWidth + ctx.LeftOffset);
             if(px <= ctx.ContentMax.X && px >= ctx.ContentMin.X + ctx.LeftOffset)
@@ -371,7 +381,8 @@ public class ImSequencer
                 ctx.ParentDrawList.AddText(new Vector2(px + (3f * ctx.Scale), ctx.CanvasPos.Y), textColor, $"{i}");
         }
 
-        for(var i = frameMin; i <= frameMax; i += frameStep)
+        var (first, last) = InView(ctx, state, frameMin, frameMax, frameStep);
+        for(var i = first; i <= last; i += frameStep)
             DrawLine(i, ctx.ItemHeight);
         DrawLine(frameMin, ctx.ItemHeight);
         DrawLine(frameMax, ctx.ItemHeight);

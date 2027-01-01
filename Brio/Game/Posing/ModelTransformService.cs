@@ -66,20 +66,18 @@ public unsafe class ModelTransformService : IDisposable
 
     private void UpdatePositionDetour(StructsGameObject* gameObject, float x, float y, float z)
     {
-        if(_gPoseService.IsGPosing)
+        try
         {
-            if(_entityManager.TryGetEntity(gameObject, out var entity))
+            if(_gPoseService.IsGPosing && _entityManager.TryGetEntity(gameObject, out var entity)
+                && entity.TryGetCapability<ModelPosingCapability>(out var transformCapability) && transformCapability.OverrideTransform is { } transform)
             {
-                if(entity.TryGetCapability<ModelPosingCapability>(out var transformCapability))
-                {
-                    if(transformCapability.OverrideTransform.HasValue)
-                    {
-                        var transform = transformCapability.OverrideTransform.Value;
-                        SetTransform(gameObject, transform);
-                        return;
-                    }
-                }
+                SetTransform(gameObject, transform);
+                return;
             }
+        }
+        catch(System.Exception ex)
+        {
+            global::Brio.Core.HookGuard.Caught(ex, "keeping someone where you put them");
         }
 
         _setPositionHook.Original(gameObject, x, y, z);

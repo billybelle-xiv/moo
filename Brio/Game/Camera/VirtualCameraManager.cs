@@ -296,6 +296,7 @@ public partial class VirtualCameraManager : IDisposable
         newCamera.VirtualCamera.Rotation = oldCamera.Rotation;
         newCamera.VirtualCamera.Dolly = oldCamera.Dolly?.Clone(); // its own copy, not a shared one
         newCamera.VirtualCamera.Frame = oldCamera.Frame?.Clone();
+        newCamera.VirtualCamera.Lens = oldCamera.Lens?.Clone();
 
         if(oldCameraEntity.CameraType == CameraType.Free)
         {
@@ -654,6 +655,8 @@ public partial class VirtualCameraManager : IDisposable
 
             // Leave GPose with a normal camera, so next time starts fresh.
             var defaultCam = GetDefaultCamera();
+            if(defaultCam is not null)
+                defaultCam.VirtualCamera.Lens = null;
             if(defaultCam is not null && defaultCam.VirtualCamera.IsFreeCamera)
             {
                 defaultCam.VirtualCamera.IsFreeCamera = false;

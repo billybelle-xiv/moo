@@ -57,10 +57,11 @@ public class CameraWindow : Window, IDisposable
             if(ImGui.BeginCombo("###setCamera"u8, $"{_virtualCameraService.SelectedCameraEntity?.FriendlyName}"))
             {
                 var list = _virtualCameraService.SpawnedCameraEntities;
-                list.Add(_virtualCameraService.GetDefaultCamera()!);
+                if(_virtualCameraService.GetDefaultCamera() is { } normal) // (not there yet right after opening GPose)
+                    list.Add(normal);
                 foreach(var value in list)
                 {
-                    if(ImGui.Selectable($"Camera: [ {value.FriendlyName} ] [ {value.CameraType.ToString().ToUpper()} ]###setcamera_{value.Id}"))
+                    if(ImGui.Selectable($"Camera: [ {value.FriendlyName} ] [ {value.CameraType.ToString().ToUpperInvariant()} ]###setcamera_{value.Id}"))
                     {
                         _virtualCameraService.SelectedCameraEntity = value;
                     }

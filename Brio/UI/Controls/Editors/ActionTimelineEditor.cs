@@ -547,7 +547,7 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
     private void DrawEmoteRow(EmoteChoice e, EmoteChoice? playing, float icon, string section)
     {
         var ui = _configService.Configuration.Interface;
-        using var id = ImRaii.PushId($"{section}_{e.Timeline}");
+        using var id = ImRaii.PushId($"{section}_{e.Name}") /* two emotes can share one animation */;
 
         // Star: add/remove from favorites.
         bool fav = ui.FavoriteEmotes.Contains(e.Name);
@@ -768,7 +768,7 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
 
         string preview = "None";
         if(lipsOverride != 0)
-            preview = GameDataProvider.Instance.ActionTimelines[lipsOverride].Key.ToString();
+            preview = GameDataProvider.Instance.ActionTimelines.TryGetRow(lipsOverride, out var lips) ? lips.Key.ToString() : $"{lipsOverride}"; // (one the list doesn't know stopped the whole window)
 
         ImGui.SetNextItemWidth(MaxItemWidth);
         using(var combo = ImRaii.Combo("###lips", preview))
@@ -800,7 +800,8 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
     {
         float width = -ImGui.CalcTextSize("XXXX").X;
 
-        var drawObj = _capability.Character.Native()->GameObject.DrawObject;
+        var native = _capability.Character.Native();
+        var drawObj = native == null ? null : native->GameObject.DrawObject; // (they can be gone already)
         if(drawObj == null)
             return;
 
@@ -854,7 +855,8 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
 
     private unsafe void DrawFirstScrub()
     {
-        var drawObj = _capability.Character.Native()->GameObject.DrawObject;
+        var native = _capability.Character.Native();
+        var drawObj = native == null ? null : native->GameObject.DrawObject; // (they can be gone already)
         if(drawObj == null)
             return;
 
