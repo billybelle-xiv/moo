@@ -20,6 +20,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Numerics;
 using static Brio.Game.Actor.ActionTimelineService;
+using PoseType = FFXIVClientStructs.FFXIV.Client.Game.Control.EmoteController.PoseType;
 
 namespace Brio.UI.Controls.Editors;
 
@@ -298,6 +299,19 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
     // ---------- BillyBrio: Emote picker ----------
 
     private sealed record EmoteChoice(string Name, ushort Timeline, uint Icon, string Category);
+    // ActionTimeline pairs: the fall followed by its held pose. These are animations only.
+    private static readonly EmoteChoice[] DeathAnimations =
+    [
+        new("Death - Collapse", 66, 0, "Death"),
+        new("Death - Ground pose", 67, 0, "Death"),
+        new("Death - Battle fall", 72, 0, "Death"),
+        new("Death - Battle pose", 73, 0, "Death"),
+        new("Death - Surface fall", 4964, 0, "Death"),
+        new("Death - Surface pose", 4965, 0, "Death"),
+        new("Death - Underwater fall", 4966, 0, "Death"),
+        new("Death - Underwater pose", 4967, 0, "Death"),
+    ];
+
     private static List<EmoteChoice>? s_emotes;
     private static string s_emoteSearch = string.Empty;
 
@@ -306,8 +320,10 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
         if(s_emotes != null)
             return s_emotes;
 
-        var list = new List<EmoteChoice>();
+        var list = new List<EmoteChoice>(DeathAnimations);
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach(var choice in DeathAnimations)
+            seen.Add(choice.Name);
         try
         {
             foreach(var emote in GameDataProvider.Instance.GetExcelSheet<Lumina.Excel.Sheets.Emote>())
@@ -355,7 +371,7 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
         if(ImGui.IsWindowAppearing())
             ImGui.SetKeyboardFocusHere();
         ImGui.SetNextItemWidth(280 * ImGuiHelpers.GlobalScale);
-        ImGui.InputTextWithHint("###emote_search", "Search emotes (e.g. dance, sit, cheer)...", ref s_emoteSearch, 64);
+        ImGui.InputTextWithHint("###emote_search", "Search emotes (e.g. dance, death, sit)...", ref s_emoteSearch, 64);
 
         bool allSelected = ui.EmoteOnAllSelected;
         if(ImBrio.Checkbox("Play on every selected actor###emote_all_selected", ref allSelected))
@@ -404,7 +420,8 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
 
                 foreach(var e in all)
                 {
-                    if(searching && !e.Name.Contains(s_emoteSearch, StringComparison.OrdinalIgnoreCase))
+                    if(searching && !e.Name.Contains(s_emoteSearch, StringComparison.OrdinalIgnoreCase)
+                        && !(e.Category == "Death" && "dead KO knockout".Contains(s_emoteSearch, StringComparison.OrdinalIgnoreCase)))
                         continue;
                     DrawEmoteRow(e, playing, icon, "all");
                 }
@@ -416,13 +433,14 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
     // ---------- BillyBrio: /cpose idle stances ----------
 
     private static int s_poseKind;
-    private static readonly (string Name, FFXIVClientStructs.FFXIV.Client.Game.Control.EmoteController.PoseType Type)[] PoseKinds =
+    private static readonly (string Name, PoseType? Type)[] PoseKinds =
     [
-        ("Standing", FFXIVClientStructs.FFXIV.Client.Game.Control.EmoteController.PoseType.Idle),
-        ("Weapon drawn", FFXIVClientStructs.FFXIV.Client.Game.Control.EmoteController.PoseType.WeaponDrawn),
-        ("Sitting (chair)", FFXIVClientStructs.FFXIV.Client.Game.Control.EmoteController.PoseType.Sit),
-        ("Sitting (ground)", FFXIVClientStructs.FFXIV.Client.Game.Control.EmoteController.PoseType.GroundSit),
-        ("Sleeping", FFXIVClientStructs.FFXIV.Client.Game.Control.EmoteController.PoseType.Doze),
+        ("Standing", PoseType.Idle),
+        ("Weapon drawn", PoseType.WeaponDrawn),
+        ("Sitting (chair)", PoseType.Sit),
+        ("Sitting (ground)", PoseType.GroundSit),
+        ("Sleeping", PoseType.Doze),
+        ("Death", null),
     ];
 
     private unsafe void DrawIdlePoses()
@@ -439,7 +457,7 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
         float avail = Math.Max(0f, labelX - rowStartX - 6f * scale);
 
         var kind = PoseKinds[s_poseKind].Type;
-        int count = ActionTimelineCapability.StanceAnimations(kind).Length;
+        int count = kind.HasValue ? ActionTimelineCapability.StanceAnimations(kind.Value).Length : DeathAnimations.Length;
         if(count == 0)
             return;
 
@@ -462,7 +480,8 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
                     if(ImGui.Selectable(PoseKinds[i].Name, i == s_poseKind))
                     {
                         s_poseKind = i;
-                        SetIdlePose(PoseKinds[i].Type, 0); // right away
+                        SetIdlePose(PoseKinds[i].Type, 0);
+                        return; // Recalculate the button count for the new group next frame.
                     }
             }
         }
@@ -487,7 +506,13 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
 
         float buttonWidth = Math.Clamp((buttonsRoom - spacing * (count - 1)) / count, minButton, niceButton);
 
-        int current = _capability.CurrentStance(kind);
+        int current = kind.HasValue ? _capability.CurrentStance(kind.Value) : -1;
+        if(!kind.HasValue && _capability.HasBaseOverride)
+        {
+            for(int i = 0; i < DeathAnimations.Length; i++)
+                if(DeathAnimations[i].Timeline == chara->Timeline.BaseOverride)
+                    current = i;
+        }
         float x = buttonsStartX;
         for(int i = 0; i < count; i++)
         {
@@ -517,7 +542,7 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
                     SetIdlePose(kind, (byte)i);
             }
             if(ImGui.IsItemHovered())
-                ImGui.SetTooltip($"{PoseKinds[s_poseKind].Name} stance {i + 1}");
+                ImGui.SetTooltip(kind.HasValue ? $"{PoseKinds[s_poseKind].Name} stance {i + 1}" : DeathAnimations[i].Name);
             x += buttonWidth;
         }
 
@@ -529,11 +554,14 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
         }
     }
 
-    private void SetIdlePose(FFXIVClientStructs.FFXIV.Client.Game.Control.EmoteController.PoseType kind, byte index)
+    private void SetIdlePose(PoseType? kind, byte index)
     {
         try
         {
-            _capability.SetStance(kind, index);
+            if(kind.HasValue)
+                _capability.SetStance(kind.Value, index);
+            else
+                PlayEmote(DeathAnimations[index]);
         }
         catch(Exception ex)
         {
@@ -574,7 +602,8 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
         if(ImGui.Selectable($"{e.Name}###emote", playing == e))
             PlayEmote(e);
         if(ImGui.IsItemHovered())
-            ImGui.SetTooltip($"/{e.Name.ToLowerInvariant()}  ({e.Category})\nClick to play it.");
+            ImGui.SetTooltip(e.Category == "Death" ? $"{e.Name} (timeline {e.Timeline})\nAnimation only. Stop with the Base stop button."
+                : $"/{e.Name.ToLowerInvariant()}  ({e.Category})\nClick to play it.");
     }
 
     private void PlayEmote(EmoteChoice e)
@@ -595,6 +624,8 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
 
         foreach(var cap in targets)
         {
+            if(e.Category == "Death")
+                LetGo.Free(cap.Character);
             cap.SlotedBaseAnimation = e.Timeline;
             if(cap.SpeedMultiplier == 0f || cap.IsPaused)
                 cap.ResetOverallSpeedOverride();
