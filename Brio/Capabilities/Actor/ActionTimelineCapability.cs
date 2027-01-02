@@ -478,14 +478,16 @@ public class ActionTimelineCapability : ActorCharacterCapability
     // ---------- BillyBrio: idle stances ----------
 
     // The game only changes a stance you're already in, so each of these is played by itself: that works anywhere.
+    // A one-shot SetPose lets GPose replay the emote inherited at entry. Pin the loop until reset.
+    private static readonly ushort[] s_standing = [3, 3124, 3126, 3182, 3184, 7405, 7407];
     private static readonly ushort[] s_weapon = [34, 3128], s_chair = [643, 3132, 3134, 8002, 8004], s_ground = [654, 3136, 3138, 3771], s_sleep = [585, 3142, 3140];
 
     private bool? _weaponBefore; // was their weapon out before the weapon stance?
-    private int _stanceAsked;
 
-    /// <summary>The animations of a stance. None for standing: the game does that one itself.</summary>
+    /// <summary>The animations of a stance.</summary>
     public static ReadOnlySpan<ushort> StanceAnimations(PoseType kind) => kind switch
     {
+        PoseType.Idle => s_standing,
         PoseType.WeaponDrawn => s_weapon,
         PoseType.Sit => s_chair,
         PoseType.GroundSit => s_ground,
@@ -497,61 +499,32 @@ public class ActionTimelineCapability : ActorCharacterCapability
     public unsafe int CurrentStance(PoseType kind)
     {
         var chara = Character.Native();
-        if(kind == PoseType.Idle)
-            return !HasBaseOverride && chara->EmoteController.CurrentPoseType == kind ? chara->EmoteController.CPoseState : -1;
+        if(kind == PoseType.Idle && !HasBaseOverride)
+            return chara->EmoteController.CurrentPoseType == kind ? chara->EmoteController.CPoseState : -1;
         return HasBaseOverride ? StanceAnimations(kind).IndexOf(chara->Timeline.BaseOverride) : -1;
     }
 
     public unsafe void SetStance(PoseType kind, int index)
     {
-        int asked = ++_stanceAsked;
-        bool freed = LetGo.Free(Character);
+        var animations = StanceAnimations(kind);
+        if((uint)index >= (uint)animations.Length || Gone)
+            return;
+
+        var chara = Character.Native();
+        if(kind == PoseType.Idle && chara->Mode is CharacterModes.Mounted or CharacterModes.RidingPillion or CharacterModes.Performance)
+            return;
+
+        LetGo.Free(Character);
         if(SpeedMultiplier == 0f || IsPaused)
             ResetOverallSpeedOverride();
 
-        var animations = StanceAnimations(kind);
-        if(index < animations.Length)
+        if(kind == PoseType.WeaponDrawn)
         {
-            if(kind == PoseType.WeaponDrawn)
-            {
-                _weaponBefore ??= Character.Native()->Timeline.IsWeaponDrawn;
-                Character.Native()->Timeline.IsWeaponDrawn = true;
-            }
-            SlotedBaseAnimation = animations[index];
-            ApplyBaseOverride(animations[index], true);
-            return;
+            _weaponBefore ??= chara->Timeline.IsWeaponDrawn;
+            chara->Timeline.IsWeaponDrawn = true;
         }
-        if(kind != PoseType.Idle)
-            return;
-
-        bool changed = freed || HasBaseOverride;
-        SlotedBaseAnimation = 0;
-        ResetBaseOverride();
-        var chara = Character.Native();
-        // Still sitting, lying or in an emote from before GPose.
-        if(freed || chara->Mode is CharacterModes.EmoteLoop or CharacterModes.InPositionLoop or CharacterModes.AnimLock)
-        {
-            LetGo.StandUp(Character);
-            changed = true;
-        }
-        if(!changed)
-        {
-            chara->EmoteController.SetPose((int)kind, (byte)index);
-            return;
-        }
-        // They have to be standing first.
-        _ = _framework.RunOnTick(() =>
-        {
-            try
-            {
-                if(asked == _stanceAsked && Entity.IsAttached && Character.Address != 0 && !HasBaseOverride)
-                    Character.Native()->EmoteController.SetPose((int)kind, (byte)index);
-            }
-            catch(Exception ex)
-            {
-                Brio.Log.Warning(ex, "[BillyBrio] Couldn't change the idle stance.");
-            }
-        }, delayTicks: 3);
+        SlotedBaseAnimation = animations[index];
+        ApplyBaseOverride(animations[index], true);
     }
 
     private unsafe void WeaponBack()

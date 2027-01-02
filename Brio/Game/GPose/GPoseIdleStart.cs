@@ -1,3 +1,6 @@
+using Brio.Capabilities.Actor;
+using Brio.Entities;
+using Brio.Entities.Core;
 using Brio.Config;
 using Brio.Game.Actor;
 using Dalamud.Plugin.Services;
@@ -12,13 +15,15 @@ namespace Brio.Game.GPose;
 /// </summary>
 public unsafe class GPoseIdleStart : IDisposable
 {
+    private readonly EntityManager _entities;
     private readonly IFramework _framework;
     private readonly GPoseService _gPoseService;
     private readonly IObjectTable _objectTable;
     private readonly ConfigurationService _configService;
 
-    public GPoseIdleStart(IFramework framework, GPoseService gPoseService, IObjectTable objectTable, ConfigurationService configService)
+    public GPoseIdleStart(IFramework framework, GPoseService gPoseService, IObjectTable objectTable, ConfigurationService configService, EntityManager entities)
     {
+        _entities = entities;
         _framework = framework;
         _gPoseService = gPoseService;
         _objectTable = objectTable;
@@ -44,6 +49,11 @@ public unsafe class GPoseIdleStart : IDisposable
             var obj = _objectTable[ActorTableHelpers.GPoseStart];
             if(obj is null || obj.Address == 0)
                 return;
+            // A manual choice during the startup delay takes precedence.
+            if(_entities.TryGetEntity(new EntityId(obj), out var entity)
+                && entity.TryGetCapability<ActionTimelineCapability>(out var timeline) && timeline.HasBaseOverride)
+                return;
+
             var chara = (Character*)obj.Address;
 
             // Mounted, riding pillion or playing an instrument: those need their special state.

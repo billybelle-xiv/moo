@@ -439,12 +439,9 @@ public class ActionTimelineEditor(CutsceneManager cutsceneManager, GPoseService 
         float avail = Math.Max(0f, labelX - rowStartX - 6f * scale);
 
         var kind = PoseKinds[s_poseKind].Type;
-        int count;
-        if(ActionTimelineCapability.StanceAnimations(kind).Length is > 0 and var own)
-            count = own;
-        else try { count = FFXIVClientStructs.FFXIV.Client.Game.Control.EmoteController.GetAvailablePoses(kind) + 1; }
-        catch { count = 1; }
-        count = Math.Clamp(count, 1, 12);
+        int count = ActionTimelineCapability.StanceAnimations(kind).Length;
+        if(count == 0)
+            return;
 
         float spacing = 3f * scale;
         float minButton = ImGui.CalcTextSize("12").X + ImGui.GetStyle().FramePadding.X * 2f;
